@@ -183,6 +183,14 @@ Nothing here changes what a person asks for; each closes a way a slower Mac, or 
 order of events, can still go wrong. The bench first, then the live suite
 (DEVELOPMENT, "The bench").
 
+- **A lend's park taken as the window's own frame (Spaces engine, fixed 11-28): what is not
+  checked.** Not run live: an app with a window on another Desktop, ⌘Tab to it and away
+  again within half a second, a few times, then its window comes back at its own frame
+  (`transition: incoming … to=` in the log never at the corner). No bench scenario: the
+  bench's observer gets the frame a show sets at once, where a real app's notice came 52 ms
+  later; a scenario needs that notice held back. The same quick ⌘Tab made macOS slide to
+  the app's other Desktop and back once (09:28:16), with the window's frame already wrong:
+  to be looked at again with the fix in.
 - **Frames per screen setup, on by default since 1.10.0: what is not checked.** Live under
   the Spaces engine with the default on (`display-gone`; its `frames` phase ran there 11-19).
   The bench runs with it off (`bench.rs`, `DEFAULTS`): a scenario under each engine with it

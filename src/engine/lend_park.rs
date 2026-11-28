@@ -23,7 +23,11 @@
 //!
 //! The model never sees a parked frame: it ignores frames while it counts a window hidden,
 //! and the platform drops the move notices of a window parked for a lend until its frame is
-//! set again ([`crate::platform::window_engine::WindowEngine::parked_lend`]).
+//! set again ([`crate::platform::window_engine::WindowEngine::parked_lend`]), keeps the frame
+//! the observer tracks it at the window's own meanwhile, and leaves it out of an activation's
+//! frames. Past all that the model never takes a lend's park as the window's restore frame
+//! ([`super::spaces::lend_parked`]; it counts the window there): the notice of the frame a show sets may come after the
+//! next switch has begun, and that switch's frames are the ones it keeps (11-28).
 //!
 //! **A Dock press** (round dock-put-home) lends the same way. Put home at its full frame it
 //! showed under the front stage's windows from the press, and in front of them from the

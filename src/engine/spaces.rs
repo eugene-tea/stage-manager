@@ -20,12 +20,19 @@
 //!
 //! A window the model first sees (a launch, a Desktop shown for the first time since, a
 //! window born) is asked the park corner's questions under this engine too
-//! (`model/hiding.rs`, "A window first seen"): no window of a Spaces run is ever at a park
-//! frame, so one found there was left by a Corner copy, or reopened there by its app.
+//! (`model/hiding.rs`, "A window first seen"): no window of a Spaces run is ever left at a
+//! park frame, so one found there was left by a Corner copy, or reopened there by its app.
+//!
+//! One thing of this engine does put a window at the park corner: a lend's park
+//! ([`super::lend_park`]: a hidden window put on its Desktop for ⌘Tab's switcher or a Dock
+//! press, out of sight at the corner until its stage's switch sets its frame). That frame is
+//! the engine's, never the window's own: [`lend_parked`] tells it, and the model records no
+//! such frame ([`super::model::Model::record_frame`]).
 
+use super::corner;
+use super::corner::park::{ParkRequest, reach_in};
 use super::geometry::Rect;
 use super::model::{Display, WindowState};
-use super::corner::park::reach_in;
 
 /// False: a window the window server lists at a frame is not hidden by that frame. A hidden
 /// window is listed at its own frame, off screen.
@@ -90,6 +97,18 @@ pub fn macos_counts_hidden() -> bool {
     false
 }
 
+/// True when `frame` is where a lend's park of a window whose restore frame is `restore`
+/// lands on `d` ([`super::lend_park`], the Corner engine's park of it:
+/// [`corner::lands_hidden`]): in the display's park zone, its side at the corner as far out
+/// as the park asks. Never the window's own frame, whoever reports it: a user's drag stops
+/// short of it (the pointer stops at the screen's edge). 11-28, the owner's log: a ⌘Tab to an
+/// app and away again half a second later took the lent window's listed frame, still the
+/// park's (2559,1408 on a 2560 by 1440 screen), as its own at the second switch, and every
+/// switch to its stage after brought it back at the corner, pulled just within reach.
+pub fn lend_parked(restore: Rect, d: &Display, asked: ParkRequest, frame: Rect) -> bool {
+    d.parks(frame) && corner::lands_hidden(restore, d, asked, frame)
+}
+
 /// Where a hide leaves window `w`: its own frame, as last seen.
 pub fn hidden_frame(w: &WindowState) -> Rect {
     w.meta.frame
@@ -129,6 +148,45 @@ mod tests {
         assert_eq!(m.frame_left(w(1)), Some(a.frame), "where the model counts it left");
         assert!(!desk.obs().z_order.contains(&w(1)), "off screen: not in the on-screen order");
         assert!(!desk.obs().frames.contains_key(&w(1)), "off screen: no frame read");
+    }
+
+    /// 11-28, the owner's log: ⌘Tab to an app whose stage's window was lent parked, and ⌘Tab
+    /// away again before the notice of the frame its show set came. The second switch's
+    /// observation still had the window at the park, and took it for the window's own frame.
+    #[test]
+    fn a_lends_park_is_never_the_windows_own_frame() {
+        let mut m = spaces_model();
+        let mut desk = Desk::default();
+        let a = meta(1, 10, "com.example.a");
+        desk.open(&a);
+        let acts = m.add_window(a.clone(), &Decision::default(), &Observation::default());
+        desk.apply(&m, &acts);
+        let b = meta(2, 20, "com.example.b");
+        desk.open(&b);
+        let acts = m.add_window(b.clone(), &Decision { action: RuleAction::New, ..Decision::default() }, &desk.obs());
+        desk.apply(&m, &acts);
+        let d = display();
+        let park = corner::park_frame_of(b.frame, &d, m.options().park);
+        assert!(d.parks(park) && lend_parked(b.frame, &d, m.options().park, park), "the lend's park: {park}");
+        // As its app clamps it: the side at the corner kept, a title strip above the bottom.
+        let clamped = Rect { y: VISIBLE.max_y() - 32.0, ..park };
+        for at in [park, clamped] {
+            assert!(!m.record_frame(w(2), at), "not taken: {at}");
+            assert_eq!(m.window(w(2)).map(|x| (x.restore, x.meta.frame)), Some((b.frame, at)), "its own frame stands as its restore; counted where it is");
+        }
+        // The switch away with the window observed at the park, and back.
+        let mut obs = desk.obs();
+        obs.frames.insert(w(2), park);
+        let away = m.app_activated(10, &obs);
+        assert!(away.contains(&Action::Hide { id: w(2) }), "its stage leaves: {away:?}");
+        desk.apply(&m, &away);
+        let back = m.app_activated(20, &desk.obs());
+        assert!(back.contains(&Action::SetFrame { id: w(2), frame: b.frame }), "back at its own frame, not at the corner: {back:?}");
+        // A frame a person leaves near the corner is theirs.
+        let by_hand = Rect::new(FRAME.max_x() - 120.0, VISIBLE.max_y() - 200.0, b.frame.w, b.frame.h);
+        assert!(!lend_parked(b.frame, &d, m.options().park, by_hand));
+        assert!(m.record_frame(w(2), by_hand), "the user's");
+        assert_eq!(m.window(w(2)).map(|x| x.restore), Some(by_hand));
     }
 
     #[test]

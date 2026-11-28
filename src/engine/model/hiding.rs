@@ -151,6 +151,17 @@ impl Model {
         }
     }
 
+    /// True when `frame` is where a lend's park of window `w` lands ([`spaces::lend_parked`]):
+    /// the Spaces engine's only frame of its own, never recorded as the window's
+    /// ([`Model::record_frame`]). False under the other engines: the Corner engine's parks are
+    /// [`Model::lands_hidden`]'s, and Apple's lends nothing.
+    pub(crate) fn lend_parked(&self, w: &WindowState, frame: Rect) -> bool {
+        match self.options.engine {
+            EngineKind::Spaces => spaces::lend_parked(w.restore, self.display(w.meta.display), self.options.park, frame),
+            EngineKind::Corner | EngineKind::Apple => false,
+        }
+    }
+
     /// True when macOS itself brings another app in front when the app in front quits: it
     /// activates an app with a window on screen, and the Corner engine's hidden windows are
     /// listed on screen (in the corner), so that app's activation switches as any does. The

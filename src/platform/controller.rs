@@ -1470,6 +1470,9 @@ impl Controller {
         let shown: Vec<(&WindowState, Rect, Option<Rect>)> = m
             .windows()
             .filter(|w| !w.parked && (m.is_shown_space(w.space) || w.sticky))
+            // Shown by the model while still parked for a lend, as [`Self::observe_with`]
+            // leaves it out: where it is is not its frame.
+            .filter(|w| !self.engine.parked_lend(w.meta.id))
             .filter_map(|w| Some((w, ob.window(w.meta.id.0)?.frame, listed.get(&w.meta.id.0).copied())))
             .collect();
         let steady: HashSet<DisplayId> = shown
@@ -2982,7 +2985,15 @@ impl Controller {
                 }
                 // Parked for ⌘Tab's lend (round cmdtab-park), or its frame not set again yet:
                 // the park's and the restore's moves are ours, never the window's frame.
-                let aside = aside || self.engine.parked_lend(WindowId(id));
+                let lent = self.engine.parked_lend(WindowId(id));
+                if lent && let Some(own) = self.model.as_ref().and_then(|m| m.window(WindowId(id))).map(|w| w.restore) {
+                    // Nor the frame the observer tracks it at: an activation's switch takes
+                    // the tracked frame where the window server's list has none better
+                    // ([`Self::observe_activation`]), and the notice of the frame its show
+                    // sets may come after the next switch has begun (11-28: 52 ms after).
+                    ob.note_frames([(id, own)]);
+                }
+                let aside = aside || lent;
                 if let (Some(m), Some(frame)) = (self.model.as_mut(), frame.filter(|_| !aside))
                     && m.window(WindowId(id)).is_some()
                 {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.1 — 2026-11-28
+
+- Spaces mode: a window no longer comes back at the corner of the screen after a quick ⌘Tab
+  to its app and away again. It happened to an app with a window on another Desktop, when
+  the second switch began within about half a second of the first: the place the window
+  waits at, out of sight, while the switcher shows was kept as its own, and every later
+  switch to its stage brought it back there.
+
 ## 1.10.0 — 2026-11-26
 
 - Windows keep their size and place for each set of screens: with a screen plugged in or
