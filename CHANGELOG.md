@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.1 — 2026-11-28
 
 - Spaces mode: a window no longer comes back at the corner of the screen after a quick ⌘Tab
   to its app and away again. It happened to an app with a window on another Desktop, when
