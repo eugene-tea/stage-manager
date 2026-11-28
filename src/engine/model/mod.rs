@@ -951,7 +951,8 @@ impl Model {
     /// window's pre-fit frame, moving carries it along by the same offset. A frame in the park
     /// zone that is not where a park of the window lands is the user's too (S3: a window
     /// pushed into the corner by hand is recorded there, and comes back pulled just within
-    /// reach, [`Model::within_reach`], not at an older frame).
+    /// reach, [`Model::within_reach`], not at an older frame). Under the Spaces engine the
+    /// one frame never taken is a lend's park ([`Model::lend_parked`]).
     pub(crate) fn record_frame(&mut self, id: WindowId, frame: Rect) -> bool {
         self.record(id, frame, true)
     }
@@ -972,6 +973,12 @@ impl Model {
         let Some(w) = self.windows.get(&id) else {
             return false;
         };
+        // A lend's park (the Spaces engine): the engine's frame, on its way to the one the
+        // window's switch sets. Not where the window is counted either: the next lend parks
+        // from the frame the model has, and tells a park that took by it.
+        if self.lend_parked(w, frame) {
+            return false;
+        }
         let ours = self.no_restore(w.meta.display, frame) && (!by_user || self.lands_hidden(w, frame));
         let usable = !frame.is_degenerate() && !ours;
         if let Some(w) = self.windows.get_mut(&id) {
