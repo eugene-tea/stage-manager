@@ -172,7 +172,7 @@ mod tests {
         let clamped = Rect { y: VISIBLE.max_y() - 32.0, ..park };
         for at in [park, clamped] {
             assert!(!m.record_frame(w(2), at), "not taken: {at}");
-            assert_eq!(m.window(w(2)).map(|x| (x.restore, x.meta.frame)), Some((b.frame, b.frame)), "its own frame stands");
+            assert_eq!(m.window(w(2)).map(|x| (x.restore, x.meta.frame)), Some((b.frame, at)), "its own frame stands as its restore; counted where it is");
         }
         // The switch away with the window observed at the park, and back.
         let mut obs = desk.obs();

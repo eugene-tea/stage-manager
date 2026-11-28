@@ -974,9 +974,14 @@ impl Model {
             return false;
         };
         // A lend's park (the Spaces engine): the engine's frame, on its way to the one the
-        // window's switch sets. Not where the window is counted either: the next lend parks
-        // from the frame the model has, and tells a park that took by it.
+        // window's switch sets, never its restore frame. It is where the window is counted:
+        // a Corner copy's park lands at the same frame, and a window counted at its own frame
+        // there was never moved out of the corner (a Corner copy's window handed to a Spaces
+        // run, live 11-28); counted in the corner, its show sets its own frame.
         if self.lend_parked(w, frame) {
+            if let Some(w) = self.windows.get_mut(&id) {
+                w.meta.frame = frame;
+            }
             return false;
         }
         let ours = self.no_restore(w.meta.display, frame) && (!by_user || self.lands_hidden(w, frame));
