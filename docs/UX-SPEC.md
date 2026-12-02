@@ -366,8 +366,15 @@ Accessibility engine the window in the corner is on its Desktop, so macOS went t
 arrival switched. An empty stage with saved windows still waiting for it (after a restart)
 is not left, and nothing is arranged then. On the bench (both engines), after a quit and
 after a move by hand, the Dock click and ⌘-Tab slide to that Desktop with the window in
-front; before, under `engine = "spaces"`, the app came in front with nothing shown. Not yet
-run live (`SM_EMPTY_DESKTOP_ONLY=1 scripts/test-stages.sh spaces --auto`).
+front; before, under `engine = "spaces"`, the app came in front with nothing shown. Live
+12-02 (fixture apps, both engines, `SM_EMPTY_DESKTOP_ONLY=1 scripts/test-stages.sh spaces
+--auto`, the Desktop emptied by a quit): the Dock click arranged the Desktop (one
+arrangement in the log, no refusal), macOS slid there, and the window showed in its stage in
+front and stayed. A Desktop with no stage in front at all (its front stage left for another
+display while it was not shown) is arranged the same way, with the empty stage its next
+showing would make. A wrong prediction puts the empty stage back at its place among the
+stages, so the others keep their numbers; when the stage arranged lost its last window
+meanwhile, it stands as the empty stage in front and nothing is made.
 Live 11-25 (fixture apps, both engines, `scripts/test-stages.sh spaces --auto`): the Desktop
 was arranged about 25 ms after the first Tab was heard. Let go 100 ms after ⌘'s press, or
 held 450 ms, the app's Desktop slid in with its stage in front and the stage left stayed
@@ -927,7 +934,16 @@ Space or not. Measured 12-01 on fixture windows, an animated switch, six each, f
 unveil: with Accessibility alone the window turned key and its app active 23 to 51 ms after,
 the window visible 16 to 20 ms after; with the activation asked at the click, key and active
 579 to 613 ms before, visible 12 to 23 ms after; a Dock click, key and active 703 to 746 ms
-before. Keeping the picture's key shadow until the app's activation notice was tried first
+before. Live 12-02 on the change as built (fixture windows, eight switches, the fixtures' own
+events, `scripts/test-stages.sh key-landing`): key and app active 596 to 635 ms before the
+window's visible. The activation is asked only once the focus through Accessibility was
+written, so the app comes in front with the window just made its main one, never with the
+key window it had; nor for a window whose show failed, nor again for an app active already.
+One app with a window in each of two stages, brought in front from behind for the window it
+did not have key (`key-landing --same-app`, twelve switches under each engine): the stage
+switched to stayed in front and no other window of the app turned key. An app with a window
+on another Desktop is not asked (macOS would go there): its window still turns key a few
+frames after it lands. Keeping the picture's key shadow until the app's activation notice was tried first
 and dropped: one app's active look came 45 ms before that notice, another's 30 ms after.
 Where a picture's shadow lies on the picture of a window arriving under it, it stays until
 the pictures fade: the window's own shadow falls on the window under, which that picture
