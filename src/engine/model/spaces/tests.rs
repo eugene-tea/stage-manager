@@ -2085,17 +2085,30 @@ mod arranged_ahead {
 
     #[test]
     fn nothing_is_arranged_when_there_is_nothing_to_arrange_or_undo() {
-        let (mut mac, _, browser) = editor_on_both();
-        assert!(mac.m.arrange_ahead(w(3), None).is_none(), "a window of the Desktop shown");
-        assert!(mac.m.arrange_ahead(w(2), None).is_none(), "a window whose stage is already active there");
-        assert!(mac.m.arrange_ahead(w(99), None).is_none(), "an unknown window");
-        // The stage active there holds no window: leaving it would drop it, nothing to undo to.
-        let space = mac.m.space_of(w(1)).expect("space");
-        let empty = mac.m.create_stage(space, None);
-        mac.m.active.insert(space, empty);
-        assert!(mac.m.arrange_ahead(w(1), None).is_none());
-        mac.m.active.insert(space, browser);
-        assert!(mac.m.arrange_ahead(w(1), None).is_some());
+        let (mut mac, _, _) = editor_on_both();
+        let space = mac.m.space_of(w(1)).expect("Desktop 1");
+        let before = desktop_state(&mac.m, space);
+        assert_eq!(mac.m.arrange_ahead(w(3), None).err(), Some("its Desktop is the one shown"));
+        assert_eq!(mac.m.arrange_ahead(w(2), None).err(), Some("its stage is already the active one on its Desktop"));
+        assert_eq!(mac.m.arrange_ahead(w(99), None).err(), Some("the window is not managed"));
+        assert_eq!(desktop_state(&mac.m, space), before, "a refusal changes nothing");
+    }
+
+    #[test]
+    fn an_empty_stage_with_windows_waiting_for_it_is_not_left() {
+        // Saved windows not seen yet would land in the empty stage: it stays, and so does
+        // the refusal (the arrival switches as before).
+        let (mut mac, _) = emptied_desktop_1();
+        let space = mac.m.space_of(w(2)).expect("Desktop 1");
+        let empty = mac.m.active_stage_in(space).expect("its empty stage");
+        let waiting = crate::engine::persist::SavedWindow { bundle_id: "com.example.mail".into(), title: "Inbox".into(), ..Default::default() };
+        mac.m.pending.insert(empty, vec![waiting]);
+        let before = desktop_state(&mac.m, space);
+        assert_eq!(mac.m.arrange_ahead(w(2), None).err(), Some("the empty stage active there has windows waiting for it"));
+        assert_eq!(desktop_state(&mac.m, space), before, "a refusal changes nothing");
+        assert_eq!(mac.m.active_stage_in(space), Some(empty));
+        mac.m.pending.clear();
+        assert!(mac.m.arrange_ahead(w(2), None).is_ok(), "with nothing waiting it is arranged");
     }
 
     #[test]
@@ -2193,7 +2206,7 @@ mod arranged_ahead {
         let obs = mac.obs();
         let a = mac.m.app_activated(30, &obs);
         mac.run(a);
-        assert!(mac.m.arrange_ahead(w(4), None).is_none(), "a window of the Desktop shown");
+        assert!(mac.m.arrange_ahead(w(4), None).is_err(), "a window of the Desktop shown");
         mac.focused = None;
         mac.go(0);
         assert!(mac.m.desktop_revealed(), "Desktop 1 still revealed");
@@ -2213,7 +2226,248 @@ mod arranged_ahead {
         // A window joined the reveal's stage meanwhile: it is no bare desktop any more,
         // and leaving it is an ordinary switch.
         mac.m.stage_mut(desktop).expect("stage").windows.push(w(2));
-        assert!(mac.m.arrange_ahead(w(1), None).is_none(), "the reveal no longer stands: not arranged");
+        assert!(mac.m.arrange_ahead(w(1), None).is_err(), "the reveal no longer stands: not arranged");
+    }
+    }
+
+    /// Desktop 1 shows the editor's stage (window 1), the browser's window 2 waits in a card
+    /// there; Desktop 2 is known. The editor's window is dragged to Desktop 2 in Mission
+    /// Control and the user ends there: Desktop 1 is left with an empty active stage, no
+    /// reveal's, and every window it has in a card (the owner's log of 12-02 10:44).
+    fn emptied_desktop_1() -> (Mac, StageId) {
+        emptied_desktop_1_with(&[])
+    }
+
+    /// [`emptied_desktop_1`] with windows `more` (id, app, bundle) on Desktop 1 too.
+    fn emptied_desktop_1_with(more: &[(u32, Pid, &str)]) -> (Mac, StageId) {
+        let mut mac = two_desktops();
+        for &(id, pid, bundle) in more {
+            mac.put(0, id, pid, bundle, &format!("Doc {id}"));
+        }
+        mac.focused = Some(w(3));
+        mac.go(1);
+        mac.focused = Some(w(1));
+        mac.go(0);
+        let d1 = mac.space();
+        let browser = mac.m.stage_of(w(2)).expect("browser stage");
+        assert!(mac.parked(2), "the browser waits in a card");
+        mac.wins.get_mut(&1).expect("window").0 = Some(1);
+        mac.go(1);
+        assert_ne!(mac.m.space_of(w(1)), Some(d1), "the editor went with the drag");
+        let left = mac.m.active_stage_in(d1).expect("Desktop 1 keeps an active stage");
+        assert!(mac.m.stage(left).is_some_and(|s| s.windows.is_empty()), "an empty one");
+        assert!(!mac.m.revealed.contains_key(&d1), "no reveal's");
+        mac.elsewhere.clear();
+        (mac, browser)
+    }
+
+    /// Desktop `space` in the model, field by field: whether its active stage is empty (its
+    /// id left out: an undo makes a fresh one) or which stage it is, with its recency; its
+    /// strip slots; each stage with windows (id, windows, key, recency); each of its windows'
+    /// home and whether it is parked; whether a reveal stands; how many stages it has.
+    #[allow(clippy::type_complexity)]
+    fn desktop_state(
+        m: &Model,
+        space: SpaceId,
+    ) -> (Option<StageId>, u64, Vec<StageId>, Vec<(StageId, Vec<WindowId>, Option<WindowId>, u64)>, Vec<(WindowId, Home, bool)>, bool, usize) {
+        let active = m.active_stage_in(space).and_then(|a| m.stage(a)).expect("an active stage");
+        let shown = (!active.windows.is_empty()).then_some(active.id);
+        let stages = m.stages_in(space).filter(|s| !s.windows.is_empty()).map(|s| (s.id, s.windows.clone(), s.key, s.last_active)).collect();
+        let windows = m.windows.values().filter(|w| w.space == space).map(|w| (w.meta.id, w.home, w.parked)).collect();
+        let slots = m.slots.get(&space).cloned().unwrap_or_default();
+        (shown, active.last_active, slots, stages, windows, m.revealed.contains_key(&space), m.stages_in(space).count())
+    }
+
+    both_engines! {
+    /// The owner's log of 12-02 10:49–10:53, from Desktop 2: Dock clicks and ⌘Tab to an app
+    /// whose only window waits in a card of Desktop 1, whose active stage is empty. The
+    /// prediction was made and the arrangement refused, and under the Spaces engine macOS
+    /// had no Desktop to go to: the app became active, nothing showed. Now the window's stage
+    /// is made active there (moves only), the empty stage goes, and the arrival raises and
+    /// focuses the window with nothing left to move.
+    #[test]
+    fn a_dock_click_to_an_app_in_a_card_of_a_desktop_showing_nothing_arranges_it() {
+        let (mut mac, browser) = emptied_desktop_1();
+        let space = mac.m.space_of(w(2)).expect("Desktop 1");
+        let window = mac.m.dock_arrival(20, Default::default(), Some(w(2))).expect("predicted");
+        assert_eq!(window, w(2));
+        let arranged = mac.m.arrange_ahead(window, None);
+        assert!(arranged.is_ok(), "the Desktop showing nothing is arranged for the window: {:?}", arranged.as_ref().err());
+        let (ahead, actions) = arranged.expect("arranged");
+        assert_eq!((ahead.window, ahead.space, ahead.stage), (w(2), space, browser));
+        assert!(!raises_or_focus(&actions), "moves only: {actions:?}");
+        assert_eq!(moves(&actions).iter().map(id_of).collect::<Vec<_>>(), vec![2], "the browser's window alone is brought back");
+        mac.run(actions);
+        assert!(!mac.parked(2), "on its Desktop again: macOS has it there to go to");
+        assert_eq!(mac.m.active_stage_in(space), Some(browser));
+        assert_eq!(mac.m.stages_in(space).count(), 1, "the empty stage went as a switch leaves it");
+        assert!(mac.m.slots.get(&space).is_none_or(|s| !s.contains(&browser)), "its card is the stage in front now");
+        consistent(&mac);
+
+        mac.shown = 0;
+        mac.focused = Some(w(2));
+        let at = arrival(&mut mac, Some(&ahead), Some(Wanted::Window { id: w(2), pid: 20 }));
+        assert!(moves(&at).is_empty(), "nothing moves at the arrival: {at:?}");
+        assert!(at.contains(&Action::Raise { id: w(2) }) && at.contains(&Action::Focus { id: w(2) }), "raised and focused once its Desktop shows: {at:?}");
+        assert_eq!(mac.m.main_active_stage(), Some(browser));
+        assert_eq!(mac.focused, Some(w(2)));
+        assert!(mac.m.undo_ahead(&ahead).is_empty(), "arrived: nothing to undo");
+        consistent(&mac);
+    }
+
+    #[test]
+    fn the_close_route_leaves_the_same_desktop_and_it_is_arranged_too() {
+        // Desktop 1's shown window closed, then the user goes to Desktop 2.
+        let mut mac = two_desktops();
+        mac.focused = Some(w(3));
+        mac.go(1);
+        mac.focused = Some(w(1));
+        mac.go(0);
+        let d1 = mac.space();
+        let browser = mac.m.stage_of(w(2)).expect("browser stage");
+        let a = mac.m.remove_window(w(1));
+        mac.run(a);
+        mac.wins.remove(&1);
+        mac.focused = Some(w(3));
+        mac.go(1);
+        let left = mac.m.active_stage_in(d1).expect("Desktop 1 keeps an active stage");
+        assert!(mac.m.stage(left).is_some_and(|s| s.windows.is_empty()) && !mac.m.revealed.contains_key(&d1), "an empty one, no reveal's");
+        assert!(mac.parked(2));
+        let (ahead, actions) = mac.m.arrange_ahead(w(2), None).expect("arranged");
+        assert_eq!(ahead.stage, browser);
+        mac.run(actions);
+        assert!(!mac.parked(2));
+        mac.shown = 0;
+        mac.focused = Some(w(2));
+        let at = arrival(&mut mac, Some(&ahead), Some(Wanted::Window { id: w(2), pid: 20 }));
+        assert!(moves(&at).is_empty(), "{at:?}");
+        assert_eq!(mac.m.main_active_stage(), Some(browser));
+        consistent(&mac);
+    }
+
+    #[test]
+    fn a_wrong_prediction_gives_the_desktop_its_empty_stage_back() {
+        let (mut mac, browser) = emptied_desktop_1();
+        let space = mac.m.space_of(w(2)).expect("Desktop 1");
+        let key = mac.m.stage(browser).and_then(|s| s.key);
+        let before = desktop_state(&mac.m, space);
+        let (ahead, actions) = mac.m.arrange_ahead(w(2), None).expect("arranged");
+        mac.run(actions);
+        // macOS stays on Desktop 2 (the ⌘Tab selection moved on, another focus came).
+        let undo = mac.m.undo_ahead(&ahead);
+        assert!(!raises_or_focus(&undo), "{undo:?}");
+        assert_eq!(moves(&undo).iter().map(id_of).collect::<Vec<_>>(), vec![2], "the browser's window hidden again");
+        mac.run(undo);
+        assert!(mac.parked(2));
+        assert_eq!(desktop_state(&mac.m, space), before, "Desktop 1 as it was: an empty stage in front, the card, the slots, the recency");
+        assert_eq!(mac.m.stage(browser).and_then(|s| s.key), key);
+        assert!(!mac.m.revealed.contains_key(&space), "no reveal made up");
+        assert!(mac.elsewhere.iter().all(|a| id_of(a) == 2), "Desktop 1's window only: {:?}", mac.elsewhere);
+        consistent(&mac);
+        assert!(mac.m.undo_ahead(&ahead).is_empty(), "undone once");
+        // Desktop 1 later, by a plain slide: as it was, nothing to fix.
+        mac.focused = None;
+        let at = mac.go(0);
+        assert!(moves(&at).is_empty(), "{at:?}");
+        assert!(mac.m.main_active_stage().and_then(|s| mac.m.stage(s)).is_some_and(|s| s.windows.is_empty()));
+        assert_eq!(mac.strip(), vec![vec![2]]);
+        consistent(&mac);
+    }
+
+    #[test]
+    fn arranged_undone_and_arranged_again_the_arrival_shows_the_window() {
+        let (mut mac, browser) = emptied_desktop_1();
+        let space = mac.m.space_of(w(2)).expect("Desktop 1");
+        let (ahead, actions) = mac.m.arrange_ahead(w(2), None).expect("arranged");
+        mac.run(actions);
+        let undo = mac.m.undo_ahead(&ahead);
+        mac.run(undo);
+        let (again, actions) = mac.m.arrange_ahead(w(2), None).expect("arranged again: the fresh empty stage is left as the first");
+        assert_eq!((again.stage, again.space), (browser, space));
+        mac.run(actions);
+        assert!(!mac.parked(2));
+        assert_eq!(mac.m.stages_in(space).count(), 1, "the fresh empty stage went too");
+        mac.shown = 0;
+        mac.focused = Some(w(2));
+        let at = arrival(&mut mac, Some(&again), Some(Wanted::Window { id: w(2), pid: 20 }));
+        assert!(moves(&at).is_empty() && at.contains(&Action::Focus { id: w(2) }), "{at:?}");
+        assert_eq!(mac.m.main_active_stage(), Some(browser));
+        consistent(&mac);
+    }
+
+    #[test]
+    fn the_window_gone_by_the_arrival_leaves_the_desktop_empty_as_it_was() {
+        // The browser's only window closes during the slide: its stage, active, is empty
+        // already; nothing to do. (Mail's window in a card there tells the Desktop.)
+        let (mut mac, browser) = emptied_desktop_1_with(&[(5, 40, "com.example.mail")]);
+        let (ahead, actions) = mac.m.arrange_ahead(w(2), None).expect("arranged");
+        mac.run(actions);
+        let a = mac.m.remove_window(w(2));
+        mac.run(a);
+        mac.wins.remove(&2);
+        mac.shown = 0;
+        mac.focused = None;
+        mac.arrive();
+        assert_eq!(mac.m.main_active_stage(), Some(browser), "the stage arranged, emptied");
+        assert!(mac.m.finish_ahead(&ahead).is_empty(), "a bare desktop already");
+        consistent(&mac);
+    }
+
+    #[test]
+    fn the_window_gone_from_a_stage_with_others_brings_the_empty_stage_back() {
+        // The browser's stage holds two windows; the one gone to moves away during the slide:
+        // the Desktop shows an empty stage again, the other window back in its card.
+        let (mut mac, browser) = emptied_desktop_1_with(&[(6, 20, "com.example.browser")]);
+        let d1 = mac.m.space_of(w(2)).expect("Desktop 1");
+        assert_eq!(mac.m.stage_of(w(6)), Some(browser));
+        let slots = mac.m.slots[&d1].clone();
+        let (ahead, actions) = mac.m.arrange_ahead(w(2), None).expect("arranged");
+        mac.run(actions);
+        let a = mac.m.remove_window(w(2));
+        mac.run(a);
+        mac.wins.remove(&2);
+        mac.shown = 0;
+        mac.focused = None;
+        mac.arrive();
+        let fin = mac.m.finish_ahead(&ahead);
+        assert!(!raises_or_focus(&fin), "{fin:?}");
+        mac.run(fin);
+        let front = mac.m.main_active_stage().expect("a stage in front");
+        assert!(mac.m.stage(front).is_some_and(|s| s.windows.is_empty()), "an empty stage in front again");
+        assert!(mac.parked(6), "the other window back in its card");
+        assert_eq!(mac.m.slots[&d1], slots, "the strip's slots as they were");
+        assert!(!mac.m.desktop_revealed());
+        consistent(&mac);
+    }
+
+    /// The activation's switch on a Desktop whose active stage was empty
+    /// ([`Model::switch_undo`], the 11-20 link case): undone once macOS has left the Desktop,
+    /// it shows nothing again, as before the activation.
+    #[test]
+    fn an_activations_switch_from_an_empty_stage_is_undone_to_an_empty_stage() {
+        let (mut mac, browser) = emptied_desktop_1();
+        mac.focused = None;
+        mac.go(0);
+        let d1 = mac.space();
+        let before_state = desktop_state(&mac.m, d1);
+        let obs = Observation { focused: None, ..mac.obs() };
+        let before = mac.m.before_activation(&obs).expect("Desktop 1 as it stands");
+        let a = mac.m.app_activated(20, &obs);
+        mac.run(a);
+        assert_eq!(mac.m.main_active_stage(), Some(browser), "the activation brought the browser's stage");
+        let undo = mac.m.switch_undo(before).expect("the switch from the empty stage, to undo");
+        assert_eq!((undo.space, undo.stage), (d1, browser));
+        assert!(mac.m.undo_ahead(&undo).is_empty(), "Desktop 1 still shown: what shows stays");
+        // macOS goes to Desktop 2 (the app's focus on a window hidden there).
+        mac.focused = Some(w(3));
+        mac.go(1);
+        mac.elsewhere.clear();
+        let back = mac.m.undo_ahead(&undo);
+        assert!(!raises_or_focus(&back), "{back:?}");
+        mac.run(back);
+        assert!(mac.parked(2));
+        assert_eq!(desktop_state(&mac.m, d1), before_state, "Desktop 1 shows nothing again, as before the activation");
+        consistent(&mac);
     }
     }
 

@@ -77,6 +77,8 @@
 #   scripts/test-stages.sh spaces --auto   # the same hands-free (SM_AUTO=1 too): the app switches
 #                                          # Desktops and toggles full screen; nobody at the Mac
 #   scripts/test-stages.sh spaces --auto --dry-run   # preflight and planned steps only
+#   SM_EMPTY_DESKTOP_ONLY=1 scripts/test-stages.sh spaces --auto   # Desktop 2's setup, then a Dock click to an
+#                                          # app in a card there with Desktop 2's active stage empty (12-02)
 #   SKIP_BUILD=1 TEST_HOME=/tmp/sm scripts/test-stages.sh
 #
 # Every app run uses STAGE_MANAGER_HOME=$TEST_HOME (default: a new /tmp/sm-test.* dir) and

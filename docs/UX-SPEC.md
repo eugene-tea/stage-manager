@@ -348,6 +348,26 @@ while the switcher shows; a listen-only event tap hears it, on from the Tab to t
 switcher's end and off again after): where macOS refuses that tap, or keeps it off while a
 password field has the keyboard, nothing is arranged ahead and the Desktop is arranged when
 it arrives, as before.
+A Desktop that shows no window, its stage in front left empty (its shown window closed, its
+app quit, or moved to another Desktop in Mission Control, and the Desktop left), is arranged
+the same way for an app with a window in a card there: that window's stage comes in front and
+the empty stage goes, as a card click there would leave it; a wrong prediction gives the
+Desktop an empty stage in front again, its cards as before. Under `engine = "spaces"` this is
+what takes macOS there at all: a window in a card waits on no Desktop, so with nothing
+arranged macOS has no Desktop to go to. Found 12-02 in the owner's log, two Desktops: the
+shown window of the Desktop not shown was moved to the other one in Mission Control, leaving
+its stage in front empty and every other window there in a card. For four minutes about 20
+Dock clicks and ⌘-Tabs to three apps whose only windows were in those cards each made the app
+active and showed nothing, with no slide (the arrangement was refused, and the Dock's line
+gave the wrong reason, "its stage is already the one shown there"; the line now gives the
+model's own). A card clicked there by hand ended it. That day the activation's hold for a
+slide ended with no Space change 9 times, against none in the six days before. Under the
+Accessibility engine the window in the corner is on its Desktop, so macOS went there and the
+arrival switched. An empty stage with saved windows still waiting for it (after a restart)
+is not left, and nothing is arranged then. On the bench (both engines), after a quit and
+after a move by hand, the Dock click and ⌘-Tab slide to that Desktop with the window in
+front; before, under `engine = "spaces"`, the app came in front with nothing shown. Not yet
+run live (`SM_EMPTY_DESKTOP_ONLY=1 scripts/test-stages.sh spaces --auto`).
 Live 11-25 (fixture apps, both engines, `scripts/test-stages.sh spaces --auto`): the Desktop
 was arranged about 25 ms after the first Tab was heard. Let go 100 ms after ⌘'s press, or
 held 450 ms, the app's Desktop slid in with its stage in front and the stage left stayed

@@ -202,6 +202,23 @@ order of events, can still go wrong. The bench first, then the live suite
   later; a scenario needs that notice held back. The same quick ⌘Tab made macOS slide to
   the app's other Desktop and back once (09:28:16), with the window's frame already wrong:
   to be looked at again with the fix in.
+- **A Dock click or ⌘Tab to an app in a card of a Desktop that shows nothing (Spaces engine,
+  fixed 12-02): what is not checked.** Not run live: `SM_EMPTY_DESKTOP_ONLY=1 SM_ENGINE=spaces
+  scripts/test-stages.sh spaces --auto`, then the whole `spaces --auto` under both engines (the
+  step sits after the ⌘Tab arrivals and sets Desktop 2 back after itself). The live step
+  empties the Desktop by quitting a fixture app; the move by hand in Mission Control, the
+  owner's route, is on the bench only (no fixture way to drag a window to another Desktop),
+  and so is ⌘Tab to it.
+- **An activated app left with no window when its slide hold ends with no Space change
+  (Spaces engine).** Any refusal of the arrangement for its window hidden on another Desktop
+  (a Space change settling, another arrangement standing) still ends there: `decided now`
+  decides the activation with no slide watch, the app has no stage on the Desktop shown, its
+  focus is held and nothing else is tried. A safety net could arrange the window's Desktop
+  then and focus the window, as `arrange_for_hidden_focus` does at the activation. Measure
+  first: how often the hold ends so and with which refusal (the `why=` of `nothing to
+  arrange ahead`), how long after the click (504 ms on 12-02: a slide that late is seen as
+  slow), whether a raise and focus at that point still takes macOS there, and that a click
+  or key since the activation stops it.
 - **Frames per screen setup, on by default since 1.10.0: what is not checked.** Live under
   the Spaces engine with the default on (`display-gone`; its `frames` phase ran there 11-19).
   The bench runs with it off (`bench.rs`, `DEFAULTS`): a scenario under each engine with it
