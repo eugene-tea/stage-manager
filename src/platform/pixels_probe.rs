@@ -10,9 +10,22 @@
 //! was asked and when it came, in ms from the start of the command after `--then` (a card
 //! click), which starts after a few asks.
 //!
-//! `pixels --rect X,Y,W,H --windows ID,ID… [--every MS] [--for MS] --then CMD ARG…`: one JSON
-//! object on stdout: `samples` [{ `asked_ms`, `at_ms`, `rgba` }] in the order answered, the
-//! command's own reply (its last line) as `reply`.
+//! `pixels --rect X,Y,W,H --windows ID,ID… [--with-pid PID] [--every MS] [--for MS] --then CMD ARG…`:
+//! one JSON object on stdout: `samples` [{ `asked_ms`, `at_ms`, `rgba` }] in the order
+//! answered, the command's own reply (its last line) as `reply`, and how many captures came
+//! back with no picture (`failed`, with the first one's reason, `first_error`).
+//!
+//! `--with-pid PID` (round key-before-landing) also includes every window of that process,
+//! which must be a Stage Manager (the test run's own app: its motion overlay, whose pictures
+//! in a test run are the fixtures'): the region then reads as the screen shows it there, the
+//! window's own shadow under its picture's, so a shadow that goes light or dark for a few
+//! frames at a landing shows in the alpha beside the window's edge.
+//!
+//! Every capture it asks is ScreenCaptureKit's. When the screen-access approval has lapsed,
+//! macOS may show its screen-access alert once per probe process (12-01: 45 alerts in two
+//! runs of a check that started one probe per switch), so it never runs unattended; a check
+//! that needs no picture runs with captures off and reads the fixture's own events instead
+//! (`scripts/probe_key_landing.py`).
 
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc;
@@ -42,13 +55,14 @@ const DRAIN: Duration = Duration::from_millis(600);
 struct Opts {
     rect: Rect,
     windows: Vec<u32>,
+    with_pid: Option<i32>,
     every: Duration,
     span: Duration,
     then: Vec<String>,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
-    let mut o = Opts { rect: Rect::new(0.0, 0.0, 0.0, 0.0), windows: Vec::new(), every: Duration::from_millis(10), span: Duration::from_millis(1500), then: Vec::new() };
+    let mut o = Opts { rect: Rect::new(0.0, 0.0, 0.0, 0.0), windows: Vec::new(), with_pid: None, every: Duration::from_millis(10), span: Duration::from_millis(1500), then: Vec::new() };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut value = || it.next().cloned().ok_or(format!("{a} needs a value"));
@@ -62,6 +76,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
                 o.rect = Rect::new(x, y, w, h);
             }
             "--windows" => o.windows = value()?.split(',').filter(|p| !p.trim().is_empty()).map(|p| p.trim().parse::<u32>().map_err(|_| "--windows takes window ids".to_string())).collect::<Result<_, _>>()?,
+            "--with-pid" => o.with_pid = Some(value()?.parse::<i32>().map_err(|_| "--with-pid takes a process id".to_string())?),
             "--every" => o.every = Duration::from_millis(value()?.parse::<u64>().map_err(|_| "--every takes ms".to_string())?.max(1)),
             "--for" => o.span = Duration::from_millis(value()?.parse().map_err(|_| "--for takes ms".to_string())?),
             "--then" => {
@@ -96,6 +111,17 @@ fn fixtures_only(ids: &[u32]) -> Result<(), String> {
     Ok(())
 }
 
+/// True when process `pid` is a Stage Manager (this bundle's identifier): the only other
+/// process whose windows the probe may read ([`Opts::with_pid`]).
+fn ours(pid: i32) -> Result<(), String> {
+    let mine = objc2_foundation::NSBundle::mainBundle().bundleIdentifier().map(|b| b.to_string()).unwrap_or_default();
+    let theirs = NSRunningApplication::runningApplicationWithProcessIdentifier(pid).and_then(|a| a.bundleIdentifier()).map(|b| b.to_string()).unwrap_or_default();
+    if mine.is_empty() || mine != theirs {
+        return Err(format!("process {pid} is not a Stage Manager"));
+    }
+    Ok(())
+}
+
 /// The filter and configuration of the region: its display, only these windows.
 struct Shot {
     filter: Retained<SCContentFilter>,
@@ -109,7 +135,7 @@ unsafe impl Send for Shot {}
 // SAFETY: as above.
 unsafe impl Sync for Shot {}
 
-fn shot(rect: Rect, ids: &[u32]) -> Result<Shot, String> {
+fn shot(rect: Rect, ids: &[u32], with_pid: Option<i32>) -> Result<Shot, String> {
     let (tx, rx) = mpsc::channel::<Result<Shot, String>>();
     let ids = ids.to_vec();
     let handler = RcBlock::new(move |content: *mut SCShareableContent, error: *mut NSError| {
@@ -131,11 +157,18 @@ fn shot(rect: Rect, ids: &[u32]) -> Result<Shot, String> {
             return;
         };
         // SAFETY: plain getters on live SCWindows.
-        let included: Vec<Retained<SCWindow>> = unsafe { content.windows() }.iter().filter(|w| ids.contains(&unsafe { w.windowID() })).collect();
-        if included.len() != ids.len() {
-            let _ = tx.send(Err(format!("{} of {} windows in the shareable content", included.len(), ids.len())));
+        let named: Vec<Retained<SCWindow>> = unsafe { content.windows() }.iter().filter(|w| ids.contains(&unsafe { w.windowID() })).collect();
+        if named.len() != ids.len() {
+            let _ = tx.send(Err(format!("{} of {} windows in the shareable content", named.len(), ids.len())));
             return;
         }
+        // And the windows of the Stage Manager named (its overlay), when asked.
+        // SAFETY: plain getters on live SCK objects.
+        let theirs: Vec<Retained<SCWindow>> = match with_pid {
+            Some(pid) => unsafe { content.windows() }.iter().filter(|w| unsafe { w.owningApplication() }.is_some_and(|a| unsafe { a.processID() } == pid)).collect(),
+            None => Vec::new(),
+        };
+        let included: Vec<Retained<SCWindow>> = named.into_iter().chain(theirs).collect();
         let included = NSArray::from_retained_slice(&included);
         // SAFETY: a constant name CoreGraphics defines.
         let clear = CGColor::constant_color(Some(unsafe { kCGColorClear }));
@@ -163,22 +196,30 @@ fn shot(rect: Rect, ids: &[u32]) -> Result<Shot, String> {
 }
 
 /// One answered capture.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Sample {
     asked: Instant,
     at: Instant,
     rgba: Option<[f64; 4]>,
+    /// Why no picture came (the capture's error, or a picture that could not be read).
+    error: Option<String>,
 }
 
 fn ask(shot: &Shot, out: &Arc<Mutex<Vec<Sample>>>) {
     let asked = Instant::now();
     let out = out.clone();
-    let on_image = RcBlock::new(move |image: *mut CGImage, _error: *mut NSError| {
+    let on_image = RcBlock::new(move |image: *mut CGImage, error: *mut NSError| {
         let at = Instant::now();
-        // SAFETY: SCK hands a valid CGImage (or null) for the duration of the block.
-        let rgba = unsafe { image.as_ref() }.and_then(super::pixels::mean_rgba);
+        // SAFETY: SCK hands a valid CGImage and error (or null) for the duration of the block.
+        let (image, error) = unsafe { (image.as_ref(), error.as_ref()) };
+        let rgba = image.and_then(super::pixels::mean_rgba);
+        let error = match (image, rgba) {
+            (_, Some(_)) => None,
+            (Some(i), None) => Some(format!("a picture of {}x{} px that could not be read", CGImage::width(Some(i)), CGImage::height(Some(i)))),
+            (None, _) => Some(error.map_or_else(|| "no picture and no error".to_string(), |e| format!("{} {}: {}", e.domain(), e.code(), e.localizedDescription()))),
+        };
         if let Ok(mut v) = out.lock() {
-            v.push(Sample { asked, at, rgba });
+            v.push(Sample { asked, at, rgba, error });
         }
     });
     // SAFETY: filter, configuration and handler are valid; SCK copies the block.
@@ -207,7 +248,11 @@ pub fn run(args: &[String]) -> ExitCode {
         println!("{}", json!({ "ok": false, "error": e }));
         return ExitCode::from(2);
     }
-    let shot = match shot(o.rect, &o.windows) {
+    if let Some(Err(e)) = o.with_pid.map(ours) {
+        println!("{}", json!({ "ok": false, "error": e }));
+        return ExitCode::from(2);
+    }
+    let shot = match shot(o.rect, &o.windows, o.with_pid) {
         Ok(s) => s,
         Err(e) => {
             println!("{}", json!({ "ok": false, "error": e }));
@@ -255,9 +300,14 @@ pub fn run(args: &[String]) -> ExitCode {
     let got = samples.lock().map(|v| v.clone()).unwrap_or_default();
     let rows: Vec<Value> = got
         .iter()
-        .map(|s| json!({ "asked_ms": ms_since(t0, s.asked), "at_ms": ms_since(t0, s.at), "rgba": s.rgba.map(|c| c.map(|v| v.round())) }))
+        .map(|s| json!({ "asked_ms": ms_since(t0, s.asked), "at_ms": ms_since(t0, s.at), "rgba": s.rgba.map(|c| c.map(|v| (v * 10.0).round() / 10.0)) }))
         .collect();
-    println!("{}", json!({ "ok": true, "asked": asks, "answered": got.len(), "rect": o.rect, "windows": o.windows, "samples": rows, "reply": reply }));
+    let failed = got.iter().filter(|s| s.error.is_some()).count();
+    let first_error = got.iter().find_map(|s| s.error.clone());
+    println!(
+        "{}",
+        json!({ "ok": true, "asked": asks, "answered": got.len(), "failed": failed, "first_error": first_error, "rect": o.rect, "windows": o.windows, "with_pid": o.with_pid, "samples": rows, "reply": reply })
+    );
     ExitCode::SUCCESS
 }
 
@@ -275,6 +325,10 @@ mod tests {
         assert_eq!(o.rect, Rect::new(10.0, 20.0, 24.0, 24.0));
         assert_eq!(o.windows, vec![5, 6]);
         assert_eq!((o.every.as_millis(), o.span.as_millis(), o.then.len()), (12, 900, 4));
+        assert_eq!(o.with_pid, None);
+        let o = parse(&args("--rect 10,20,24,24 --windows 5 --with-pid 4321 --then ctl state")).expect("parsed");
+        assert_eq!(o.with_pid, Some(4321), "the test run's own app, its overlay read with the windows");
+        assert!(parse(&args("--rect 10,20,24,24 --windows 5 --with-pid x --then ctl state")).is_err());
         assert!(parse(&args("--windows 5 --then ctl state")).is_err(), "no region");
         assert!(parse(&args("--rect 1,2,0,4 --windows 5 --then ctl state")).is_err(), "an empty region");
         assert!(parse(&args("--rect 1,2,3 --windows 5 --then ctl state")).is_err());

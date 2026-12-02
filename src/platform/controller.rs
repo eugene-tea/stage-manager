@@ -155,6 +155,7 @@ use crate::logbook::counters::{self, Count};
 use crate::ui::strip_model::{self, CardSnapshot, CardWindow, Minimized, StripDrop, StripEvent, StripSnapshot, Transition};
 use crate::ui::{assistive, motion_math, transition_plan};
 
+mod activate_off_desktop;
 mod arrival;
 mod ax_blind;
 #[cfg(test)]
@@ -1820,6 +1821,12 @@ impl Controller {
                 Action::Focus { .. } => ax_focus(e, pid),
                 Action::StateChanged => Ok(()),
             });
+            // A focus on a window still on no Desktop (the Spaces engine's early focus of a
+            // card click) also asks macOS to activate its app, as the Dock asks: the app's own
+            // `AXFrontmost` does nothing until a window of it is on a Desktop.
+            if matches!(action, Action::Focus { .. }) {
+                activate_off_desktop::after_focus(&*engine, id, pid);
+            }
             if let Err(e) = result {
                 failed += 1;
                 tracing::warn!(id, ?action, "action failed: {e}");
@@ -6796,12 +6803,16 @@ impl Controller {
             Ok(actions) => json!({ "ok": true, "actions": actions }),
             Err(e) => json!({ "ok": false, "error": e }),
         };
+        // Refused before anything lands or ends: a test run's command only.
+        if matches!(cmd, Command::DebugSwitch(_)) && std::env::var_os("STAGE_MANAGER_TEST").is_none() {
+            return json!({ "ok": false, "error": "debug-switch needs STAGE_MANAGER_TEST=1" });
+        }
         if ctl_lands_switch(&cmd) {
             self.flush_pending(ob);
         }
         let acts = matches!(
             cmd,
-            Command::Switch(_) | Command::Send(..) | Command::New(_) | Command::Pin(_) | Command::Merge(_) | Command::Reveal
+            Command::Switch(_) | Command::DebugSwitch(_) | Command::Send(..) | Command::New(_) | Command::Pin(_) | Command::Merge(_) | Command::Reveal
         );
         if acts || matches!(cmd, Command::DebugDockClick { .. }) {
             self.end_restore(ob, "a ctl command", End::User);
@@ -6895,6 +6906,10 @@ impl Controller {
                 dump
             }
             Command::Switch(n) => done(self.switch(ob, n, false)),
+            // A test run's switch played with its motion, as a card click or a hotkey plays
+            // it (the live check of a window key before it lands, scripts/probe_key_landing.py).
+            // Test only, refused above outside a test run.
+            Command::DebugSwitch(n) => done(self.switch(ob, n, true)),
             Command::Send(n, id) => done(self.send(ob, id, Target::Number(n), false)),
             Command::New(id) => done(self.send(ob, id, Target::New, false)),
             Command::Pin(id) => done(self.pin(ob, id)),

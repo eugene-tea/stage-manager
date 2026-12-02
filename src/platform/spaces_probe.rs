@@ -64,9 +64,11 @@
 //!   command (a switch) while these windows' descriptions are read every ms: when each
 //!   incoming window is at its frame for good, each outgoing one gone from its own
 //!   ([`super::settle_probe`], round sm-measure); reads only.
-//! - `pixels --rect X,Y,W,H --windows ID,… [--every MS] [--for MS] --then CMD ARG…` (round
-//!   landing-order): runs the command (a switch) while the screen's region is captured every
-//!   few ms with only these fixture windows in it ([`super::pixels_probe`]); reads only.
+//! - `pixels --rect X,Y,W,H --windows ID,… [--with-pid PID] [--every MS] [--for MS] --then CMD ARG…`
+//!   (round landing-order): runs the command (a switch) while the screen's region is captured
+//!   every few ms with only these fixture windows in it, and with `--with-pid` the test run's
+//!   own app's windows too ([`super::pixels_probe`]); reads only. ScreenCaptureKit's, so
+//!   macOS may show its screen-access alert: never unattended.
 //! - `capture BUNDLE [--rounds N] [hidden|cached file=PATH] [fast [list]]` (S4b, S6b): a switch's
 //!   pictures taken at the switch, through the app's path, timed on screen and in a stage
 //!   Space not shown; `fast` through the window server's call alone, `fast list` what one

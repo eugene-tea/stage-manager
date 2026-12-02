@@ -747,7 +747,10 @@ takes macOS nowhere, so the app arranges that Desktop and focuses the window
 (`WindowEngine::off_every_desktop`). A switch's focus on a window still in its stage Space
 waits for its show only when its app has a window on a Desktop not shown, where macOS would
 follow it (`WindowEngine::focus_waits_for_show`); otherwise the keyboard goes at once, as
-under the Corner engine. A window flying its last stretch is on no Desktop either: the
+under the Corner engine. The app's own `AXFrontmost` does nothing while none of its windows is
+on a Desktop, so that focus also asks macOS to activate the app as the Dock asks
+(`NSRunningApplication.activate`, `platform/controller/activate_off_desktop.rs`): the app is
+active and the window key before it shows. A window flying its last stretch is on no Desktop either: the
 unveil leaves its focus to the landing then. The model asks whether macOS counts a hidden
 window on its Desktop (`Model::macos_counts_hidden`) for the Dock-click prediction. At the
 press on a Dock item (the Dock activates the app on the release, ~100 ms later) the window

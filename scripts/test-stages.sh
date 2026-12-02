@@ -68,6 +68,11 @@
 #                                          # when Current Space flips in a slide, the window server's
 #                                          # screen and Space names, which capture lights the purple
 #                                          # indicator (indicator by name only, the owner at the Mac)
+#   scripts/test-stages.sh key-landing [--rounds N]
+#                                          # a switch's incoming window is key, its app active,
+#                                          # before it shows: N switches (default 6) by `ctl
+#                                          # debug-switch`, the fixtures' own events (captures off;
+#                                          # round key-before-landing; either engine, SM_ENGINE)
 #   scripts/test-stages.sh spaces          # guided two-Desktop check (asks you to switch Desktops)
 #   scripts/test-stages.sh spaces --auto   # the same hands-free (SM_AUTO=1 too): the app switches
 #                                          # Desktops and toggles full screen; nobody at the Mac
@@ -129,6 +134,11 @@ fi
 if [ "${1:-}" = "display-gone" ]; then
   scripts/dev-app.sh >/dev/null || exit 1
   exec python3 scripts/test_display_gone.py "${@:2}"
+fi
+# `key-landing` (scripts/probe_key_landing.py): a switch's window key before it shows, run alone.
+if [ "${1:-}" = "key-landing" ]; then
+  scripts/dev-app.sh >/dev/null || exit 1
+  exec python3 scripts/probe_key_landing.py "${@:2}"
 fi
 # The app runs from the fixed dev copy (one screen-access approval for every worktree);
 # dev-app.sh refuses to replace a copy running from there, whichever home it uses.

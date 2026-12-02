@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Spaces mode: a window brought in by a card click is active as it lands: its shadow no
+  longer goes light for a moment, and typing goes to it at once.
+
 ## 1.10.1 — 2026-11-28
 
 - Spaces mode: a window no longer comes back at the corner of the screen after a quick ⌘Tab

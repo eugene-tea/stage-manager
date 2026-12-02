@@ -44,6 +44,17 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 
 ## 1.9: closer to Apple's feel
 
+- **A card click's window active as it lands, for an app with a window on another Desktop**
+  (Spaces engine). A card click now asks macOS to activate the app as the Dock does, so the
+  window is key before it shows, but not for such an app: macOS would follow it to its other
+  Desktop, so its focus still waits for the show and the window turns key a few frames after
+  it lands (UX-SPEC, Known gaps). One way: a lend at the click, as a Dock press's (the window
+  put on its own Desktop for a while, still hidden), then the activation.
+- **A card click's window key before it lands (Spaces engine, 12-01): what is not checked.**
+  A 60 fps recording of card clicks on real apps, to confirm the window's shadow no longer
+  goes light at the landing (measured only on fixture windows, from their own events:
+  `scripts/test-stages.sh key-landing`). Both engines' full suites on this change.
+
 - **The park corner gets a little lighter for the length of a switch** (Corner engine; seen
   11-24 on a smooth dark-red wallpaper). The patch at rest reaches 22 pt left of the slivers,
   one parked window's shadow; with five windows parked at the same spot their shadows add up
