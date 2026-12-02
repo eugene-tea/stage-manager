@@ -24,6 +24,9 @@ use crate::platform::fake::Desk;
 
 /// Delta: a fourth app, its one window (17) on Desktop 2.
 const D: i32 = 104;
+/// Echo: the app whose one window (16) shows on Desktop 2 before that Desktop is left
+/// showing nothing ([`desktop_left_empty`]).
+const E: i32 = 105;
 
 /// The desk and its history (module docs), at `load` from the ⌘Tab on.
 fn charlie_used_before(engine: EngineKind, load: f64, edit: impl FnOnce(&mut Desk)) -> Bench {
@@ -303,6 +306,97 @@ fn wrong_guess_browsed_same_desktop_corner(load: f64) -> Run {
     cmd_tab(EngineKind::Corner, load, vec![B, D, C, A], Ends::LetGo(400), with_delta)
 }
 
+// ----- to an app in a card of a Desktop that shows nothing ------------------------------------
+
+/// How Desktop 2 is left showing nothing (its active stage empty, no reveal's).
+#[derive(Clone, Copy)]
+enum Emptied {
+    /// Echo quits: its window, the one shown there, goes.
+    Quit,
+    /// Echo's window is moved to Desktop 1 by hand (Mission Control's drag; the owner's log
+    /// of 12-02 10:44).
+    Moved,
+}
+
+/// How the app on Desktop 2 is gone to from Desktop 1.
+#[derive(Clone, Copy)]
+enum GoneTo {
+    /// A Dock click.
+    Dock,
+    /// ⌘Tab, ⌘ let go 400 ms after the Tab.
+    CmdTab,
+}
+
+/// The owner's log of 12-02 (`engine/model/ahead.rs`, `Model::arrange_ahead`): Desktop 2
+/// shows Echo's window, Charlie's (14) waits in a card there; Desktop 1 (Alpha's 11, Bravo's
+/// 12) shown. Desktop 2 is left showing nothing (`how`), then Charlie is gone to from
+/// Desktop 1 (`by`). Under the Spaces engine Charlie's window waits on no Desktop: with
+/// nothing arranged macOS had none to go to, the app became active and nothing showed. The
+/// outcome reads what stood in front on Desktop 2 before the click, then what shows.
+fn desktop_left_empty(engine: EngineKind, load: f64, how: Emptied, by: GoneTo) -> Run {
+    let mut b = Bench::new(engine, DEFAULTS, 1.0, 2, |d| {
+        d.add_app(A, "com.example.alpha", "Alpha");
+        d.add_app(B, "com.example.bravo", "Bravo");
+        d.add_app(C, "com.example.charlie", "Charlie");
+        d.add_app(E, "com.example.echo", "Echo");
+        d.add_window(14, C, frame(4), D2);
+        d.add_window(16, E, frame(6), D2);
+        d.add_window(11, A, frame(1), D1);
+        d.add_window(12, B, frame(2), D1);
+        d.front = Some(B);
+    });
+    b.go_to_desktop(D2, true);
+    b.advance(4000);
+    let echo = b.stage_of(16);
+    b.card_click(echo);
+    b.advance(4000);
+    b.go_to_desktop(D1, true);
+    b.advance(6000);
+    let there = b.space_of(14).expect("Desktop 2");
+    match how {
+        Emptied::Quit => b.quit(E),
+        Emptied::Moved => b.desk(|d| d.space_moves(16, D1)),
+    }
+    b.advance(6000);
+    let left = b.front_in(there).map_or("none".to_string(), |w| format!("{w:?}"));
+    b.log.clear();
+    crate::engine::attribution::trail::clear();
+    b.desk(|d| {
+        d.strip.transitions = 0;
+        d.calls.clear();
+        d.load = load;
+    });
+    match by {
+        GoneTo::Dock => b.dock_click(C, 90),
+        GoneTo::CmdTab => {
+            b.cmd_tab(vec![B, C, A]);
+            for _ in 0..40 {
+                b.advance(10);
+            }
+            b.cmd_tab_release();
+        }
+    }
+    b.advance(8000);
+    let out = format!("Desktop 2 had {left} in front; {}", seen(&mut b));
+    Run::of(&b, out)
+}
+
+fn empty_by_quit_dock_corner(load: f64) -> Run {
+    desktop_left_empty(EngineKind::Corner, load, Emptied::Quit, GoneTo::Dock)
+}
+
+fn empty_by_quit_dock_spaces(load: f64) -> Run {
+    desktop_left_empty(EngineKind::Spaces, load, Emptied::Quit, GoneTo::Dock)
+}
+
+fn empty_by_move_dock_spaces(load: f64) -> Run {
+    desktop_left_empty(EngineKind::Spaces, load, Emptied::Moved, GoneTo::Dock)
+}
+
+fn empty_by_quit_cmd_tab_spaces(load: f64) -> Run {
+    desktop_left_empty(EngineKind::Spaces, load, Emptied::Quit, GoneTo::CmdTab)
+}
+
 #[test]
 fn print_them() {
     if std::env::var("BENCH_PRINT").is_err() {
@@ -337,6 +431,10 @@ pub(super) const ALL: &[Scenario] = &[
     ("Cmd-Tab held 0.4 s, the first Tab's guess wrong, the app here (Spaces)", "audit 11-25 H5, the Dock's list corrects the guess", wrong_guess_browsed_spaces),
     ("Cmd-Tab let go at once, the guess wrong, the app on the guessed app's Desktop (Corner)", "audit 11-25 H5, a wrong guess that comes into view", wrong_guess_quick_same_desktop_corner),
     ("Cmd-Tab held 0.4 s, the guess wrong, the app on the guessed app's Desktop (Corner)", "audit 11-25 H5, the Dock's list corrects the guess", wrong_guess_browsed_same_desktop_corner),
+    ("a Dock click to an app in a card of a Desktop left empty by a quit (Corner)", "the owner's log of 12-02, Model::arrange_ahead", empty_by_quit_dock_corner),
+    ("a Dock click to an app in a card of a Desktop left empty by a quit (Spaces)", "the owner's log of 12-02, Model::arrange_ahead", empty_by_quit_dock_spaces),
+    ("a Dock click to an app in a card of a Desktop whose shown window was moved away (Spaces)", "the owner's log of 12-02, Model::arrange_ahead", empty_by_move_dock_spaces),
+    ("Cmd-Tab to an app in a card of a Desktop left empty by a quit (Spaces)", "the owner's log of 12-02, Model::arrange_ahead", empty_by_quit_cmd_tab_spaces),
 ];
 
 /// Round arranged-ahead: the Desktop is arranged while the switcher shows, from the first
@@ -423,4 +521,19 @@ fn cmd_tab_with_a_wrong_guess_that_comes_into_view() {
     // Desktop slides in arranged for the app let go on.
     let corrected = "Desktop 2 had [17] in front at the switcher's end; seen of Desktop 2 on the way [17]; 6 moves there; Desktop 2 as it was false; front [17] shows [17] desktop 2 app 104 switches 0 slides 1";
     expect(wrong_guess_browsed_same_desktop_corner, [corrected, seen_wrong, seen_wrong]);
+}
+
+/// The owner's log of 12-02: the Desktop gone to is arranged though its active stage is
+/// empty, under every engine and by every route, and macOS slides there for the window.
+/// (Before, under the Spaces engine: "front [12] shows [12] desktop 1 app 103 switches 0
+/// slides 0" after a quit, "front [16] shows [16] ..." after the move: Charlie active, none
+/// of its windows shown, no slide. The Corner engine slid all along, its window parked on
+/// its Desktop, and the arrival switched.)
+#[test]
+fn to_an_app_in_a_card_of_a_desktop_that_shows_nothing() {
+    let slid = "Desktop 2 had [] in front; front [14] shows [14] desktop 2 app 103 switches 0 slides 1";
+    expect(empty_by_quit_dock_corner, [slid, slid, slid]);
+    expect(empty_by_quit_dock_spaces, [slid, slid, slid]);
+    expect(empty_by_move_dock_spaces, [slid, slid, slid]);
+    expect(empty_by_quit_cmd_tab_spaces, [slid, slid, slid]);
 }

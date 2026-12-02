@@ -477,8 +477,8 @@ fn screen(m: &Model, mark: &AheadMark, moves: &mut Vec<Expect>) -> Result<Vec<u3
 
 /// Whether the arrival's check runs when the predicted Desktop arrives (`hit`): only when the
 /// stage arranged is still the window's (`present`). Without its window the arrival's batch
-/// brings back the stage that was there: the moves made ahead are its to undo, never sent
-/// again (R13 1). `Err`: why the check ends.
+/// brings back the stage that was there (an empty one, when an empty one was left): the
+/// moves made ahead are its to undo, never sent again (R13 1). `Err`: why the check ends.
 fn arrival_check(hit: bool, present: bool) -> Result<(), &'static str> {
     match (hit, present) {
         (true, true) => Ok(()),
@@ -1153,7 +1153,7 @@ impl Controller {
             return false;
         }
         let obs = listed_order(list, |w| m.window(w).is_some());
-        self.arrange_ahead(ob, standard, trigger, now, Some(obs))
+        self.arrange_ahead(ob, standard, trigger, now, Some(obs)).is_ok()
     }
 
     /// App `pid` activated with its focused window `id` on a Desktop not shown, held hidden
@@ -1182,7 +1182,7 @@ impl Controller {
         }
         let list = windows::list_windows();
         let obs = listed_order(&list, |w| m.window(w).is_some());
-        if !self.arrange_ahead(ob, standard, Trigger::Hidden, now, Some(obs)) {
+        if self.arrange_ahead(ob, standard, Trigger::Hidden, now, Some(obs)).is_err() {
             return false;
         }
         if let Some(space) = self.ahead_space() {
@@ -1249,19 +1249,22 @@ impl Controller {
 
     /// Arranges window `id`'s Desktop for it ([`crate::engine::model::Model::arrange_ahead`]);
     /// on a Desktop not shown the windows it brings back stay registered until seen out of
-    /// the park zone. True when arranged.
-    fn arrange_ahead(&mut self, ob: &Observer, id: WindowId, trigger: Trigger, now: Instant, obs: Option<Observation>) -> bool {
+    /// the park zone. `Err` with the model's reason (logged here) when nothing was arranged.
+    fn arrange_ahead(&mut self, ob: &Observer, id: WindowId, trigger: Trigger, now: Instant, obs: Option<Observation>) -> Result<(), &'static str> {
         let focus_at = self.focus_replay.came(now).unwrap_or(now);
         let changes_at = self.space_changes;
         // The check of the moves (`Verify`), unless the engine reads its own moves back.
         let verify = trigger.away() && !self.engine.verifies_own_moves();
-        let Some(m) = self.model.as_mut() else { return false };
+        let Some(m) = self.model.as_mut() else { return Err("not managing") };
         let pid = m.window(id).map(|w| w.meta.pid).unwrap_or_default();
         // Where the model left each window, read before it arranges them.
         let left = if trigger.away() { frames_left(m) } else { HashMap::new() };
-        let Some((ahead, actions)) = m.arrange_ahead(id, obs.as_ref()) else {
-            tracing::debug!(id = id.0, trigger = trigger.name(), "nothing to arrange ahead for the window");
-            return false;
+        let (ahead, actions) = match m.arrange_ahead(id, obs.as_ref()) {
+            Ok(arranged) => arranged,
+            Err(why) => {
+                tracing::debug!(id = id.0, trigger = trigger.name(), why, "nothing to arrange ahead for the window");
+                return Err(why);
+            }
         };
         let mark = m.ahead_mark(&ahead);
         let moves = actions.iter().filter(|a| !matches!(a, Action::StateChanged)).count();
@@ -1315,7 +1318,7 @@ impl Controller {
             mark,
             moves: expected,
         });
-        true
+        Ok(())
     }
 
     /// True while the WM thread's fast tick has work: an arrangement's moves to check, a held
@@ -1692,7 +1695,7 @@ impl Controller {
             return false;
         }
         let was_off = self.engine.off_every_desktop(window);
-        if !self.arrange_ahead(ob, window, Trigger::Switcher, now, None) {
+        if self.arrange_ahead(ob, window, Trigger::Switcher, now, None).is_err() {
             return false;
         }
         if let Some(sent) = self.ahead.as_mut() {
@@ -1828,7 +1831,7 @@ impl Controller {
             return;
         }
         let off_every_desktop = self.engine.off_every_desktop(window);
-        if !self.arrange_ahead(ob, window, Trigger::DockClick, now, None) {
+        if self.arrange_ahead(ob, window, Trigger::DockClick, now, None).is_err() {
             return;
         }
         if let Some(sent) = self.ahead.as_mut() {
@@ -1981,22 +1984,26 @@ impl Controller {
                         }
                         ReleaseStep::Stands => return Some(window),
                         ReleaseStep::Another => "another arrangement stands",
-                        ReleaseStep::Arrange if self.arrange_ahead(ob, window, Trigger::DockClick, started, None) => {
-                            self.focus_replay.hold(Wanted::Window { id: window, pid }, started);
-                            if let Some(space) = self.ahead_space() {
-                                self.present_away(space);
+                        // Refused: the model's reason (12-02: a fixed "its stage is already
+                        // the one shown there" stood for every refusal).
+                        ReleaseStep::Arrange => match self.arrange_ahead(ob, window, Trigger::DockClick, started, None) {
+                            Err(why) => why,
+                            Ok(()) => {
+                                self.focus_replay.hold(Wanted::Window { id: window, pid }, started);
+                                if let Some(space) = self.ahead_space() {
+                                    self.present_away(space);
+                                }
+                                let done = clock::now();
+                                tracing::info!(
+                                    path = press.item.path,
+                                    window = window.0,
+                                    since_click_ms = ms(press.when, done),
+                                    since_release_ms = ms(released, done),
+                                    "dock: the Desktop the click goes to is arranged"
+                                );
+                                return Some(window);
                             }
-                            let done = clock::now();
-                            tracing::info!(
-                                path = press.item.path,
-                                window = window.0,
-                                since_click_ms = ms(press.when, done),
-                                since_release_ms = ms(released, done),
-                                "dock: the Desktop the click goes to is arranged"
-                            );
-                            return Some(window);
-                        }
-                        ReleaseStep::Arrange => "its stage is already the one shown there",
+                        },
                     }
                 }
             }

@@ -12,6 +12,10 @@
 //! ([`super::Controller::stretch_ended`]). A switch superseded, or the user's own switch
 //! meanwhile, forgets it.
 //!
+//! Since 12-01 the click's own focus also asks macOS to activate the app, as the Dock asks,
+//! when the app has no window on another Desktop (`activate_off_desktop`): such an app is
+//! active before its window lands, and the focus run again here finds nothing left to do.
+//!
 //! The owner's apps do activate for that early focus (11-15, review build, five card clicks
 //! of 28: Mail and VS Code activated at the unveil, their key window still flying), and with
 //! the key window on no Desktop macOS went to the app's window on another Desktop (06:42:57:

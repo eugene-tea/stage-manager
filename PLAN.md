@@ -44,6 +44,18 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 
 ## 1.9: closer to Apple's feel
 
+- **A card click's window active as it lands, for an app with a window on another Desktop**
+  (Spaces engine). A card click now asks macOS to activate the app as the Dock does, so the
+  window is key before it shows, but not for such an app: macOS would follow it to its other
+  Desktop, so its focus still waits for the show and the window turns key a few frames after
+  it lands (UX-SPEC, Known gaps). One way: a lend at the click, as a Dock press's (the window
+  put on its own Desktop for a while, still hidden), then the activation.
+- **A card click's window key before it lands (Spaces engine, 12-01): what is not checked.**
+  A 60 fps recording of card clicks on real apps, to confirm the window's shadow no longer
+  goes light at the landing (measured on fixture windows only, from their own events:
+  `scripts/test-stages.sh key-landing`). An app that answers Accessibility late, with windows
+  in two stages (`key-landing --same-app` ran on fixtures, which answer at once).
+
 - **The park corner gets a little lighter for the length of a switch** (Corner engine; seen
   11-24 on a smooth dark-red wallpaper). The patch at rest reaches 22 pt left of the slivers,
   one parked window's shadow; with five windows parked at the same spot their shadows add up
@@ -191,6 +203,43 @@ order of events, can still go wrong. The bench first, then the live suite
   later; a scenario needs that notice held back. The same quick ⌘Tab made macOS slide to
   the app's other Desktop and back once (09:28:16), with the window's frame already wrong:
   to be looked at again with the fix in.
+- **A Dock click or ⌘Tab to an app in a card of a Desktop that shows nothing (Spaces engine,
+  fixed 12-02): what is not checked.** The live step empties the Desktop by quitting a fixture
+  app; the move by hand in Mission Control, the owner's route, is on the bench only (no
+  fixture way to drag a window to another Desktop), and so is ⌘Tab to it. A Desktop with no
+  active stage at all (its front left for another display, the lid closed) is arranged in the
+  model on a made-up state only: not through a display change, on the bench or live
+  (`display-gone`). No test yet: a declared empty stage through the arrangement, its undo,
+  the arrival and `switch_undo`; the refusal for child windows in the empty stage; an undo at
+  the controller on such a Desktop (a ⌘Tab that passes over, a press that is no click, the
+  3 s cap, `switch_back_after_arrival`): the bench only lands.
+- **Arranging ahead from an empty stage: what an undo does not put back (a review, 12-02).**
+  On a full strip the slot the stage brought frees is taken by the most recent card out of
+  view, and the undo then puts out the least recently used card: when that is another one,
+  the slots differ and are left (the reveal's undo has the same weakness). What the empty
+  stage carried goes with it: its kin and pool rank, a name no longer declared, and for
+  120 s after a quit the stage a quit app's window is saved under (reopened then, it gets a
+  stage of its own, not the empty front). After an undo the next snapshot of that Desktop
+  logs a "stage switch" and counts one, though nothing switched (`seen_active` holds the
+  stage that went).
+- **Two live checks that depend on timing (12-02: each failed once in four runs, in code
+  neither fix touches).** `safety`, "handoff to Spaces": when the model takes the handed-over
+  window in before the taken watch's next look (once a second), the window goes to its card
+  with its frame still the park's, and the watch lets go of it; the check wants it out of the
+  corner by then. It came back at the quit; to check: a click on its card brings it to its own
+  frame, then either order passes. `mission` under the Spaces engine, "every hidden window put
+  home at once": 64 ms once (the limit is 20; 0.06 to 0.13 ms in the other runs), the windows
+  parked at the key first.
+- **An activated app left with no window when its slide hold ends with no Space change
+  (Spaces engine).** Any refusal of the arrangement for its window hidden on another Desktop
+  (a Space change settling, another arrangement standing) still ends there: `decided now`
+  decides the activation with no slide watch, the app has no stage on the Desktop shown, its
+  focus is held and nothing else is tried. A safety net could arrange the window's Desktop
+  then and focus the window, as `arrange_for_hidden_focus` does at the activation. Measure
+  first: how often the hold ends so and with which refusal (the `why=` of `nothing to
+  arrange ahead`), how long after the click (504 ms on 12-02: a slide that late is seen as
+  slow), whether a raise and focus at that point still takes macOS there, and that a click
+  or key since the activation stops it.
 - **Frames per screen setup, on by default since 1.10.0: what is not checked.** Live under
   the Spaces engine with the default on (`display-gone`; its `frames` phase ran there 11-19).
   The bench runs with it off (`bench.rs`, `DEFAULTS`): a scenario under each engine with it

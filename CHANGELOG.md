@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Spaces mode: a window brought in by a card click is active as it lands: its shadow no
+  longer goes light for a moment, and typing goes to it at once. An app with a window on
+  another Desktop still turns active a moment after its window shows.
+- Spaces mode: a Dock click or ⌘Tab to an app whose windows are all in cards on another
+  Desktop goes to that Desktop when it shows no window (its last window closed, its app
+  quit, or moved to another Desktop in Mission Control). Before, the app became active and
+  nothing showed. In Accessibility mode that Desktop now slides in with the app's stage
+  already in front.
+
 ## 1.10.1 — 2026-11-28
 
 - Spaces mode: a window no longer comes back at the corner of the screen after a quick ⌘Tab

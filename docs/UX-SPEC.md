@@ -348,6 +348,33 @@ while the switcher shows; a listen-only event tap hears it, on from the Tab to t
 switcher's end and off again after): where macOS refuses that tap, or keeps it off while a
 password field has the keyboard, nothing is arranged ahead and the Desktop is arranged when
 it arrives, as before.
+A Desktop that shows no window, its stage in front left empty (its shown window closed, its
+app quit, or moved to another Desktop in Mission Control, and the Desktop left), is arranged
+the same way for an app with a window in a card there: that window's stage comes in front and
+the empty stage goes, as a card click there would leave it; a wrong prediction gives the
+Desktop an empty stage in front again, its cards as before. Under `engine = "spaces"` this is
+what takes macOS there at all: a window in a card waits on no Desktop, so with nothing
+arranged macOS has no Desktop to go to. Found 12-02 in the owner's log, two Desktops: the
+shown window of the Desktop not shown was moved to the other one in Mission Control, leaving
+its stage in front empty and every other window there in a card. For four minutes about 20
+Dock clicks and ⌘-Tabs to three apps whose only windows were in those cards each made the app
+active and showed nothing, with no slide (the arrangement was refused, and the Dock's line
+gave the wrong reason, "its stage is already the one shown there"; the line now gives the
+model's own). A card clicked there by hand ended it. That day the activation's hold for a
+slide ended with no Space change 9 times, against none in the six days before. Under the
+Accessibility engine the window in the corner is on its Desktop, so macOS went there and the
+arrival switched. An empty stage with saved windows still waiting for it (after a restart)
+is not left, and nothing is arranged then. On the bench (both engines), after a quit and
+after a move by hand, the Dock click and ⌘-Tab slide to that Desktop with the window in
+front; before, under `engine = "spaces"`, the app came in front with nothing shown. Live
+12-02 (fixture apps, both engines, `SM_EMPTY_DESKTOP_ONLY=1 scripts/test-stages.sh spaces
+--auto`, the Desktop emptied by a quit): the Dock click arranged the Desktop (one
+arrangement in the log, no refusal), macOS slid there, and the window showed in its stage in
+front and stayed. A Desktop with no stage in front at all (its front stage left for another
+display while it was not shown) is arranged the same way, with the empty stage its next
+showing would make. A wrong prediction puts the empty stage back at its place among the
+stages, so the others keep their numbers; when the stage arranged lost its last window
+meanwhile, it stands as the empty stage in front and nothing is made.
 Live 11-25 (fixture apps, both engines, `scripts/test-stages.sh spaces --auto`): the Desktop
 was arranged about 25 ms after the first Tab was heard. Let go 100 ms after ⌘'s press, or
 held 450 ms, the app's Desktop slid in with its stage in front and the stage left stayed
@@ -898,6 +925,26 @@ shadow appears in one frame, so the picture keeps its shadow until the window se
 the window on screen at its frame (asked every half frame from the unveil), then drops it
 in one step: a shadow faded before its window shows reads 16 levels lighter for 80 ms, one
 faded after it overlaps the window's own for several frames (Known gaps has what is left).
+In the Spaces mode the window must also be active as it lands, or it shows an inactive
+window's smaller shadow for a few frames before it turns key (a recording, 12-01: 19 % of the
+key shadow's depth for two to six frames). A card click's focus through Accessibility made the
+app active only once its window was on a Desktop (a log, 12-01: 176 card clicks, none active
+before the unveil); asked as the Dock asks, macOS activates it at once, window in a stage
+Space or not. Measured 12-01 on fixture windows, an animated switch, six each, from the
+unveil: with Accessibility alone the window turned key and its app active 23 to 51 ms after,
+the window visible 16 to 20 ms after; with the activation asked at the click, key and active
+579 to 613 ms before, visible 12 to 23 ms after; a Dock click, key and active 703 to 746 ms
+before. Live 12-02 on the change as built (fixture windows, eight switches, the fixtures' own
+events, `scripts/test-stages.sh key-landing`): key and app active 596 to 635 ms before the
+window's visible. The activation is asked only once the focus through Accessibility was
+written, so the app comes in front with the window just made its main one, never with the
+key window it had; nor for a window whose show failed, nor again for an app active already.
+One app with a window in each of two stages, brought in front from behind for the window it
+did not have key (`key-landing --same-app`, twelve switches under each engine): the stage
+switched to stayed in front and no other window of the app turned key. An app with a window
+on another Desktop is not asked (macOS would go there): its window still turns key a few
+frames after it lands. Keeping the picture's key shadow until the app's activation notice was tried first
+and dropped: one app's active look came 45 ms before that notice, another's 30 ms after.
 Where a picture's shadow lies on the picture of a window arriving under it, it stays until
 the pictures fade: the window's own shadow falls on the window under, which that picture
 covers until then. Dropped there too, the picture under was bare from the handover to the
@@ -1728,12 +1775,13 @@ screen's Desktop at once.
   about a frame later. macOS gives no way to drop another app's window shadow, and no
   signal comes before the window is on screen; dropping it earlier by a guess shows a
   lighter edge instead (11-01). Measured 11-09 at 60 fps on VS Code, Safari and Finder.
-- In the Spaces mode, the window a card click brings to the front can show one frame of a
-  lighter shadow as it lands (12 % lighter beside its edge, out to 45 pt; a recording,
-  11-18, at 60 fps, both switches). macOS makes an app active only once its window is on a
-  Desktop, so the window is shown with an inactive window's smaller shadow and takes the
-  key window's a frame or two later, after its picture has handed over the key window's.
-  A switch that an app's activation starts (⌘Tab, the Dock) has the app active already.
+- In the Spaces mode, a card click on the stage of an app that also has a window on
+  another Desktop can show a few frames of a lighter shadow as its window lands. The app is
+  not activated before its window shows, since macOS would follow it to that other Desktop,
+  so its focus waits for the show and the window turns key a few frames after it is in place
+  (an inactive window's smaller shadow meanwhile; a recording, 11-18, at 60 fps: 12 %
+  lighter beside its edge, out to 45 pt). A switch that an app's activation starts (⌘Tab,
+  the Dock) has the app active already.
 - In the Spaces mode, a hidden stage's window dragged to another Desktop inside Mission
   Control goes back into its stage when Mission Control closes; in the default mode it
   moves. Opened by a gesture, a hot corner or the Dock, Mission Control gets the hidden

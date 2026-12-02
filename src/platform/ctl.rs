@@ -7,7 +7,8 @@
 //! `pin [ID]`, `merge N`, `reveal`, `unpark-all`, `reload`, `mark [NOTE…]` (a problem mark
 //! in the day's log; `stage-manager mark [NOTE…]` is its client, [`run_mark`]). Without an `ID`, `send`, `new`
 //! and `pin` act on the focused window. With `STAGE_MANAGER_TEST=1` in the app's
-//! environment, `debug-panic` panics on the main thread (a safety drill), `debug-engine-fail
+//! environment, `debug-switch N` switches to stage N with the switch's motion, as a card click
+//! or a hotkey plays it (`switch N` plays none), `debug-panic` panics on the main thread (a safety drill), `debug-engine-fail
 //! [next|hide|show|park|all|off]` makes the Spaces engine's next hide or show (or every bridged
 //! call) fail as a refusing window server would (the fallback drill; `park`: the next lend's
 //! park is not asked, as of an app that does not move its window in time), `debug-click X Y
@@ -212,6 +213,9 @@ pub enum Command {
     Quit,
     /// Switch to stage N (1-based).
     Switch(usize),
+    /// Switch to stage N with the switch's motion, as a card click or a hotkey plays it
+    /// (needs `STAGE_MANAGER_TEST=1`): the live check of a window key before it lands.
+    DebugSwitch(usize),
     /// Send a window (the focused one when `None`) to stage N.
     Send(usize, Option<u32>),
     /// Send a window (the focused one when `None`) to a new stage.
@@ -466,6 +470,7 @@ impl Command {
             ["state"] => Ok(Self::State),
             ["quit"] => Ok(Self::Quit),
             ["switch", n] => Ok(Self::Switch(number(n)?)),
+            ["debug-switch", n] => Ok(Self::DebugSwitch(number(n)?)),
             ["send", n, rest @ ..] if rest.len() <= 1 => Ok(Self::Send(number(n)?, window_id(rest.first())?)),
             ["new", rest @ ..] if rest.len() <= 1 => Ok(Self::New(window_id(rest.first())?)),
             ["pin", rest @ ..] if rest.len() <= 1 => Ok(Self::Pin(window_id(rest.first())?)),
@@ -1084,6 +1089,10 @@ mod tests {
         assert_eq!(Command::parse("quit"), Ok(Command::Quit));
         assert_eq!(Command::parse("state"), Ok(Command::State));
         assert_eq!(Command::parse("switch 2"), Ok(Command::Switch(2)));
+        assert_eq!(Command::parse("debug-switch 2"), Ok(Command::DebugSwitch(2)), "the switch with its motion");
+        assert!(Command::parse("debug-switch").is_err());
+        assert!(Command::parse("debug-switch two").is_err());
+        assert!(Command::parse("debug-switch 2 3").is_err());
         assert_eq!(Command::parse("send 3"), Ok(Command::Send(3, None)));
         assert_eq!(Command::parse("send 3 4711"), Ok(Command::Send(3, Some(4711))));
         assert_eq!(Command::parse("new"), Ok(Command::New(None)));

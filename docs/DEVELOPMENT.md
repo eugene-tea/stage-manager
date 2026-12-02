@@ -151,6 +151,9 @@ SM_STILL=sck scripts/test-stages.sh still capture   # the desktop's still throug
 scripts/test-stages.sh rest               # by name only: the housekeeping rests 2 s under every
                                           # engine; a press on a parked window's sliver, judged on
                                           # a list over a second old at rest, is still swallowed
+scripts/test-stages.sh key-landing [--rounds N]   # by name only: a switch's incoming window is
+                                          # key, its app active, before it shows (the fixtures'
+                                          # own events, captures off; either engine)
 scripts/test-stages.sh spaces             # the two-Desktop check, guided (you switch Desktops)
 scripts/test-stages.sh spaces --auto      # the same, hands-free, on an unlocked idle Mac
 SM_DESKTOPS=guess scripts/test-stages.sh spaces --auto   # the same with the Desktops guessed
@@ -260,6 +263,10 @@ STAGE_MANAGER_ONLY=dev.eugene.stagemanager.fixture STAGE_MANAGER_NO_PROMPT=1 mak
 
 `kill -USR1` opens one more window; `kill -USR2` minimizes one. Options also come from
 `FIXTURE_WINDOWS`, `FIXTURE_PANEL=1`, `FIXTURE_BACKGROUND=1` and `FIXTURE_TITLE`.
+`--events-file F` appends the app's own events to `F`, one line each with the wall clock in
+ms: `app-active`, `app-inactive`, and per window `key`, `not-key`, `main`, `not-main`,
+`visible`, `not-visible` (`test-stages.sh key-landing` reads them, with no screen capture).
+Every option is listed at the top of `scripts/fixture/main.swift`.
 
 ## Environment variables
 
@@ -333,6 +340,7 @@ The installed app is never started with any of them, so none acts on a user's co
 | `SM_AUTO` | `test_spaces.py` | `1`: the Spaces check hands-free, as `--auto` |
 | `SM_DOCK_REPEATS` | `test_spaces.py` | how many Dock arrivals `spaces --auto` makes (3) |
 | `SM_CMDTAB_ONLY` | `test_spaces.py` | `N`: the ⌘Tab steps alone, N times |
+| `SM_EMPTY_DESKTOP_ONLY` | `test_spaces.py` | `1`: after Desktop 2's setup, only the Dock click to an app in a card of a Desktop left showing nothing (12-02) |
 | `SM_DISPLAY_GONE_WATCH` | `test_display_gone.py` | how long the watch after a display goes lasts (65 s) |
 | `SM_TEST_TOGGLE_APPLE_SM` | `test-apple-stage-manager.sh`, `test_apple.py`, `probe_apple.py`, `probe_press_quad.py` | `1` lets the script toggle Apple's Stage Manager (each restores the setting on exit) |
 | `SM_PROBE_DOCK_CLICK` | `probe_apple.py` | `real`: a real click on the Dock item instead of `AXPress` |
@@ -387,8 +395,10 @@ Dock item and leaves it there (`debug-pointer-back` puts it back), a click takes
 (`debug-click X Y hold=100`, `debug-dock-click BUNDLE hold=100`: the button held as a
 person's), and `debug-stale-handle
 ID` takes our handle on a window for dead until it is looked up afresh (`test-stages.sh
-handles`); each refuses to act outside the app's own and `STAGE_MANAGER_ONLY` windows. See
-`src/platform/ctl.rs`.
+handles`); each refuses to act outside the app's own and `STAGE_MANAGER_ONLY` windows.
+`debug-switch N` switches to stage N with the switch's motion, as a card click or a hotkey
+plays it (`switch N` plays none; `test-stages.sh key-landing`): it acts on stages, as
+`switch` does, and only in a test run (`STAGE_MANAGER_TEST`). See `src/platform/ctl.rs`.
 
 ## Other tools
 
@@ -426,6 +436,13 @@ and their dispatch, so the live suite tests the product code a release ships.
   `SLSCopyManagedDisplaySpaces` calls the screens and Spaces, what an "All Desktops" window
   lists, and the call's cost; which capture lights the purple screen-recording indicator
   (`indicator` by name only: it may raise the screen-capture alert).
+- `stage-manager probe-spaces pixels --rect X,Y,W,H --windows ID,… [--with-pid PID] --then CMD …`
+  reads a small region of the screen every few ms through a command (a switch), with only
+  those fixture windows in it, and with `--with-pid` the test run's own app's windows (its
+  overlay) too; it answers how many captures came back with no picture (`failed`,
+  `first_error`). Every capture is ScreenCaptureKit's: macOS may show its screen-access alert
+  once per probe process when its approval has lapsed (12-01: 45 alerts in two runs), so it
+  never runs unattended.
 - `stage-manager probe-shadow` measures how far an inactive window's shadow reaches past
   each side of its frame, from windows of its own (the corner patch's reach). `--profile`
   prints the falloff of a key and an inactive window's shadow and the colour across each

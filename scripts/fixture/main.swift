@@ -85,6 +85,13 @@
 //   --color-file F | FIXTURE_COLOR_FILE=F  every window takes the colour "rrggbb" written in F,
 //                                      read again every 200 ms (scripts/measure-apple-card-glass.py
 //                                      turns one card white, black and grey in place)
+//   --events-file F                    append "<epoch ms> <event> [window number]" to F: "start"
+//                                      at launch, then as the app turns active or inactive
+//                                      (app-active, app-inactive) and as each window turns key
+//                                      or main, or shows on screen or stops (key, not-key, main,
+//                                      not-main, visible, not-visible): when a window arriving
+//                                      in a switch shows and when it is drawn active, with no
+//                                      screen capture (scripts/probe_key_landing.py)
 //   --frame-clock F | FIXTURE_FRAME_CLOCK=F  also open "<title> Clock", a 480x270 window at the
 //                                      visible frame's top right, floating (always in front),
 //                                      that draws a new colour on every display refresh (a
@@ -172,6 +179,7 @@ struct Options {
     var colors: [NSColor] = []
     var noLabel = false
     var colorFile: String? = nil
+    var eventsFile: String? = nil
     var enhancedUI = false
     var enhancedUIFile: String? = nil
     var frameClock: String? = nil
@@ -263,6 +271,7 @@ struct Options {
             case "--colors": if let c = args.next() { o.colors = parseColors(c) }
             case "--no-label": o.noLabel = true
             case "--color-file": if let f = args.next() { o.colorFile = f }
+            case "--events-file": if let f = args.next() { o.eventsFile = f }
             case "--enhanced-ui": o.enhancedUI = true
             case "--enhanced-ui-file": if let f = args.next() { o.enhancedUIFile = f }
             case "--frame-clock": if let f = args.next() { o.frameClock = f }
@@ -588,7 +597,53 @@ final class MovesBack {
     }
 }
 
+/// `--events-file`: the app's activation and each window's key, main and on-screen changes,
+/// one line each with the wall clock in ms (see the options above). A window's on-screen
+/// change is its occlusion state's `.visible` turning on or off.
+final class EventLog {
+    private var handle: FileHandle?
+    private var observers: [NSObjectProtocol] = []
+
+    init(path: String) {
+        if !FileManager.default.fileExists(atPath: path) {
+            FileManager.default.createFile(atPath: path, contents: nil)
+        }
+        handle = FileHandle(forWritingAtPath: path)
+        handle?.seekToEndOfFile()
+        let nc = NotificationCenter.default
+        let app: [(NSNotification.Name, String)] = [
+            (NSApplication.didBecomeActiveNotification, "app-active"),
+            (NSApplication.didResignActiveNotification, "app-inactive"),
+        ]
+        for (name, what) in app {
+            observers.append(nc.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in self?.write(what, nil) })
+        }
+        let win: [(NSNotification.Name, String)] = [
+            (NSWindow.didBecomeKeyNotification, "key"),
+            (NSWindow.didResignKeyNotification, "not-key"),
+            (NSWindow.didBecomeMainNotification, "main"),
+            (NSWindow.didResignMainNotification, "not-main"),
+            (NSWindow.didChangeOcclusionStateNotification, "occlusion"),
+        ]
+        for (name, what) in win {
+            observers.append(nc.addObserver(forName: name, object: nil, queue: nil) { [weak self] n in
+                guard let w = n.object as? NSWindow else { return }
+                let text = what == "occlusion" ? (w.occlusionState.contains(.visible) ? "visible" : "not-visible") : what
+                self?.write(text, w.windowNumber)
+            })
+        }
+        write("start", nil)
+    }
+
+    private func write(_ what: String, _ window: Int?) {
+        let ms = Int64(Date().timeIntervalSince1970 * 1000)
+        let line = "\(ms) \(what)\(window.map { " \($0)" } ?? "")\n"
+        if let data = line.data(using: .utf8) { handle?.write(data) }
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    var events: EventLog? = nil
     let options = Options.parse()
     var windows: [NSWindow] = []
     let motion = EnhancedMotion()
@@ -599,6 +654,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // screen of the key window or the pointer, and after a drag to the other screen the
         // windows opened there.
         let area = NSScreen.screens.first?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        if let path = options.eventsFile { events = EventLog(path: path) }
         let all = options.reverse ? Array((0..<options.windows).reversed()) : Array(0..<options.windows)
         // Windows reopened minimized go to the Dock at once; the others follow the delays.
         for i in all where options.minimized.contains(title(i)) { open(i, area: area) }

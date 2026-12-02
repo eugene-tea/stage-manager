@@ -155,6 +155,7 @@ use crate::logbook::counters::{self, Count};
 use crate::ui::strip_model::{self, CardSnapshot, CardWindow, Minimized, StripDrop, StripEvent, StripSnapshot, Transition};
 use crate::ui::{assistive, motion_math, transition_plan};
 
+mod activate_off_desktop;
 mod arrival;
 mod ax_blind;
 #[cfg(test)]
@@ -1722,6 +1723,8 @@ impl Controller {
         safety::registry_add(parked.clone());
         let now = clock::now();
         let mut failed = 0;
+        // The windows whose show failed in this batch: a focus after it asks macOS nothing.
+        let mut shows_failed: Vec<u32> = Vec::new();
         let mut changed = false;
         let mut interrupted = false;
         let total = actions.len();
@@ -1776,6 +1779,7 @@ impl Controller {
                         failed += 1;
                         tracing::warn!(id, ?action, "action through the registry's element failed: {e}");
                         if let (Action::SetFrame { frame, .. }, Some(kept)) = (action, kept) {
+                            shows_failed.push(id);
                             self.show_failed(id, ParkedEntry { restore: frame, fitted: None, ..kept });
                         } else if matches!(action, Action::Hide { .. }) {
                             self.hide_failed(id, now);
@@ -1820,12 +1824,20 @@ impl Controller {
                 Action::Focus { .. } => ax_focus(e, pid),
                 Action::StateChanged => Ok(()),
             });
+            // A focus on a window still on no Desktop (the Spaces engine's early focus of a
+            // card click) also asks macOS to activate its app, as the Dock asks: the app's own
+            // `AXFrontmost` does nothing until a window of it is on a Desktop. Only after a
+            // focus that was written, and never for a window whose show just failed.
+            if matches!(action, Action::Focus { .. }) {
+                activate_off_desktop::after_focus(&*engine, id, pid, result.is_ok(), shows_failed.contains(&id));
+            }
             if let Err(e) = result {
                 failed += 1;
                 tracing::warn!(id, ?action, "action failed: {e}");
                 // Its app may have quit with no notice (round missed-quit): tested next tick.
                 ob.suspect(w.pid);
                 if let Action::SetFrame { frame, .. } = action {
+                    shows_failed.push(id);
                     let child = w.kind == WindowKind::Child;
                     let element = ob.element(id).unwrap_or_else(|| w.element.clone());
                     self.show_failed(id, ParkedEntry { element, restore: frame, child, fitted: None });
@@ -2475,7 +2487,9 @@ impl Controller {
     /// Window `window` of transition `id` ended its last stretch (on its Desktop when
     /// `landed`): once the switch's last flying window has, and one landed, the switch's
     /// focus runs again, now that the window is on a Desktop (round S7b: a focus while it
-    /// flies in its landing Space never activates its app), when its stage is still in front.
+    /// flies in its landing Space does not activate its app through Accessibility; since 12-01
+    /// macOS is asked at the click for an app with no window on another Desktop,
+    /// `activate_off_desktop`), when its stage is still in front.
     fn stretch_ended(&mut self, ob: &Observer, id: u64, window: u32, landed: bool) {
         let Some(f) = self.landing_focus.as_mut() else { return };
         let after = f.ended(id, window, landed);
@@ -6796,12 +6810,16 @@ impl Controller {
             Ok(actions) => json!({ "ok": true, "actions": actions }),
             Err(e) => json!({ "ok": false, "error": e }),
         };
+        // Refused before anything lands or ends: a test run's command only.
+        if matches!(cmd, Command::DebugSwitch(_)) && std::env::var_os("STAGE_MANAGER_TEST").is_none() {
+            return json!({ "ok": false, "error": "debug-switch needs STAGE_MANAGER_TEST=1" });
+        }
         if ctl_lands_switch(&cmd) {
             self.flush_pending(ob);
         }
         let acts = matches!(
             cmd,
-            Command::Switch(_) | Command::Send(..) | Command::New(_) | Command::Pin(_) | Command::Merge(_) | Command::Reveal
+            Command::Switch(_) | Command::DebugSwitch(_) | Command::Send(..) | Command::New(_) | Command::Pin(_) | Command::Merge(_) | Command::Reveal
         );
         if acts || matches!(cmd, Command::DebugDockClick { .. }) {
             self.end_restore(ob, "a ctl command", End::User);
@@ -6895,6 +6913,10 @@ impl Controller {
                 dump
             }
             Command::Switch(n) => done(self.switch(ob, n, false)),
+            // A test run's switch played with its motion, as a card click or a hotkey plays
+            // it (the live check of a window key before it lands, scripts/probe_key_landing.py).
+            // Test only, refused above outside a test run.
+            Command::DebugSwitch(n) => done(self.switch(ob, n, true)),
             Command::Send(n, id) => done(self.send(ob, id, Target::Number(n), false)),
             Command::New(id) => done(self.send(ob, id, Target::New, false)),
             Command::Pin(id) => done(self.pin(ob, id)),
@@ -7420,8 +7442,9 @@ fn supersedes(actions: &[Action]) -> bool {
 /// Desktop first, where every raise reaches them, and the pictures go once the focus has
 /// run. One app's windows come in front together with its activation: they fly.
 /// A window of another app in place lands them behind pictures whether the key's focus waits
-/// or not: the focus reaching a window on no Desktop never activates its app, so the app
-/// comes in front only with the focus after the landing (10:16:38, Terminal's window
+/// or not: the focus reaching a window on no Desktop does not activate its app through
+/// Accessibility (an app with a window on another Desktop is never asked otherwise:
+/// `activate_off_desktop`), so such an app comes in front only with the focus after the landing (10:16:38, Terminal's window
 /// shift-clicked into VS Code's stage, the focus again 7 ms after the landing).
 fn pictures_land(key_waits: bool, incoming: impl IntoIterator<Item = i32>, in_place: impl IntoIterator<Item = i32>) -> bool {
     let incoming: HashSet<i32> = incoming.into_iter().collect();

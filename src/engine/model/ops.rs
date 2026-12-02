@@ -1740,6 +1740,14 @@ impl Model {
     /// stage made active, `left` entering the strip, the reveal remembering `from` (the stage
     /// a second wallpaper click brings back).
     pub(crate) fn reveal_with(&mut self, space: SpaceId, left: StageId, from: StageId) {
+        let desktop = self.empty_stage_in(space, left);
+        self.revealed.insert(space, Reveal { from, desktop });
+        self.normalize_slots();
+    }
+
+    /// A fresh empty stage made active on `space` once stage `left`'s windows are parked,
+    /// `left` entering the strip; the slots are not normalized yet. Returns the new stage.
+    pub(crate) fn empty_stage_in(&mut self, space: SpaceId, left: StageId) -> StageId {
         let desktop = self.create_stage(space, None);
         self.active.insert(space, desktop);
         let t = self.tick();
@@ -1747,8 +1755,7 @@ impl Model {
             s.last_active = t;
         }
         self.strip_enter(space, left);
-        self.revealed.insert(space, Reveal { from, desktop });
-        self.normalize_slots();
+        desktop
     }
 
     /// True when `stage`, the empty stage a reveal made active on `space`, is still that: on
