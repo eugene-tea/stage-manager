@@ -68,11 +68,13 @@
 #                                          # when Current Space flips in a slide, the window server's
 #                                          # screen and Space names, which capture lights the purple
 #                                          # indicator (indicator by name only, the owner at the Mac)
-#   scripts/test-stages.sh key-landing [--rounds N]
+#   scripts/test-stages.sh key-landing [--rounds N] [--same-app]
 #                                          # a switch's incoming window is key, its app active,
 #                                          # before it shows: N switches (default 6) by `ctl
 #                                          # debug-switch`, the fixtures' own events (captures off;
-#                                          # round key-before-landing; either engine, SM_ENGINE)
+#                                          # round key-before-landing; either engine, SM_ENGINE).
+#                                          # --same-app: one app with windows in two stages comes in
+#                                          # front from behind for the window it did not have key
 #   scripts/test-stages.sh spaces          # guided two-Desktop check (asks you to switch Desktops)
 #   scripts/test-stages.sh spaces --auto   # the same hands-free (SM_AUTO=1 too): the app switches
 #                                          # Desktops and toggles full screen; nobody at the Mac

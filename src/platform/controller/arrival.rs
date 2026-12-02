@@ -477,8 +477,8 @@ fn screen(m: &Model, mark: &AheadMark, moves: &mut Vec<Expect>) -> Result<Vec<u3
 
 /// Whether the arrival's check runs when the predicted Desktop arrives (`hit`): only when the
 /// stage arranged is still the window's (`present`). Without its window the arrival's batch
-/// brings back the stage that was there: the moves made ahead are its to undo, never sent
-/// again (R13 1). `Err`: why the check ends.
+/// brings back the stage that was there (an empty one, when an empty one was left): the
+/// moves made ahead are its to undo, never sent again (R13 1). `Err`: why the check ends.
 fn arrival_check(hit: bool, present: bool) -> Result<(), &'static str> {
     match (hit, present) {
         (true, true) => Ok(()),

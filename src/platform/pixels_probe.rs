@@ -236,7 +236,7 @@ fn ms_since(t0: Option<Instant>, t: Instant) -> Value {
 
 /// Runs `probe-spaces pixels` (see the module docs).
 pub fn run(args: &[String]) -> ExitCode {
-    let usage = "usage: probe-spaces pixels --rect X,Y,W,H --windows ID,ID… [--every MS] [--for MS] --then CMD ARG…";
+    let usage = "usage: probe-spaces pixels --rect X,Y,W,H --windows ID,ID… [--with-pid PID] [--every MS] [--for MS] --then CMD ARG…";
     let o = match parse(args) {
         Ok(o) => o,
         Err(e) => {

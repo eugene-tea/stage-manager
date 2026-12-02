@@ -750,8 +750,12 @@ follow it (`WindowEngine::focus_waits_for_show`); otherwise the keyboard goes at
 under the Corner engine. The app's own `AXFrontmost` does nothing while none of its windows is
 on a Desktop, so that focus also asks macOS to activate the app as the Dock asks
 (`NSRunningApplication.activate`, `platform/controller/activate_off_desktop.rs`): the app is
-active and the window key before it shows. A window flying its last stretch is on no Desktop either: the
-unveil leaves its focus to the landing then. The model asks whether macOS counts a hidden
+active and the window key before it shows. The ask follows the Accessibility focus and never
+stands in for it: nothing is asked when that focus was not written (a busy app, a dead
+handle), when the window's show failed in the same batch, or when the app is active already.
+A window flying its last stretch is on no Desktop either: when its app has a window on
+another Desktop the unveil leaves its focus to the landing; otherwise the app, asked at the
+click, is active by then and the unveil's focus asks nothing more. The model asks whether macOS counts a hidden
 window on its Desktop (`Model::macos_counts_hidden`) for the Dock-click prediction. At the
 press on a Dock item (the Dock activates the app on the release, ~100 ms later) the window
 macOS should go to is put on its Desktop first: an arrangement ahead for another Desktop is

@@ -2414,6 +2414,82 @@ mod arranged_ahead {
     }
 
     #[test]
+    fn an_undo_after_the_arranged_stage_emptied_leaves_no_stage_behind() {
+        // The browser's only window closes while its Desktop, arranged for it, never comes:
+        // the stage arranged, empty now, stands as the Desktop's empty front. Parked aside
+        // for a fresh empty one it kept a number with no window and no card (a review,
+        // 12-02). Mail's window in a card there keeps the Desktop known.
+        let (mut mac, browser) = emptied_desktop_1_with(&[(5, 40, "com.example.mail")]);
+        let space = mac.m.space_of(w(2)).expect("Desktop 1");
+        let (ahead, actions) = mac.m.arrange_ahead(w(2), None).expect("arranged");
+        mac.run(actions);
+        let a = mac.m.remove_window(w(2));
+        mac.run(a);
+        mac.wins.remove(&2);
+        let undo = mac.m.undo_ahead(&ahead);
+        assert!(moves(&undo).is_empty() && !raises_or_focus(&undo), "nothing to move: {undo:?}");
+        mac.run(undo);
+        assert_eq!(mac.m.active_stage_in(space), Some(browser), "the emptied stage is the empty front");
+        let without_windows = mac.m.stages_in(space).filter(|s| s.windows.is_empty()).count();
+        assert_eq!(without_windows, 1, "one empty stage, the front: none left with no window and no card");
+        assert!(mac.parked(5), "Mail's window still in its card");
+        consistent(&mac);
+    }
+
+    #[test]
+    fn an_undo_puts_the_empty_stage_back_at_its_place_among_the_stages() {
+        // The empty stage stood before the browser's: a fresh one made at the end would
+        // shift the browser's number (hotkeys, `ctl switch N`) for a ⌘Tab that only passed
+        // over its app (a review, 12-02).
+        let (mut mac, browser) = emptied_desktop_1();
+        let space = mac.m.space_of(w(2)).expect("Desktop 1");
+        let order = |m: &Model| m.stages_in(space).map(|s| s.windows.clone()).collect::<Vec<_>>();
+        let before = order(&mac.m);
+        let number = mac.m.stage_number(browser);
+        assert!(before.first().is_some_and(|w| w.is_empty()), "the empty stage stands first: {before:?}");
+        let (ahead, actions) = mac.m.arrange_ahead(w(2), None).expect("arranged");
+        mac.run(actions);
+        let undo = mac.m.undo_ahead(&ahead);
+        mac.run(undo);
+        assert_eq!(order(&mac.m), before, "the stages in their order");
+        assert_eq!(mac.m.stage_number(browser), number, "the browser's stage keeps its number");
+        consistent(&mac);
+    }
+
+    #[test]
+    fn a_desktop_with_no_active_stage_is_arranged_and_still_owes_its_front_after_an_undo() {
+        // Its front stage left for another display while it was not shown (the lid closed):
+        // no active stage until it shows, its front owed. Refused, a Dock click to an app in
+        // a card there was as dead as on 12-02 under the Spaces engine (a review, 12-02).
+        let (mut mac, browser) = emptied_desktop_1();
+        let space = mac.m.space_of(w(2)).expect("Desktop 1");
+        let front = mac.m.active.remove(&space).expect("its empty front");
+        mac.m.stages.retain(|s| s.id != front);
+        mac.m.front_owed.insert(space);
+        let (ahead, actions) = mac.m.arrange_ahead(w(2), None).expect("arranged");
+        assert!(!raises_or_focus(&actions), "moves only: {actions:?}");
+        mac.run(actions);
+        assert!(!mac.parked(2), "on its Desktop again: macOS has it there to go to");
+        assert_eq!(mac.m.active_stage_in(space), Some(browser));
+        assert_eq!(mac.m.stages_in(space).count(), 1, "the empty front made for the switch went with it");
+        consistent(&mac);
+        // The prediction was wrong: an empty front, and the front still owed.
+        let undo = mac.m.undo_ahead(&ahead);
+        mac.run(undo);
+        assert!(mac.parked(2), "back in its card");
+        let active = mac.m.active_stage_in(space).and_then(|a| mac.m.stage(a)).expect("an active stage");
+        assert!(active.windows.is_empty(), "an empty stage in front");
+        assert!(mac.m.front_owed.contains(&space), "its front is still owed");
+        consistent(&mac);
+        // Shown later by a plain slide, its most recent stage comes forward, as before.
+        mac.focused = None;
+        mac.go(0);
+        assert_eq!(mac.m.main_active_stage(), Some(browser), "the owed front comes forward when the Desktop shows");
+        assert!(!mac.parked(2));
+        consistent(&mac);
+    }
+
+    #[test]
     fn the_window_gone_from_a_stage_with_others_brings_the_empty_stage_back() {
         // The browser's stage holds two windows; the one gone to moves away during the slide:
         // the Desktop shows an empty stage again, the other window back in its card.

@@ -393,11 +393,12 @@ arranged on another Desktop, waits for an activation that never comes; `hold=700
 press that is no click), `debug-dock-hover BUNDLE` moves the pointer onto a fixture's
 Dock item and leaves it there (`debug-pointer-back` puts it back), a click takes `hold=MS`
 (`debug-click X Y hold=100`, `debug-dock-click BUNDLE hold=100`: the button held as a
-person's), `debug-switch N` switches to stage N with the switch's motion, as a card click or
-a hotkey plays it (`switch N` plays none; `test-stages.sh key-landing`), and `debug-stale-handle
+person's), and `debug-stale-handle
 ID` takes our handle on a window for dead until it is looked up afresh (`test-stages.sh
-handles`); each refuses to act outside the app's own and `STAGE_MANAGER_ONLY` windows. See
-`src/platform/ctl.rs`.
+handles`); each refuses to act outside the app's own and `STAGE_MANAGER_ONLY` windows.
+`debug-switch N` switches to stage N with the switch's motion, as a card click or a hotkey
+plays it (`switch N` plays none; `test-stages.sh key-landing`): it acts on stages, as
+`switch` does, and only in a test run (`STAGE_MANAGER_TEST`). See `src/platform/ctl.rs`.
 
 ## Other tools
 

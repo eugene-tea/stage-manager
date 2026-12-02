@@ -22,6 +22,15 @@ came, from the unveil), and checks that the fixture's `key` for that window and 
 Measured 12-01 under the Spaces engine before the change: key and app-active 23 to 51 ms after
 the unveil, the window visible 16 to 20 ms after it (the window inactive for a few frames).
 
+`--same-app` (a review, 12-02) is the case of one app with windows in two stages: the main
+fixture with two windows, each in a stage of its own, and Alpha in a third. Each round goes
+to Alpha's stage and then to the stage of the fixture window that was not key last, so the
+fixture app comes in front from behind with its other window the one it had key. The window
+goes to the app through Accessibility and the app's activation through macOS: were the
+activation to land first, the app would come in front with its old key window, and that
+window's focus could bring its stage back. Checked besides the times: the stage switched to
+is still in front after the switch, and no other window of the app turned key.
+
 It refuses to start while another Stage Manager runs. The app is quit and the fixtures
 closed at the end, after a check that every fixture window is on screen, also on Ctrl-C.
 """
@@ -49,14 +58,16 @@ AFTER_S = 1.6
 
 
 def parse(argv):
-    rounds, i = 6, 0
+    rounds, same_app, i = 6, False, 0
     while i < len(argv):
         if argv[i] == "--rounds" and i + 1 < len(argv):
             rounds, i = int(argv[i + 1]), i + 1
+        elif argv[i] == "--same-app":
+            same_app = True
         else:
-            sys.exit(f"unknown argument {argv[i]!r}; options: --rounds N")
+            sys.exit(f"unknown argument {argv[i]!r}; options: --rounds N, --same-app")
         i += 1
-    return rounds
+    return rounds, same_app
 
 
 def apps():
@@ -174,6 +185,74 @@ def stages_up():
     return s
 
 
+# The two windows of the main fixture in `--same-app`, overlapping, clear of the strip.
+SAME_APP_FRAMES = "330,60,1000,640;390,120,1000,640"
+
+
+def standard(s):
+    return [w for w in s["windows"] if w["role"] == "standard"]
+
+
+def one_window_per_stage(s):
+    homes = [w["home"] for w in standard(s)]
+    return len(s["stages"]) == STAGES and len(homes) == STAGES and len(set(homes)) == STAGES
+
+
+def stages_up_same_app():
+    """`--same-app`: the main fixture's two windows and Alpha's one, each in a stage of its
+    own. Returns the app's state."""
+    ts.stop_app()
+    ts.stop_all_fixtures()
+    fresh_home()
+    (fix_path, fix_bundle, fix_title), (a_path, a_bundle, a_title) = apps()[0], apps()[1]
+    for path, bundle, title, n, frames in ((fix_path, fix_bundle, fix_title, 2, SAME_APP_FRAMES), (a_path, a_bundle, a_title, 1, FRAME)):
+        open(events_path(bundle), "w").close()
+        subprocess.run(["open", "-n", "-g", path, "--args", "--windows", str(n), "--title", title, "--background",
+                        "--frames", frames, "--events-file", events_path(bundle)], check=True)
+        if not ts.wait_until(lambda b=bundle, n=n: len(ts.fixture_windows([b])[0]) >= n, 15, f"{title}'s {n} window(s)"):
+            raise RuntimeError(f"{title} did not open its {n} window(s)")
+    s = ts.start_app(STAGES, extra_env={"STAGE_MANAGER_TEST": "1"})
+    if s is None:
+        raise RuntimeError("the app did not come up")
+    kind = (s.get("engine") or {}).get("kind")
+    if kind != ts.ENGINE:
+        raise RuntimeError(f"the app runs the {kind} engine, not {ts.ENGINE} ({s.get('engine')})")
+    # Every window that shares its stage goes to a new one, the state read again each time.
+    for _ in range(4):
+        s = ts.state()
+        if one_window_per_stage(s):
+            break
+        seen = set()
+        for w in standard(s):
+            if w["home"] in seen:
+                n = 1 + max((st["number"] for st in ts.state()["stages"]), default=0)
+                ts.do("send", n, w["id"])
+                break
+            seen.add(w["home"])
+    subprocess.run(["open", fix_path], check=True)
+    time.sleep(1.0)
+    s = ts.state()
+    if not one_window_per_stage(s):
+        raise RuntimeError(f"wanted {STAGES} stages of 1 window each, got {ts.stage_titles(s)}")
+    ts.pointer_off_strip(s, "the switches")
+    return s
+
+
+def same_app_order(s, rounds):
+    """The switches of `--same-app`: Alpha's stage, then the fixture window's stage that was
+    not key last, `rounds` times: [stage numbers]."""
+    fix_bundle, a_bundle = apps()[0][1], apps()[1][1]
+    alpha = next(w["home"] for w in standard(s) if w.get("bundle_id") == a_bundle)
+    mine = sorted(w["home"] for w in standard(s) if w.get("bundle_id") == fix_bundle)
+    # The fixture stage in front now holds the window key last: start with the other one.
+    if s["active"] in mine and mine[0] == s["active"]:
+        mine.reverse()
+    out = []
+    for k in range(rounds):
+        out += [alpha, mine[k % 2]]
+    return out
+
+
 def first(events, name, window=None):
     """The time of the first event `name` (for `window` when given), or None."""
     return next((t for t, e, w in events if e == name and (window is None or w == window)), None)
@@ -219,8 +298,14 @@ def one_switch(i, target):
     if by is None:
         return check(False, f"switch {i}: neither the window's visible nor the unveil came (key {key}, app-active {active})")
     ok = in_front and all(m is not None and m < 0 for m in margins.values())
-    return check(ok, f"switch {i}: key {margins['key']} ms, app-active {margins['app-active']} ms from {by.split(' (')[0]}"
-                 " (both before it to pass)")
+    check(ok, f"switch {i}: key {margins['key']} ms, app-active {margins['app-active']} ms from {by.split(' (')[0]}"
+          " (both before it to pass)")
+    # The switch stands: its stage still in front, and no other window of the app turned key
+    # (an activation that came before the app made this window its main one would do both).
+    now = ts.state()
+    strays = sorted({win for _, e, win in events if e == "key" and win not in (None, wid)})
+    return check(now["active"] == target and not strays,
+                 f"switch {i}: stage {target} still in front after it ({now['active']}), no other window of its app turned key ({strays})")
 
 
 def cleanup():
@@ -231,7 +316,7 @@ def cleanup():
 
 
 def main():
-    rounds = parse(sys.argv[1:])
+    rounds, same_app = parse(sys.argv[1:])
     if not os.access(ts.BIN, os.X_OK):
         sys.exit(f"{ts.BIN} missing: run scripts/test-stages.sh key-landing (it builds the dev copy)")
     if not all(os.path.exists(p) for p, _, _ in apps()):
@@ -239,15 +324,24 @@ def main():
     if ts.owner_app_running():
         say("STOP: another Stage Manager is running (the owner's?). Quit it first.")
         return 2
-    say(f"key-landing: {rounds} switches, engine {ts.ENGINE}, captures off, test home {ts.HOME}")
+    say(f"key-landing{' (one app in two stages)' if same_app else ''}: {rounds} {'rounds' if same_app else 'switches'}, "
+        f"engine {ts.ENGINE}, captures off, test home {ts.HOME}")
     front = ts.frontmost_bundle()
     atexit.register(cleanup)
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda *_: sys.exit(130))
     try:
-        s = stages_up()
+        s = stages_up_same_app() if same_app else stages_up()
         time.sleep(2.0)
-        for i in range(1, rounds + 1):
+        order = same_app_order(ts.state(), rounds) if same_app else []
+        for i, target in enumerate(order, 1):
+            if ts.owner_app_running():
+                check(False, "another Stage Manager started meanwhile: stopped")
+                break
+            if ts.state()["active"] != target:
+                one_switch(i, target)
+                time.sleep(1.0)
+        for i in range(1, 0 if same_app else rounds + 1):
             if ts.owner_app_running():
                 check(False, "another Stage Manager started meanwhile: stopped")
                 break
