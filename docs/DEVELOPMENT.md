@@ -333,6 +333,7 @@ The installed app is never started with any of them, so none acts on a user's co
 | `SM_AUTO` | `test_spaces.py` | `1`: the Spaces check hands-free, as `--auto` |
 | `SM_DOCK_REPEATS` | `test_spaces.py` | how many Dock arrivals `spaces --auto` makes (3) |
 | `SM_CMDTAB_ONLY` | `test_spaces.py` | `N`: the ⌘Tab steps alone, N times |
+| `SM_EMPTY_DESKTOP_ONLY` | `test_spaces.py` | `1`: after Desktop 2's setup, only the Dock click to an app in a card of a Desktop left showing nothing (12-02) |
 | `SM_DISPLAY_GONE_WATCH` | `test_display_gone.py` | how long the watch after a display goes lasts (65 s) |
 | `SM_TEST_TOGGLE_APPLE_SM` | `test-apple-stage-manager.sh`, `test_apple.py`, `probe_apple.py`, `probe_press_quad.py` | `1` lets the script toggle Apple's Stage Manager (each restores the setting on exit) |
 | `SM_PROBE_DOCK_CLICK` | `probe_apple.py` | `real`: a real click on the Dock item instead of `AXPress` |

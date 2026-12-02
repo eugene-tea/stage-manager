@@ -21,7 +21,9 @@
 //! on a busy Mac; the Desktop arranged at the Dock press, and a press that is no click
 //! undoing it with four moves; the scenarios of `ahead.rs`, ⌘Tab to an app on another
 //! Desktop, as they read once its Desktop is arranged while the switcher shows, their
-//! "before" in each test's own words there).
+//! "before" in each test's own words there; the Dock click to an app in a card of a
+//! Desktop left showing nothing, 12-02, printed with the reads off, as before the fix under
+//! the Corner engine).
 //! A Mac where the reads do not work behaves as before. Beside each
 //! Desktop scenario's own test (`desktops.rs`, the reads on) the file is also the "before".
 //!
