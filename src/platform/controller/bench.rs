@@ -540,11 +540,7 @@ impl Bench {
                 d.told_late();
                 let event = d.input(InputKind::MouseUp, None);
                 d.post(0.0, Notice::Input(event));
-                if d.front == Some(pid) {
-                    d.dock_click(pid);
-                } else {
-                    d.step(fake::Step::Activation { pid, raise_all: true });
-                }
+                d.dock_click_when(pid, true);
             });
         });
     }

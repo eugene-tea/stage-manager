@@ -211,6 +211,50 @@ order of events, can still go wrong. The bench first, then the live suite
   the first Tab's app and its window worked out at ⌘'s press, so the Tab only moves the
   window; or the put-home before the park for the first Tab, the park after (the window
   then shows at its frame for the park's time, which the park was made to avoid).
+  The bench plays the race since 12-04 (the sweep, `bench/sweep.rs`: macOS activates on its
+  own clock, and a Desktop picked while the app was behind is counted, not failed), but not
+  its odds: on the desk that Tab's handler takes 3.75 ms at load 1, 11 ms at load 3 and
+  37.5 ms at load 10 (0.5 ms an Accessibility answer, 1 ms a window list, a park taken at
+  once), where the Mac took 58. Before a fix is judged there, the desk's costs for this
+  handler are to be set from a debug log's breakdown, and its park made to wait
+  (`Desk::lists_moves_ms`); then the sweep's count of races lost is the measure.
+- **A ⌘Tab or a Dock press begun while a Desktop slides, or as it arrives (found by the
+  sweep, 12-04; open).** Three shapes, each pinned as it breaks (`sweep::open_…`); all need
+  a second input within about 0.4 s of a ⌘ release or a click that slides. (1) Spaces
+  engine: a second ⌘Tab begun during the slide, whose app has a window in a card of the
+  Desktop arriving. At its Tab the Desktop left still showed, where the app has a window in
+  front, so nothing was put home and the answer was kept (`switcher.stays`); nothing asks
+  again once the Desktop arrived, and at ⌘'s release, however much later, macOS slides back
+  to the Desktop left. (2) Both engines: the second switcher's selection has its stage
+  arranged ahead on the Desktop the first ⌘Tab is sliding to; that arrival takes the
+  arrangement for its own (`Controller::settle_ahead`) and focuses its window, so the app
+  selected is in front with ⌘ still held, and Escape undoes nothing; a Dock press made
+  during the slide and held past a click does the same. (3) Spaces engine, the most
+  frequent in the sweep: a Dock press made as the slide ends, while the app still settles
+  the Desktop's change (`frozen`), is not kept at all; its click, 90 to 180 ms later, finds
+  nothing put home and macOS slides back for the app's window on the Desktop left. To do:
+  at a Desktop's arrival with the switcher up or a Dock press down, forget the kept answer
+  and ask again (a press made while a change settles kept for that); an arrangement whose
+  switcher is still up, or whose press is still down, is never confirmed by an arrival
+  (undone before the Desktop is recognized, then asked again). Then the pins move to
+  `holds`. Not measured on a Mac: how long after a slide's notice the app counts the
+  change settled (the window a press must fall in).
+- **A switch still landing when the next app is on another Desktop (found by the sweep,
+  12-04; Spaces engine, seen at three times the measured delays; open, pinned as it
+  breaks).** ⌘ let go on an app with a card here (its stage comes in front), and 130 ms
+  later on an app whose window is on the other Desktop: macOS slides there, that
+  activation held for the slide; then the first app is activated again and macOS slides
+  back. By the log's order it is the first switch's landing (its focus of an app the user
+  already left); not traced further, and not tried at other gaps. To do: trace which call
+  makes the first app frontmost again, and have an activation held for a slide end the
+  switch in flight as an activation that acts does (`flush_superseded`).
+- **The sweep: what it does not try yet.** A third Desktop and a second screen; a pinned
+  window and one on every Desktop; a stage with two apps' windows; apps slow to answer or
+  to take an activation; the key tap refused; a pick with the mouse in the switcher; a
+  Desktop key, Mission Control, a quit or a launch inside a sequence; a Dock press whose
+  release is never heard. Where macOS picks a Desktop while a slide is under way the desk
+  was never measured against a Mac (it counts the Desktop slid to as shown and starts no
+  slide back): those bursts are counted, not judged.
 - **The undo before the app selected is asked (⌘Tab past an app on another Desktop and back,
   Spaces engine, fixed 12-04): what is not checked.** Bench and unit tests only. No live
   step: `spaces --auto` has no app with a window in a card on one Desktop and one in front

@@ -1549,8 +1549,15 @@ impl Desk {
     /// slide's end. A window in a stage Space, or a tab not selected, is on no Desktop (the
     /// owner's log of 11-23: no slide for one).
     pub fn dock_click(&mut self, pid: i32) {
+        self.dock_click_when(pid, false);
+    }
+
+    /// [`Self::dock_click`]; `at_once`: the Dock activates the app now, on macOS's own clock
+    /// ([`Self::at`]), not [`delays::ACTIVATION`] later behind what the app's thread is doing.
+    pub fn dock_click_when(&mut self, pid: i32, at_once: bool) {
+        let activate = |d: &mut Self| if at_once { d.step(Step::Activation { pid, raise_all: true }) } else { d.activate(pid, true) };
         if self.front != Some(pid) {
-            return self.activate(pid, true);
+            return activate(self);
         }
         if self.screens.iter().any(|s| s.sliding_to.is_some()) {
             self.mid_slide += 1;
@@ -1565,7 +1572,7 @@ impl Desk {
             .filter_map(|id| self.windows.get(id))
             .filter(|w| w.pid == pid && !w.minimized && w.layer == 0)
             .find_map(|w| self.desktop_of(w.id).filter(|d| !shows(*d)).map(|d| (w.id, d)));
-        let Some((id, desktop)) = there else { return self.activate(pid, true) };
+        let Some((id, desktop)) = there else { return activate(self) };
         let Some(screen) = self.screens.iter().position(|s| s.desktops.contains(&desktop)) else { return };
         self.slide(screen, desktop);
         self.raise(id);
