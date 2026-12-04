@@ -1742,6 +1742,8 @@ impl Controller {
     /// (the app's state does not change during a press), kept for the mouse-up
     /// ([`Self::dock_released`]). Anywhere else this costs the bar test on `list` only.
     pub(super) fn dock_pressed(&mut self, ob: &Observer, list: &[CgWindow], p: crate::engine::geometry::Point, now: Instant) {
+        // A new press: what was asked of macOS before is no longer waited for.
+        self.ask_over();
         if self.dock_press.take().is_some() {
             // A press whose release the monitor missed: no click, and what it arranged at the
             // press goes (it would otherwise stand for this press too).
@@ -1785,6 +1787,7 @@ impl Controller {
 
     /// A press on `item` at `p`: its click's prediction, kept with the press.
     fn press_item(&mut self, ob: &Observer, list: &[CgWindow], item: DockItem, p: crate::engine::geometry::Point, now: Instant) {
+        self.press_pid = None;
         let prediction = self.dock_prediction(ob, list, &item);
         tracing::debug!(
             x = p.x,
@@ -1946,6 +1949,11 @@ impl Controller {
         let press = self.dock_press.take()?;
         let click = dock::is_click(&press, p, now, modifiers);
         self.slide_watch_released(click, ms(press.when, now), now);
+        // A click: the app's activation is the user's ([`Self::asked_for`]).
+        let pressed = self.press_pid.take();
+        if click && let Some(pid) = pressed {
+            self.ask_for(pid, self.received_at(now));
+        }
         if click {
             self.dock_clicked(ob, &press, now)
         } else {
@@ -2113,6 +2121,7 @@ impl Controller {
             [pid] => pid,
             _ => return Err("several instances of the app run"),
         };
+        self.press_pid = Some(pid);
         let (facts, ax_window, started) = self.app_asked(ob, list, pid, &bundle, "dock: the app at the press")?;
         let active = facts.active;
         let home = m.dock_home(pid, facts);

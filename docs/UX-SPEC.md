@@ -407,6 +407,44 @@ put-home would still have come about 5 ms after the activation, by the log's tim
 app's windows are at its activation, and ⌘'s release cannot be held back (the key tap only
 listens), so nothing but a put-home done within about 25 ms of the Tab keeps macOS here
 (PLAN).
+**The sweep** (12-04, on the bench; DEVELOPMENT, "The bench"): generated layouts of three to
+five apps over two Desktops and generated ⌘-Tab and Dock sequences, each under both engines
+at the measured delays and at three and ten times them, judged by rules that hold for every
+one of them: an app with a stage on the Desktop shown stays there, its stage in front; one
+whose windows are all on the other Desktop gets one slide, its stage in front before it
+shows; a cancelled switcher or a press that is no click leaves every window, card and
+number as it was; nothing stays put on a Desktop or arranged. With each fix taken out it
+found the Desktop that shows nothing (12-02) and the selection passed over (12-04) again.
+Its last run, 9000 cases (1500 seeds, both engines, three loads; 16104 bursts, 12 minutes),
+after the two fixes below: 16 cases failing, 13 under `engine = "spaces"` and 3 under the
+Accessibility engine, every one with a second input within 0.4 s of a ⌘ release or a click
+(PLAN has the shapes). What it found:
+- *The other Desktop's cards after an arrangement was undone there* (both engines; fixed).
+  With more stages there than the strip has room for, ⌘-Tab's selection passing over an
+  app whose stage had no card, or a press on its Dock item that was no click, left that
+  app's card in place of another's.
+- *To an app, back, and to it again* (both engines; fixed). The app's second activation
+  came within 0.7 s of the app's own request to make it frontmost at the first, was taken
+  for that request's echo and dropped: the app left stayed in front, or the app came in
+  front with the other's windows shown. At a person's pace on the bench (⌘ let go 60 ms
+  after each Tab, 0.5 s and 0.3 s between them); in the owner's logs of 11-23 to 12-04, 2
+  of 1461 ⌘ releases. The first activation after ⌘'s release on an app, or a click on its
+  Dock item, is now the user's, whatever the echo window says.
+- *A second ⌘-Tab or Dock press begun while a Desktop slides, or as it arrives* (open).
+  Nothing is put on the Desktop for it, or its stage is arranged on the Desktop arriving
+  and taken for the arrival's own; macOS slides back, or the app pressed and not clicked
+  comes in front.
+- *A switch still landing when the next app is on another Desktop* (open; seen once, at
+  three times the measured delays).
+The quick ⌘-Tab above is played but not judged: macOS activates on its own clock on the
+bench, and a Desktop picked while the app was behind (inside the Tab's handler, or not told
+yet) is counted. The first Tab's handler takes 3.75 ms there (11 ms and 37.5 ms at three
+and ten times the delays) against the 58 ms measured above, and ⌘ let go sooner slides;
+bursts that ended wrong so in the last run: 31, 42 and 196 of about 5370 at each load. One
+thing about apps came from the logs for it: an activated app whose key window is the same
+as before and waits in a stage of a Desktop not shown, with none of its windows on one
+that shows, says nothing of that window (106 such activations, 11-23 to 12-04; none
+followed within a second by its focus notice).
 Live 11-25 (fixture apps, both engines, `scripts/test-stages.sh spaces --auto`): the Desktop
 was arranged about 25 ms after the first Tab was heard. Let go 100 ms after ⌘'s press, or
 held 450 ms, the app's Desktop slid in with its stage in front and the stage left stayed

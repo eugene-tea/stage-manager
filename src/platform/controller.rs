@@ -1046,6 +1046,12 @@ pub struct Controller {
     /// A window put on the Desktop shown at a Dock press, still counted hidden, until its
     /// stage comes in front or it goes back ([`arrival::Lent`]).
     lent: Option<arrival::Lent>,
+    /// The app the user just asked macOS for, and when: ⌘ let go on it in the switcher, or a
+    /// click on its Dock item. Its first activation since is the user's, whatever the echo
+    /// window says ([`Self::asked_for`]).
+    asked_app: Option<(i32, Instant)>,
+    /// The app of the Dock item pressed, until its release ([`Self::asked_app`]).
+    press_pid: Option<i32>,
     /// ⌘Tab's switcher as the keys and the Dock show it ([`switcher`], round cmd-tab).
     switcher: switcher::SwitcherWatch,
     /// While set, a batch leaves the strip snapshot for later (`strip_dirty`): an arrival
@@ -1285,6 +1291,8 @@ impl Controller {
             dock_seen: None,
             slide_watch: slide_watch::SlideWatch::default(),
             lent: None,
+            asked_app: None,
+            press_pid: None,
             switcher: switcher::SwitcherWatch::default(),
             defer_present: false,
             absent: HashMap::new(),
@@ -6151,6 +6159,10 @@ impl Controller {
     fn handle_strip_event(&mut self, ob: &mut Observer, event: StripEvent) {
         if !matches!(event, StripEvent::Unveil { .. } | StripEvent::StretchEnded { .. }) {
             self.end_restore(ob, "a card click", End::User);
+        }
+        if matches!(event, StripEvent::CardPressed { .. } | StripEvent::CardClicked { .. } | StripEvent::IconClicked { .. }) {
+            // The user's word, here: what was asked of macOS before is no longer waited for.
+            self.ask_over();
         }
         if let StripEvent::CardPressed { stage } = event {
             // Read the windows now, while the button is down (~100 ms before the release),

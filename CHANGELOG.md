@@ -14,6 +14,13 @@
   longer slides to that other Desktop (and at times back) when the switcher's selection
   passed over an app on that Desktop on the way. The app's stage here comes in front, as
   when nothing was passed over.
+- ⌘Tab to an app, back, and to it again in quick succession ends on that app, and so does
+  a click on its Dock item right after a click on another's. Before, the last switch was at
+  times dropped: the app left stayed in front, or the app came in front with the other
+  app's windows still shown.
+- The cards of another Desktop stay as they were when ⌘Tab's selection passes over an app
+  of that Desktop, or its Dock item is pressed and not clicked. Before, with more stages
+  there than the strip has room for, the card of that app took the place of another's.
 
 ## 1.10.1 — 2026-11-28
 

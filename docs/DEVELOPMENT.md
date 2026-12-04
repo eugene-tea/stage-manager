@@ -121,6 +121,54 @@ doing, the desk plays with `Desk::at` (at a time) and `Desk::on_raise` (a while 
 app's raise of a window). Print what to assert:
 `BENCH_PRINT=1 cargo test --lib switch::print_them -- --nocapture`.
 
+`src/platform/controller/bench/sweep.rs` is the sweep: where macOS goes at a ⌘Tab or a Dock
+click, tried on generated cases in place of the ones somebody thought of. A case is a layout
+(three to five apps over two Desktops, each with a window in the front stage or in a card,
+here, there or both, two windows in two stages or in one; the other Desktop left showing
+nothing; Finder in front; apps that say nothing of their key window, or say it before their
+activation), a sequence (⌘Tab with more Tabs, ⇧Tab and the pointer over an icon, ⌘ let go
+3 ms to 4.2 s later, or Escape; Dock clicks, on the app in front too, presses dragged off or
+held; clicks on a card of the strip; gaps from none to 3.5 s, in bursts each followed by
+12 s of quiet), an engine and a load, all from one seed. macOS decides on its own clock, whatever the app's thread is doing
+(`Bench::cmd_tab_release_in`, `Bench::dock_release_in`). After each burst's quiet the rules
+are judged from what the generator knows of the layout and what the desk shows, never from
+the app's own predictions (the module's docs have each rule and what is left out):
+
+| Rule | What must hold |
+|---|---|
+| R1 | ⌘ let go, or a click, on an app with a stage on the Desktop shown: no slide, a stage of it here in front, the app active |
+| R2 | on an app whose windows are all on the other Desktop: one slide, there, a stage of it in front, and no other window of that Desktop seen on the way |
+| R3 | a burst that goes to no app (Escape, a press that is no click): every window's frame and Spaces, each Desktop's cards with their numbers and its front stage exactly as before |
+| R4 | once quiet, always: nothing lent, arranged ahead or kept; each Desktop shows one stage whole or nothing; every shown window at its own frame; the model and the desk agree |
+| R5 | a click on the app in front that has a window on the other Desktop: one slide there, a stage of it in front |
+| R6 | a click on a card of the Desktop shown: no slide, that stage in front, its app active |
+| R0 | ⌘ let go on the app in front, or a click on it with no window elsewhere: nothing changes |
+
+A rule's name with `s` (`R1s`) means macOS ended where it should and a window showed on the
+way that is in no stage the burst had in front. What the desk cannot judge is counted, not
+failed, and printed with the totals: a Desktop picked while the app was behind (its thread
+inside a handler, or a key or the Dock's notice not handed to it yet: the quick ⌘Tab, whose
+race the desk plays with its own plain costs, not a Mac's), and one picked while a slide was
+under way (never measured).
+
+- In `make check`: `sweep::the_fixed_seeds_hold`, seeds 1 to 40 under both engines, the
+  three loads in turn: 80 cases, about 7 s of work (the unit tests took 47 s without it
+  and 49 to 51 s with it, 12-04).
+- The long sweep: `SWEEP=2000 cargo test --lib sweep::long -- --nocapture` runs 2000 seeds
+  (from `SWEEP_FROM`, 1000 unless given) under both engines at the three loads
+  (`SWEEP_ENGINE=corner|spaces`, `SWEEP_LOAD=1|3|10` for one of them), about 90 ms a case:
+  some 18 minutes. It prints a `failed:` line for each failing case, then each group (the
+  rule, what was off, the engine) with its count, its first seeds and the shortest case
+  found, and fails when anything failed.
+- One seed: `SWEEP_SEED=2020 SWEEP_ENGINE=spaces SWEEP_LOAD=1 cargo test --lib sweep::one --
+  --nocapture` prints the case, its story and its report (`BENCH_LOG=debug` adds the app's
+  own lines; `SWEEP_STORY=1` the story of a report's shortest case).
+- A failure names the rule, the seed, the engine and the load, says what was off, and prints
+  the shortest case found that still breaks the same rule (steps, keys, oddities and apps
+  dropped one at a time) as a `Case { .. }` literal. Pasted into a test as `holds(Case { ..
+  })` it is a pinned scenario; `still_breaks(Case { .. }, "R1")` pins a cause that is known
+  and still open (PLAN), and fails the day it is fixed.
+
 - One scenario with its story (the notices handled and the calls made, in order) and the
   app's own log lines:
   `BENCH_ONE="Dock click" BENCH_LOAD=3 BENCH_LOG=debug cargo test --lib bench_one -- --nocapture`.

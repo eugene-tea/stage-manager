@@ -63,6 +63,9 @@ pub struct Ahead {
     pub previous: StageId,
     /// The Desktop's strip slots before.
     slots: Vec<StageId>,
+    /// The Desktop's stages before, in their order: while they are the same, the slots
+    /// before are still right for it ([`Model::restore_slots`]).
+    stages: Vec<StageId>,
     /// The stage's key window before.
     key: Option<WindowId>,
     /// Both stages' recency before (`previous`, `stage`).
@@ -156,6 +159,7 @@ impl Model {
             stage,
             previous: before.active,
             slots: before.slots,
+            stages: before.stages.iter().map(|(id, _, _)| *id).collect(),
             key,
             recency: (previous_recency, recency),
             reveal_from: None,
@@ -268,6 +272,7 @@ impl Model {
             stage,
             previous,
             slots: self.slots.get(&space).cloned().unwrap_or_default(),
+            stages: self.stages.iter().filter(|s| s.space == space).map(|s| s.id).collect(),
             key: self.stage(stage).and_then(|s| s.key),
             recency: (last(self, previous), last(self, stage)),
             reveal_from,
@@ -578,11 +583,25 @@ impl Model {
         actions
     }
 
-    /// The Desktop's strip slots as they were before `ahead`, when the same stages fill them.
+    /// The Desktop's strip slots as they were before `ahead`, when the same stages fill them,
+    /// or when the Desktop has the stages it had then (none came or went; the fresh empty
+    /// stage an undo made counts as the empty one left, whose place it took). On a full
+    /// strip the two differ: the stage brought had no card, the stage left took the place of
+    /// the least recently used card (an empty one left: the most recent card out of view
+    /// took the place the stage brought freed), and the stage brought, put back, took the
+    /// place freed then; the cards showed the app passed over in ⌘Tab's switcher, or pressed
+    /// in the Dock and not clicked, in place of another (found by the sweep, 12-04).
     fn restore_slots(&mut self, ahead: &Ahead) {
         let now: Vec<StageId> = self.slots.get(&ahead.space).cloned().unwrap_or_default();
         let same = |a: &[StageId], b: &[StageId]| a.len() == b.len() && a.iter().all(|s| b.contains(s));
-        if same(&now, &ahead.slots) {
+        let stages: Vec<StageId> = self.stages.iter().filter(|s| s.space == ahead.space).map(|s| s.id).collect();
+        // The empty stage left went with the switch: the one active now stands for it.
+        let stood = |s: &StageId| match self.active.get(&ahead.space) {
+            Some(active) if ahead.left_empty && *s == ahead.previous && self.stage(*s).is_none() => *active,
+            _ => *s,
+        };
+        let before: Vec<StageId> = ahead.stages.iter().map(stood).collect();
+        if same(&now, &ahead.slots) || stages == before {
             self.slots.insert(ahead.space, ahead.slots.clone());
         }
         self.normalize_slots();

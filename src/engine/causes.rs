@@ -436,6 +436,12 @@ impl Causes {
         self.desktop.heard(bundle_id, told, at) == Cause::WallpaperEcho
     }
 
+    /// True when we made app `pid` frontmost, or focused a window of it, after `at`: an
+    /// activation of it from then on may be the answer to that request of ours.
+    pub fn touched_after(&self, pid: i32, at: Instant) -> bool {
+        self.apps.get(&pid).is_some_and(|t| *t > at)
+    }
+
     /// The user may have switched apps (a click, a ⌘ key press, another app activated on
     /// purpose): an activation reported from now on beyond the echo window is theirs, not a
     /// late echo.
