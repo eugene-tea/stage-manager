@@ -513,6 +513,12 @@ impl Bench {
         self.desk(|d| d.switcher_steps());
     }
 
+    /// ⇧Tab with ⌘ still held: the switcher's selection moves back one.
+    pub(super) fn cmd_tab_back(&mut self) {
+        self.input(InputKind::KeyDown, Some(crate::engine::switcher::KEY_TAB), |e| e.shift = true);
+        self.desk(|d| d.switcher_steps_back());
+    }
+
     /// ⌘ let go with the switcher up: it closes and macOS activates the app selected.
     pub(super) fn cmd_tab_release(&mut self) {
         self.command(false);

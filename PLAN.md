@@ -203,6 +203,21 @@ order of events, can still go wrong. The bench first, then the live suite
   later; a scenario needs that notice held back. The same quick ⌘Tab made macOS slide to
   the app's other Desktop and back once (09:28:16), with the window's frame already wrong:
   to be looked at again with the fix in.
+- **A quick ⌘Tab's put-home comes after macOS picked the Desktop (Spaces engine, 12-04
+  10:50:46; UX-SPEC).** ⌘ let go 16 ms after the Tab was handled, the activation about 9 ms
+  later, the window put home 58 ms after the Tab (about 23 ms of reads, then a park that hit
+  `PARK_READ_BACK`). Only a put-home within about 25 ms of the Tab keeps macOS here. To
+  try, measured first (what the 23 ms are, on the bench's costs and in a log at debug):
+  the first Tab's app and its window worked out at ⌘'s press, so the Tab only moves the
+  window; or the put-home before the park for the first Tab, the park after (the window
+  then shows at its frame for the park's time, which the park was made to avoid).
+- **The undo before the app selected is asked (⌘Tab past an app on another Desktop and back,
+  Spaces engine, fixed 12-04): what is not checked.** Bench and unit tests only. No live
+  step: `spaces --auto` has no app with a window in a card on one Desktop and one in front
+  on the other, nor a selection moved back (`ctl debug-cmd-tab` posts Tabs only; the
+  owner's route was the pointer). Not seen on a real Mac: that the window list read after
+  the undo still shows nothing of the app on the Desktop shown (the questions read the
+  model for what decides, the list only for a window on screen here).
 - **A Dock click or ⌘Tab to an app in a card of a Desktop that shows nothing (Spaces engine,
   fixed 12-02): what is not checked.** The live step empties the Desktop by quitting a fixture
   app; the move by hand in Mission Control, the owner's route, is on the bench only (no

@@ -10,6 +10,10 @@
   quit, or moved to another Desktop in Mission Control). Before, the app became active and
   nothing showed. In Accessibility mode that Desktop now slides in with the app's stage
   already in front.
+- Spaces mode: ⌘Tab to an app with a window in a card here and one on another Desktop no
+  longer slides to that other Desktop (and at times back) when the switcher's selection
+  passed over an app on that Desktop on the way. The app's stage here comes in front, as
+  when nothing was passed over.
 
 ## 1.10.1 — 2026-11-28
 
