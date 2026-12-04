@@ -521,7 +521,9 @@ impl Bench {
                 d.post(0.0, Notice::Input(event));
                 d.tap_forwards(crate::platform::mission_key_tap::Heard::CommandUp);
                 d.switcher_closes(false);
-                if let Some(pid) = d.switcher.pids.get(d.switcher.selected).copied() {
+                // The app in front already is not activated again: no notice comes for it
+                // ([`fake::Desk::dock_click_when`]).
+                if let Some(pid) = d.switcher.pids.get(d.switcher.selected).copied().filter(|pid| d.front != Some(*pid)) {
                     d.step(fake::Step::Activation { pid, raise_all: true });
                 }
             });

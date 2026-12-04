@@ -248,6 +248,14 @@ order of events, can still go wrong. The bench first, then the live suite
   already left); not traced further, and not tried at other gaps. To do: trace which call
   makes the first app frontmost again, and have an activation held for a slide end the
   switch in flight as an activation that acts does (`flush_superseded`).
+- **An app asked for while its card's switch still flies (found by the sweep with a card
+  click among its inputs, 12-04; Spaces engine; open, pinned as it breaks).** A click on
+  the card of an app that also has a window on another Desktop, then ⌘Tab (or a Dock click)
+  to that same app before its window lands: the window is on no Desktop until the landing
+  and the app not active yet (its focus waits for the show), so macOS slides to the app's
+  other Desktop and the switch brings it back. 2 of 1800 cases; a person would have to ask
+  for the app whose card they just clicked, within the flight. To do with the card click's
+  window key before it lands (above): the window on its Desktop from the click on.
 - **The sweep: what it does not try yet.** A third Desktop and a second screen; a pinned
   window and one on every Desktop; a stage with two apps' windows; apps slow to answer or
   to take an activation; the key tap refused; a pick with the mouse in the switcher; a

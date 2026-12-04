@@ -1553,7 +1553,10 @@ impl Desk {
     }
 
     /// [`Self::dock_click`]; `at_once`: the Dock activates the app now, on macOS's own clock
-    /// ([`Self::at`]), not [`delays::ACTIVATION`] later behind what the app's thread is doing.
+    /// ([`Self::at`]), not [`delays::ACTIVATION`] later behind what the app's thread is doing;
+    /// and an app in front already, with no window to go to elsewhere, is not activated
+    /// again (NSWorkspace tells no activation of an app already active; taken as known, not
+    /// measured in the round that wrote it, 12-04; [`Self::dock_click`] keeps telling one).
     pub fn dock_click_when(&mut self, pid: i32, at_once: bool) {
         let activate = |d: &mut Self| if at_once { d.step(Step::Activation { pid, raise_all: true }) } else { d.activate(pid, true) };
         if self.front != Some(pid) {
@@ -1572,7 +1575,12 @@ impl Desk {
             .filter_map(|id| self.windows.get(id))
             .filter(|w| w.pid == pid && !w.minimized && w.layer == 0)
             .find_map(|w| self.desktop_of(w.id).filter(|d| !shows(*d)).map(|d| (w.id, d)));
-        let Some((id, desktop)) = there else { return activate(self) };
+        let Some((id, desktop)) = there else {
+            if !at_once {
+                activate(self);
+            }
+            return;
+        };
         let Some(screen) = self.screens.iter().position(|s| s.desktops.contains(&desktop)) else { return };
         self.slide(screen, desktop);
         self.raise(id);

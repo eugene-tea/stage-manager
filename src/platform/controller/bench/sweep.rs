@@ -23,8 +23,8 @@
 //! - *The sequence* ([`Step`]): ⌘Tab (the Tab, more Tabs, ⇧Tab, the pointer over an icon,
 //!   then ⌘ let go after 3 ms to 4.2 s, or Escape) and Dock presses (a click held 40 to
 //!   180 ms, on an app or on the app in front; a press dragged off; a press held past a
-//!   click), with gaps from "at once" to past the 3 s caps, in bursts each followed by 12 s
-//!   of quiet.
+//!   click) and clicks on a card of the strip, with gaps from "at once" to past the 3 s
+//!   caps, in bursts each followed by 12 s of quiet.
 //!
 //! **macOS decides on its own clock.** ⌘'s release and a click's release are played by
 //! [`Bench::cmd_tab_release_in`] and [`Bench::dock_release_in`]: the desk activates the app at
@@ -55,6 +55,8 @@
 //!   disagreement.
 //! - **R5.** A click on the app in front that has a window on the other Desktop: one slide
 //!   there, a stage of it in front there.
+//! - **R6.** A click on a card of the Desktop shown: no slide, that stage in front, its
+//!   app active.
 //! - **R0** (the rules' own gap filler): ⌘ let go on the app in front, a click on the app in
 //!   front with no window elsewhere, or on an app with no window: nothing but the app in
 //!   front changes.
@@ -343,6 +345,9 @@ enum Ep {
     Tab { keys: Vec<(u64, Key)>, hold: u64, end: End },
     /// A press on a Dock item.
     Dock { who: Who, how: Press },
+    /// A click on the card of the stage that holds this window, when the strip of the
+    /// Desktop shown has one (else nothing: no card, nothing to click).
+    Card(u32),
 }
 
 /// What follows an episode.
@@ -416,6 +421,7 @@ impl Case {
                     format!("Ep::Tab {{ keys: vec![{}], hold: {hold}, end: End::{end:?} }}", keys.join(", "))
                 }
                 Ep::Dock { who, how } => format!("Ep::Dock {{ who: Who::{who:?}, how: Press::{how:?} }}"),
+                Ep::Card(id) => format!("Ep::Card({id})"),
             };
             let _ = writeln!(out, "        Step {{ ep: {ep}, then: Then::{:?} }},", step.then);
         }
@@ -449,7 +455,12 @@ fn sequence(r: &mut Rng, apps: usize) -> Vec<Step> {
     for _ in 0..r.weighted(&[(4, 1), (4, 2), (2, 3)]) {
         let episodes = r.weighted(&[(11, 1), (6, 2), (3, 3)]);
         for i in 0..episodes {
-            let ep = if r.below(5) < 3 { tab(r, apps) } else { dock(r, apps) };
+            let ep = match r.weighted(&[(6, 0), (4, 1), (2, 2)]) {
+                0 => tab(r, apps),
+                1 => dock(r, apps),
+                // A window of the layout, if it has it: 1 and 3 here, 2 and 4 there.
+                _ => Ep::Card(10 * (r.below(apps as u64) as u32 + 1) + 1 + r.below(4) as u32),
+            };
             let then = if i + 1 == episodes { Then::Settle } else { Then::Gap(r.pick(&[0, 40, 350, 1200, 3500])) };
             seq.push(Step { ep, then });
         }
@@ -507,6 +518,9 @@ struct Verdict {
     mid_slide: u32,
     /// The story of the run, when asked for.
     story: String,
+    /// What each focus and activation notice of the sequence came to, in order
+    /// ([`Bench::trail`]), when the story is asked for.
+    trail: Vec<String>,
 }
 
 /// What the desk shows once quiet: the Desktop shown (0 here, 1 there), each Desktop's stage
@@ -588,6 +602,14 @@ impl Expect {
         } else {
             self.rule = Some("R0");
         }
+    }
+
+    /// A click on the card of window `w`'s stage (R6).
+    fn card(&mut self, k: &Known, w: &Win) {
+        self.fronts[w.desk] = FrontIs::Stage(Some(w.stage));
+        self.may_show[w.desk].extend(&k.stages[w.desk][w.stage]);
+        self.active = Some(pid_of(w.app));
+        self.rule = Some("R6");
     }
 
     /// ⌘ let go on app `pid`.
@@ -893,6 +915,23 @@ fn play(b: &mut Bench, k: &Known, e: &mut Expect, seen: &mut Watched, ep: &Ep) {
                 }
             }
         }
+        Ep::Card(id) => {
+            // Only a card a person could click: of the Desktop the desk shows (and the
+            // inputs so far lead to), no slide under way, in the strip and not in front.
+            let Some(w) = k.win(*id).copied() else { return };
+            let (shown, sliding) = b.desk(|d| (d.screens[0].shown, d.screens[0].sliding_to));
+            if sliding.is_some() || shown != DESKS[w.desk] || e.shown != w.desk {
+                return;
+            }
+            let card = b.c.model.as_ref().and_then(|m| {
+                let stage = m.stage_of(WindowId(*id))?;
+                let space = m.space_of(WindowId(*id))?;
+                super::super::cards_in(m, space).iter().any(|c| c.stage == stage.0 && !c.active).then_some(stage.0)
+            });
+            let Some(card) = card else { return };
+            b.card_click(card);
+            e.card(k, &w);
+        }
     }
 }
 
@@ -920,8 +959,15 @@ fn shape_of(text: &str) -> &'static str {
 
 /// Runs `case` and judges it (`story`: keep the run's story for a report).
 fn run(case: &Case, story: bool) -> Verdict {
+    run_on(case, story, |_| {})
+}
+
+/// [`run`] on a desk `edit` changes once the layout stands (an app that says its key window
+/// late, say): for a pinned case the layout's own oddities do not cover.
+fn run_on(case: &Case, story: bool, edit: impl FnOnce(&mut fake::Desk)) -> Verdict {
     let k = Known::of(&case.layout);
     let mut b = build(case, &k);
+    b.desk(edit);
     let spaces = spaces_of(&b, &k);
     let mut v = Verdict::default();
     let fail = |v: &mut Verdict, b: &Bench, rule: &str, step: Option<usize>, text: String| {
@@ -1039,6 +1085,9 @@ fn run(case: &Case, story: bool) -> Verdict {
     if story && v.story.is_empty() {
         v.story = b.story();
     }
+    if story {
+        v.trail = b.trail();
+    }
     v
 }
 
@@ -1105,6 +1154,7 @@ fn shrink(case: &Case, rule: &str) -> Case {
         let named = best.seq.iter().any(|s| match &s.ep {
             Ep::Tab { keys, .. } => keys.iter().any(|(_, key)| *key == Key::Hover(last)),
             Ep::Dock { who, .. } => *who == Who::App(last),
+            Ep::Card(id) => (*id / 10) as usize == last + 1,
         });
         if last >= 2 && !named {
             let mut c = best.clone();
@@ -1454,5 +1504,28 @@ fn open_a_switch_still_landing_takes_macos_back_from_the_next_apps_desktop() {
             ],
         },
         "R2",
+    );
+}
+
+/// Open (found once a card click was among the inputs, 12-04; the Spaces engine; PLAN): a
+/// click on the card of Bravo's stage, Bravo having a window on the other Desktop too, and
+/// at once ⌘Tab let go on Bravo 150 ms after its Tab, while the card's switch still flies.
+/// Bravo is not active yet (its focus waits for its window's show) and its window here is
+/// on no Desktop until it lands: macOS slides to Bravo's other Desktop, and the switch
+/// brings it back ("the Desktop slid to [2, 1], expected []").
+#[test]
+fn open_an_app_asked_for_while_its_cards_switch_still_flies_takes_macos_to_its_other_desktop() {
+    still_breaks(
+        Case {
+            engine: EngineKind::Spaces,
+            load: 1.0,
+            layout: Layout { apps: vec![Both(Card, Card), Both(Front, Front)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
+            seq: vec![
+                Step { ep: Ep::Dock { who: Who::App(0), how: Press::Click(90) }, then: Then::Settle },
+                Step { ep: Ep::Card(21), then: Then::Gap(0) },
+                Step { ep: Ep::Tab { keys: vec![], hold: 150, end: End::LetGo }, then: Then::Settle },
+            ],
+        },
+        "R0",
     );
 }

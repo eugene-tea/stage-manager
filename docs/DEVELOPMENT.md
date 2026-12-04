@@ -128,8 +128,8 @@ here, there or both, two windows in two stages or in one; the other Desktop left
 nothing; Finder in front; apps that say nothing of their key window, or say it before their
 activation), a sequence (⌘Tab with more Tabs, ⇧Tab and the pointer over an icon, ⌘ let go
 3 ms to 4.2 s later, or Escape; Dock clicks, on the app in front too, presses dragged off or
-held; gaps from none to 3.5 s, in bursts each followed by 12 s of quiet), an engine and a
-load, all from one seed. macOS decides on its own clock, whatever the app's thread is doing
+held; clicks on a card of the strip; gaps from none to 3.5 s, in bursts each followed by
+12 s of quiet), an engine and a load, all from one seed. macOS decides on its own clock, whatever the app's thread is doing
 (`Bench::cmd_tab_release_in`, `Bench::dock_release_in`). After each burst's quiet the rules
 are judged from what the generator knows of the layout and what the desk shows, never from
 the app's own predictions (the module's docs have each rule and what is left out):
@@ -141,6 +141,7 @@ the app's own predictions (the module's docs have each rule and what is left out
 | R3 | a burst that goes to no app (Escape, a press that is no click): every window's frame and Spaces, each Desktop's cards with their numbers and its front stage exactly as before |
 | R4 | once quiet, always: nothing lent, arranged ahead or kept; each Desktop shows one stage whole or nothing; every shown window at its own frame; the model and the desk agree |
 | R5 | a click on the app in front that has a window on the other Desktop: one slide there, a stage of it in front |
+| R6 | a click on a card of the Desktop shown: no slide, that stage in front, its app active |
 | R0 | ⌘ let go on the app in front, or a click on it with no window elsewhere: nothing changes |
 
 A rule's name with `s` (`R1s`) means macOS ended where it should and a window showed on the
