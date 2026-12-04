@@ -60,6 +60,7 @@ mod rest;
 mod screens;
 mod scenarios;
 mod switch;
+mod sweep;
 
 /// The fast tick's period (`wm_thread::FAST_TICK_SECONDS`).
 const FAST_TICK: Duration = Duration::from_millis(20);
@@ -236,6 +237,7 @@ impl Bench {
     /// `wm_thread::tick`.
     fn tick(&mut self) {
         self.ticks += 1;
+        fake::handling(true);
         {
             let _wake = windows::wake();
             let full = self.pace.full_pass(clock::now());
@@ -248,13 +250,16 @@ impl Bench {
             self.c.tick(&mut self.ob);
             self.pump();
         }
+        fake::handling(false);
         self.retime(true);
     }
 
     /// `wm_thread::fast_tick`.
     fn fast_tick(&mut self) {
+        fake::handling(true);
         self.c.run_fast_tick(&mut self.ob);
         self.pump();
+        fake::handling(false);
         self.next_fast = None;
         self.after();
     }
@@ -266,11 +271,15 @@ impl Bench {
         let sent = q.due.min(now);
         let late = now.saturating_duration_since(q.due).as_millis();
         let lag = if late > 0 { format!(" (+{late} ms late)") } else { String::new() };
+        if let Notice::Step(step) = q.notice {
+            fake::with(|d| d.step(step));
+            return;
+        }
+        // The app's thread is inside a handler until the notice is dealt with: what macOS
+        // does on its own clock meanwhile finds that work unfinished ([`fake::handling`]).
+        fake::handling(true);
         match q.notice {
-            Notice::Step(step) => {
-                fake::with(|d| d.step(step));
-                return;
-            }
+            Notice::Step(_) => {}
             Notice::Ax { pid, el, name } => {
                 self.note(format!("ax {name} pid={pid} {el:?}{lag}"));
                 if name != n::TITLE_CHANGED {
@@ -349,12 +358,16 @@ impl Bench {
                 self.c.server_notice(&mut self.ob, crate::engine::server_notice::Burst { at: sent, ..burst });
             }
             Notice::Answers(pid) => {
-                let Some((probe, retry)) = fake::with(|d| d.probes.remove(&pid)).flatten() else { return };
+                let Some((probe, retry)) = fake::with(|d| d.probes.remove(&pid)).flatten() else {
+                    fake::handling(false);
+                    return;
+                };
                 self.note(format!("app answers pid={pid}{lag}"));
                 self.ob.on_probe(Note::Answered { pid, probe, retry }, no_callback);
             }
         }
         self.pump();
+        fake::handling(false);
         self.after();
     }
 
@@ -469,6 +482,13 @@ impl Bench {
         self.desk(|d| d.switcher_opens(order));
     }
 
+    /// [`Self::cmd_tab`] with the apps in macOS's own order of use on the desk
+    /// ([`fake::Desk::switcher_order`]).
+    pub(super) fn cmd_tab_by_use(&mut self) {
+        let order = self.desk(|d| d.switcher_order());
+        self.cmd_tab(order);
+    }
+
     /// A ⌘Tab let go before the WM thread got to its Tab (`controller/switcher.rs`: "a ⌘Tab
     /// let go before its Tab is handled on this thread"): ⌘ down, Tab and ⌘ up reach the
     /// queue together, and macOS has already activated the app selected, picking its Desktop
@@ -494,6 +514,7 @@ impl Bench {
         let due = clock::now() + Duration::from_millis(ms);
         self.desk(|d| {
             d.at(due, |d| {
+                d.told_late();
                 d.cmd = false;
                 let mut event = d.input(InputKind::CommandKey, None);
                 event.cmd = false;
@@ -501,6 +522,27 @@ impl Bench {
                 d.tap_forwards(crate::platform::mission_key_tap::Heard::CommandUp);
                 d.switcher_closes(false);
                 if let Some(pid) = d.switcher.pids.get(d.switcher.selected).copied() {
+                    d.step(fake::Step::Activation { pid, raise_all: true });
+                }
+            });
+        });
+    }
+
+    /// The button let go on app `pid`'s Dock item `ms` from now on macOS's own clock, whatever
+    /// the WM thread is doing then (the press's handler still asking a slow app, say): the
+    /// input monitor hears the release, and the Dock activates the app at once, macOS picking
+    /// its Desktop by the windows it counts there at that moment; for the app in front
+    /// already, as [`fake::Desk::dock_click`].
+    pub(super) fn dock_release_in(&mut self, pid: i32, ms: u64) {
+        let due = clock::now() + Duration::from_millis(ms);
+        self.desk(|d| {
+            d.at(due, move |d| {
+                d.told_late();
+                let event = d.input(InputKind::MouseUp, None);
+                d.post(0.0, Notice::Input(event));
+                if d.front == Some(pid) {
+                    d.dock_click(pid);
+                } else {
                     d.step(fake::Step::Activation { pid, raise_all: true });
                 }
             });
@@ -613,6 +655,17 @@ impl Bench {
         self.dock_press(pid);
         self.advance(hold_ms);
         self.dock_release(pid);
+    }
+
+    /// A `ctl` command line (`new 12`, `pin 12`: `platform/ctl.rs`), as the socket hands it
+    /// to the controller; its answer.
+    pub(super) fn ctl(&mut self, line: &str) -> serde_json::Value {
+        let cmd = crate::platform::ctl::Command::parse(line).expect("a ctl command");
+        self.note(format!("ctl {line}"));
+        let answer = self.c.ctl(&mut self.ob, cmd);
+        self.pump();
+        self.after();
+        answer
     }
 
     /// The stages saved now, as `state.json` holds them.

@@ -26,7 +26,7 @@
 //! load), so a handler that asks many apps takes as long as it would and what is due
 //! meanwhile is handled late. The bench (`controller/bench.rs`) delivers the queue.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -602,6 +602,23 @@ pub struct Desk {
     /// macOS acts on its own clock, whatever the app's thread is doing: each act runs at its
     /// time at the desk's first use after it ([`Self::at`]), a handler that waits included.
     acts: Vec<(Instant, u64, Act)>,
+    /// The Desktops the main screen slid to, in order ([`Self::slide`]): what a sweep reads
+    /// for "no slide at any point" and "one slide, to that Desktop" (`bench/sweep.rs`).
+    pub slid: Vec<u64>,
+    /// The apps as they took an activation, the most recent first: macOS's own order of use,
+    /// which ⌘Tab's switcher lists ([`Self::switcher_order`]).
+    pub used: Vec<i32>,
+    /// How often macOS picked the Desktop for a Dock click or ⌘'s release while a slide was
+    /// under way. What the desk does then (the Desktop slid to counts as the one shown, and a
+    /// slide back to the Desktop still listed never starts) was never measured: a sweep does
+    /// not judge where macOS ends up after one.
+    pub mid_slide: u32,
+    /// How often macOS picked the Desktop for an activation on its own clock ([`Self::at`])
+    /// while the app was behind it: its thread inside a handler ([`handling`]), or a key, a
+    /// press, the Dock's word of its switcher's selection or a Desktop change's notice not
+    /// handed to it yet ([`Self::told_late`]). The app had not finished, or not begun, what that click or key
+    /// asks of it (a quick ⌘Tab, `controller/switcher.rs`).
+    pub mid_handler: u32,
     /// Windows raised whose reorder reaches the window server later ([`App::reorders_ms`]):
     /// in front from their time on.
     late_raises: Vec<(Instant, u32)>,
@@ -620,6 +637,15 @@ pub struct Desk {
 
 thread_local! {
     static DESK: RefCell<Option<Desk>> = const { RefCell::new(None) };
+    /// The bench is inside one of the app's handlers ([`handling`]).
+    static HANDLING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The bench says the app's thread is inside a handler (a notice's, a tick's) from now on, or
+/// no longer: what macOS does on its own clock meanwhile ([`Desk::at`]) finds the app's work
+/// for that notice unfinished ([`Desk::mid_handler`]).
+pub fn handling(on: bool) {
+    HANDLING.with(|h| h.set(on));
 }
 
 /// What the whole process shares and a bench writes: the safety registry and the parked
@@ -770,6 +796,10 @@ impl Desk {
             corner_covers: false,
             unveil_after: Duration::from_millis(300),
             acts: Vec::new(),
+            slid: Vec::new(),
+            used: Vec::new(),
+            mid_slide: 0,
+            mid_handler: 0,
             late_raises: Vec::new(),
             raise_hooks: Vec::new(),
             queue: Vec::new(),
@@ -1522,6 +1552,12 @@ impl Desk {
         if self.front != Some(pid) {
             return self.activate(pid, true);
         }
+        if self.screens.iter().any(|s| s.sliding_to.is_some()) {
+            self.mid_slide += 1;
+        }
+        if HANDLING.with(Cell::get) {
+            self.mid_handler += 1;
+        }
         let shows = |s: u64| self.screens.iter().any(|sc| sc.sliding_to.unwrap_or(sc.shown) == s);
         let there = self
             .z
@@ -1543,6 +1579,9 @@ impl Desk {
     /// Desktop's windows listed, the leaving one's gone ([`Self::leaving_lingers_ms`]), the
     /// Space change's notice and the listing's flip ([`Self::space_changes`]).
     pub fn slide(&mut self, screen: usize, to: u64) {
+        if screen == 0 {
+            self.slid.push(to);
+        }
         self.screens[screen].sliding_to = Some(to);
         self.post_after(delays::SLIDE_SHOWS, 0.0, Notice::Step(Step::SlideShows { screen, to }));
         let flip = self.space_changes(screen, to, delays::SLIDE_LEAVES);
@@ -1624,6 +1663,14 @@ impl Desk {
                 if self.apps.get(&pid).is_none_or(|a| a.gone) {
                     return;
                 }
+                if raise_all && self.screens.iter().any(|s| s.sliding_to.is_some()) {
+                    self.mid_slide += 1;
+                }
+                if HANDLING.with(Cell::get) {
+                    self.mid_handler += 1;
+                }
+                self.used.retain(|p| *p != pid);
+                self.used.insert(0, pid);
                 // macOS picks the Desktop now, from where the app's windows are now; the
                 // notices of an activation that slides come at the slide's end.
                 let slide = self.desktop_for(pid).filter(|(screen, to)| self.screens[*screen].shown != *to && self.screens[*screen].sliding_to != Some(*to));
@@ -1670,7 +1717,15 @@ impl Desk {
                 let (activated, focused) = if focus_first { (focus_after, 0.0) } else { (0.0, focus_after) };
                 self.post_after(after, activated, Notice::Activated(pid));
                 self.post_after(after, activated + delays::TOOK_ACTIVATION, Notice::Ax { pid, el: El::App(pid), name: n::APPLICATION_ACTIVATED });
-                let quiet = key == key_before && self.apps.get(&pid).is_some_and(|a| a.quiet_key);
+                // Its key window the same as before, hidden in a stage Space of a Desktop that
+                // does not show, and none of its windows on one that does: the app says nothing
+                // of it. The owner's logs of 11-23 to 12-04, at debug: 106 activations of an
+                // app whose focused window waited so, with a stage of it on the Desktop shown
+                // and nothing put home; not one was followed within a second by a focus notice
+                // of that window.
+                let away = |d: &Self, w: &Win| w.spaces.iter().any(|s| d.made_for.get(s).is_some_and(|desk| !d.space_listed(*desk) && !d.screens.iter().any(|sc| sc.sliding_to == Some(*desk))));
+                let unseen = key == key_before && key.and_then(|k| self.windows.get(&k)).is_some_and(|w| !there(self, w) && away(self, w));
+                let quiet = unseen || (key == key_before && self.apps.get(&pid).is_some_and(|a| a.quiet_key));
                 if let Some(key) = key.filter(|_| !quiet) {
                     self.post_after(after, focused, Notice::Ax { pid, el: El::Window(key), name: n::FOCUSED_WINDOW_CHANGED });
                 }
@@ -1882,6 +1937,37 @@ impl Desk {
         self.switcher = Switcher { shown: false, pids: order, selected: 1 };
         self.post(delays::SWITCHER_SHOWS, Notice::Step(Step::Switcher(true)));
         self.post(delays::SWITCHER_SHOWS, Notice::Switcher("AXCreated"));
+    }
+
+    /// macOS is about to pick a Desktop for a click or ⌘'s release, on its own clock: counted
+    /// in [`Self::mid_handler`] when a key or a press already made, the Dock's notice of
+    /// its switcher's selection (the pointer moved it; the notice comes 1 ms later, times the
+    /// load), or the notice of a Desktop slide already over (19 ms after its end, times the
+    /// load) has not been handed to the app yet.
+    pub fn told_late(&mut self) {
+        let now = clock::now();
+        let slid = self.screens.iter().all(|s| s.sliding_to.is_none());
+        let waits = |q: &Queued| match q.notice {
+            Notice::Input(_) | Notice::Mission(_) => q.due <= now,
+            Notice::Switcher(name) => name == "AXSelectedChildrenChanged",
+            Notice::SpaceChanged => slid,
+            _ => false,
+        };
+        if self.queue.iter().any(waits) {
+            self.mid_handler += 1;
+        }
+    }
+
+    /// The running apps as ⌘Tab's switcher lists them: the app in front, then the others as
+    /// last activated on this desk ([`Self::used`]), then those never activated on it, by pid
+    /// (`engine/switcher.rs`: "the switcher lists the running apps most recently used first").
+    pub fn switcher_order(&self) -> Vec<i32> {
+        let runs = |p: &i32| self.apps.get(p).is_some_and(|a| !a.gone);
+        let mut order: Vec<i32> = self.front.into_iter().filter(runs).collect();
+        order.extend(self.used.iter().copied().filter(|p| runs(p) && Some(*p) != self.front));
+        let rest: Vec<i32> = self.apps.keys().copied().filter(|p| runs(p) && !order.contains(p)).collect();
+        order.extend(rest);
+        order
     }
 
     /// Another Tab with the switcher up: its selection moves on one; once its list shows, the
