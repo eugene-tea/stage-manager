@@ -1897,6 +1897,32 @@ impl Desk {
         }
     }
 
+    /// The pointer over app `pid`'s icon with the switcher's list shown (⌘ held): the
+    /// selection moves there with no key, the Dock's notice alone saying so (round
+    /// cmdtab-mouse-pick, live 11-18; the owner's log of 12-04: the keys' steps stay 1 while
+    /// the Dock's notices name three apps in turn). Nothing while the list does not show.
+    pub fn switcher_hovers(&mut self, pid: i32) {
+        let Some(at) = self.switcher.pids.iter().position(|p| *p == pid) else { return };
+        if !self.switcher.shown || self.switcher.selected == at {
+            return;
+        }
+        self.switcher.selected = at;
+        self.post(1.0, Notice::Switcher("AXSelectedChildrenChanged"));
+    }
+
+    /// ⇧Tab with the switcher up: its selection moves back one, the Dock saying so as at
+    /// [`Self::switcher_steps`].
+    pub fn switcher_steps_back(&mut self) {
+        let n = self.switcher.pids.len();
+        if n == 0 {
+            return;
+        }
+        self.switcher.selected = (self.switcher.selected + n - 1) % n;
+        if self.switcher.shown {
+            self.post(1.0, Notice::Switcher("AXSelectedChildrenChanged"));
+        }
+    }
+
     /// What the key tap heard while it is armed for ⌘Tab's switcher and hears: forwarded as
     /// the real tap does (`WmCommand::MissionInput`, stamped at its callback). Nothing when
     /// the tap is not armed or macOS refused it.

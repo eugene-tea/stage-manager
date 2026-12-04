@@ -65,10 +65,12 @@
 //! ([`Controller::app_asked`], [`Model::dock_arrival`]; never for the app in front, on which
 //! ⌘'s release changes nothing), and the Desktop it names is arranged at once
 //! ([`Controller::arrange_for_switcher`]): from the first Tab's guess, corrected by the
-//! Dock's list. It is undone when the selection moves on, at Escape, when the keys lose the
-//! switcher, or when ⌘ is let go on another app; at ⌘'s release on its app it stands for the
-//! Space change ([`Controller::switcher_ahead_stands`]). A lend and an arrangement never
-//! stand for the same app: an app with a stage here gets the lend, and macOS stays.
+//! Dock's list. It is undone when the selection moves on (before the app selected next is
+//! asked for its lend or its slide, [`switcher::undo_first`]: the stage it hid may hold that
+//! app's window), at Escape, when the keys lose the switcher, or when ⌘ is let go on another
+//! app; at ⌘'s release on its app it stands for the Space change
+//! ([`Controller::switcher_ahead_stands`]). A lend and an arrangement never stand for the
+//! same app: an app with a stage here gets the lend, and macOS stays.
 //!
 //! Only while the key tap hears ([`mission_key_tap::hears`]; it is made at ⌘'s first press,
 //! [`mission_key_tap::prepare`], and on from the Tab to the switcher's end): with no word of
@@ -331,6 +333,16 @@ impl Controller {
             Heard::Cancelled | Heard::Lost => {}
         }
         let selected = self.switcher.selected.map(|(pid, _)| pid);
+        // A Desktop arranged ahead for the app selected before is undone before the app
+        // selected now is asked anything ([`switcher::undo_first`]; the owner's log of
+        // 12-04): its stage left in front may hold this app's window there. Both questions
+        // below then read the Desktop as it is: the lend's (`dock_home`) and the slide's
+        // (`dock_arrival`) deciding fact, whether macOS counts a window of the app on
+        // another Desktop, is the model's, which the undo changed at once; the window list
+        // they read (`visible_here`) is the Desktop shown, which the undo does not touch.
+        if let Some(act) = switcher::undo_first(heard, selected, self.ahead_of_switcher()) {
+            self.switcher_ahead_act(ob, act, now);
+        }
         let lent = self.lent.filter(|l| l.switcher).map(|l| (l.pid, l.window));
         let acts = switcher::plan(heard, selected, lent, |pid| self.switcher_home(ob, pid));
         // The first Tab's lend is a quick ⌘Tab's only chance: made even when its park does

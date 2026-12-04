@@ -469,6 +469,23 @@ pub enum AheadAct {
     },
 }
 
+/// The undo carried out before anything is asked of the app now selected (`heard`,
+/// `selected` and `arranged` as for [`plan_ahead`]): a selection that moved on from the app
+/// a Desktop stands arranged for. The arrangement hides that Desktop's stage left in front,
+/// whose windows may be the app selected's own; asked while it stands, the app's window
+/// there counted on no Desktop, and its lend ([`plan`]'s `home`) and its slide
+/// ([`plan_ahead`]'s `slides_to`) were answered for a Desktop the undo then put back (the
+/// owner's log of 12-04: nothing put home, "macOS stays", and macOS slid to that Desktop at
+/// ⌘'s release). The caller carries this out, then asks both plans with nothing arranged;
+/// [`plan_ahead`]'s own undo on a selection is then never needed. `None` for every other
+/// `heard`: no question is asked there, and the undo keeps its place after the lend's acts.
+pub fn undo_first(heard: Heard, selected: Option<Pid>, arranged: Option<(Pid, WindowId)>) -> Option<AheadAct> {
+    match (heard, arranged) {
+        (Heard::Selected { .. }, Some((pid, _))) if selected != Some(pid) => Some(AheadAct::Undo { why: "the switcher's selection moved on" }),
+        _ => None,
+    }
+}
+
 /// The acts on the Desktop arranged ahead for `heard`, with `selected` the app the switcher
 /// selects now (as for [`plan`]), `arranged` the app and window a Desktop stands arranged for
 /// while this switcher is up, `end_heard` whether its end was told by a key a hearing tap or
@@ -840,6 +857,40 @@ mod tests {
         assert!(matches!(plan_ahead(Heard::Lost, Some(40), Some((40, w(5))), true, slides)[..], [AheadAct::Undo { .. }]));
         assert_eq!(plan_ahead(Heard::Cancelled, Some(40), None, true, slides), vec![], "nothing arranged, nothing to undo");
         assert_eq!(plan_ahead(Heard::Nothing, Some(40), Some((40, w(5))), true, slides), vec![]);
+    }
+
+    /// The owner's log of 12-04: app 40 has a window in a card here and one (5) in the front
+    /// stage of another Desktop; app 41's only window (6) waits in a card there. The
+    /// selection moved on to 41 arranged that Desktop (40's window 5 hidden off every
+    /// Desktop); back on 40 it was asked while the arrangement stood: nothing to put home,
+    /// "macOS stays". The undo goes first, and both plans are asked with nothing arranged.
+    #[test]
+    fn the_arrangement_for_the_app_before_is_undone_before_the_app_selected_is_asked() {
+        let w = WindowId;
+        let moved = Heard::Selected { steps: Some(1), first: false };
+        let undo = Some(AheadAct::Undo { why: "the switcher's selection moved on" });
+        // Back on 40 from 41: undone first.
+        assert_eq!(undo_first(moved, Some(40), Some((41, w(6)))), undo);
+        assert_eq!(undo_first(moved, None, Some((41, w(6)))), undo, "the selection unknown: undone too, as plan_ahead would");
+        // The app it was arranged for still selected (the Dock's list agreeing), or nothing
+        // arranged: nothing.
+        assert_eq!(undo_first(moved, Some(41), Some((41, w(6)))), None);
+        assert_eq!(undo_first(moved, Some(40), None), None);
+        assert_eq!(undo_first(Heard::Selected { steps: Some(1), first: true }, Some(40), None), None);
+        // No question is asked at a cancel, a loss or a release: plan_ahead keeps those.
+        for heard in [Heard::Cancelled, Heard::Lost, Heard::Released { steps: Some(1) }, Heard::Nothing] {
+            assert_eq!(undo_first(heard, Some(40), Some((41, w(6)))), None, "{heard:?}");
+        }
+        // Every undo it makes is the one plan_ahead would make on the same selection.
+        for (selected, arranged) in [(Some(40), Some((41, w(6)))), (None, Some((41, w(6)))), (Some(41), Some((41, w(6)))), (Some(40), None)] {
+            let planned = plan_ahead(moved, selected, arranged, true, |_| None);
+            assert_eq!(undo_first(moved, selected, arranged).into_iter().collect::<Vec<_>>(), planned, "{selected:?} {arranged:?}");
+        }
+        // Once it is undone, app 40's window 5 is counted on its Desktop again: its window
+        // here (3) is put home, and an app with a window put home stays here (its slide
+        // answers nothing), so the second plan has nothing left to do.
+        assert_eq!(plan(moved, Some(40), None, |pid| (pid == 40).then_some(w(3))), vec![Act::Lend { pid: 40, window: w(3) }]);
+        assert_eq!(plan_ahead(moved, Some(40), None, true, |_| None), vec![]);
     }
 
     #[test]

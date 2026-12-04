@@ -813,7 +813,9 @@ it has to be before the release; under the Corner engine macOS goes either way a
 earlier start is its moves'. A third of the ⌘Tabs in a week's logs (220 of 668) were let go
 before the Dock's list was read, and the list agreed with the guess in 435 of 442: arranging
 only once the Dock confirmed, or at the release, would leave those as they were. It is undone (the
-same moves back, on a Desktop not shown) when the selection moves on, at Escape, when the
+same moves back, on a Desktop not shown) when the selection moves on (before the app
+selected next is asked for its lend or its slide, `engine::switcher::undo_first`: the stage
+it hid may hold that app's window), at Escape, when the
 keys lose the switcher, or when ⌘ is let go on another app; let go on its app it stands as
 a Dock click's after its release (the window held, `DOCK_SWITCH_CAP` from the release).
 While the switcher is up nothing else undoes it and no cap runs (`awaits_switcher`, as

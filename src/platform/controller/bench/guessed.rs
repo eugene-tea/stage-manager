@@ -23,7 +23,9 @@
 //! Desktop, as they read once its Desktop is arranged while the switcher shows, their
 //! "before" in each test's own words there; the Dock click to an app in a card of a
 //! Desktop left showing nothing, 12-02, printed with the reads off, as before the fix under
-//! the Corner engine).
+//! the Corner engine; the ⌘Tab past an app on another Desktop and back to one with a window
+//! here and there, 12-04, printed with the reads off, the same before and after the fix
+//! under the Corner engine).
 //! A Mac where the reads do not work behaves as before. Beside each
 //! Desktop scenario's own test (`desktops.rs`, the reads on) the file is also the "before".
 //!

@@ -397,6 +397,139 @@ fn empty_by_quit_cmd_tab_spaces(load: f64) -> Run {
     desktop_left_empty(EngineKind::Spaces, load, Emptied::Quit, GoneTo::CmdTab)
 }
 
+// ----- passed over an app on another Desktop, back to one with a window on each -------------
+
+/// How the switcher's selection moves on and back.
+#[derive(Clone, Copy)]
+enum Moved {
+    /// The pointer over the icons, once the Dock lists the switcher: the Dock's notice alone
+    /// says each step (the owner's log of 12-04: the keys' steps stayed 1 throughout).
+    Pointer,
+    /// Tab, then ⇧Tab: each step a key, the Dock's notice after it when its list shows.
+    Keys,
+}
+
+/// The owner's log of 12-04 (`controller/switcher.rs`, `Controller::switcher_heard`): Alpha
+/// has a window in a card here (11) and one in the front stage of Desktop 2 (13); Charlie's
+/// only window (14) waits in a card of Desktop 2. ⌘Tab selects Alpha (its window here put
+/// home), the selection moves on to Charlie (Desktop 2 arranged ahead: Charlie's stage in
+/// front, Alpha's 13 hidden there) and back to Alpha (`how`), and ⌘ is let go 150 ms later.
+/// Alpha was asked for its lend and its slide while Desktop 2 still stood arranged for
+/// Charlie (Alpha counted on no other Desktop: nothing put home, "macOS stays"), and the
+/// undo after put 13 back on Desktop 2: macOS slid there at the release. The outcome reads,
+/// at ⌘'s release, the Desktop of Alpha's window here (home: Desktop 1; in its stage Space:
+/// none) and of its window on Desktop 2, and what stood in front there; then what shows.
+fn back_to_an_app_on_both(engine: EngineKind, load: f64, how: Moved) -> Run {
+    let mut b = Bench::new(engine, DEFAULTS, 1.0, 2, |d| {
+        d.add_app(A, "com.example.alpha", "Alpha");
+        d.add_app(B, "com.example.bravo", "Bravo");
+        d.add_app(C, "com.example.charlie", "Charlie");
+        d.add_window(13, A, frame(3), D2);
+        d.add_window(14, C, frame(4), D2);
+        d.add_window(11, A, frame(1), D1);
+        d.add_window(12, B, frame(2), D1);
+        d.front = Some(B);
+    });
+    b.go_to_desktop(D2, true);
+    b.advance(4000);
+    // Charlie's stage, then Alpha's: Alpha in front on Desktop 2, Charlie in a card there.
+    let charlie = b.stage_of(14);
+    b.card_click(charlie);
+    b.advance(4000);
+    let alpha = b.stage_of(13);
+    b.card_click(alpha);
+    b.advance(4000);
+    b.go_to_desktop(D1, true);
+    b.advance(6000);
+    let there = b.space_of(13).expect("Desktop 2");
+    let start = (b.front(), b.desktop_shown(), b.front_app(), b.front_in(there), b.on_screen().into_iter().collect::<Vec<_>>());
+    assert_eq!(start, (Some(vec![12]), D1, Some(B), Some(vec![13]), vec![12]), "the start:\n{}", b.story());
+    b.log.clear();
+    crate::engine::attribution::trail::clear();
+    b.desk(|d| {
+        d.strip.transitions = 0;
+        d.calls.clear();
+        d.load = load;
+    });
+    // Bravo in front; Alpha, then Charlie, as the apps were last used.
+    b.cmd_tab(vec![B, A, C]);
+    match how {
+        Moved::Pointer => {
+            // The pointer moves only over a list that shows (180 ms after the Tab, times the
+            // load), 300 ms after the Tab at the soonest.
+            let mut waited = 0;
+            while waited < 300 || !b.desk(|d| d.switcher.shown) {
+                assert!(waited < 5000, "the Dock never listed the switcher:\n{}", b.story());
+                b.advance(10);
+                waited += 10;
+            }
+            b.desk(|d| d.switcher_hovers(C));
+            for _ in 0..30 {
+                b.advance(10);
+            }
+            b.desk(|d| d.switcher_hovers(A));
+        }
+        Moved::Keys => {
+            for _ in 0..30 {
+                b.advance(10);
+            }
+            b.cmd_tab_again();
+            for _ in 0..30 {
+                b.advance(10);
+            }
+            b.cmd_tab_back();
+        }
+    }
+    for _ in 0..15 {
+        b.advance(10);
+    }
+    let at_release = format!(
+        "at the release 11 on {:?}, 13 on {:?}, Desktop 2 had {} in front",
+        b.desktop_of(11),
+        b.desktop_of(13),
+        b.front_in(there).map_or("none".to_string(), |w| format!("{w:?}"))
+    );
+    b.cmd_tab_release();
+    b.advance(8000);
+    let out = format!("{at_release}; {}", seen(&mut b));
+    Run::of(&b, out)
+}
+
+fn back_to_both_pointer_corner(load: f64) -> Run {
+    back_to_an_app_on_both(EngineKind::Corner, load, Moved::Pointer)
+}
+
+fn back_to_both_pointer_spaces(load: f64) -> Run {
+    back_to_an_app_on_both(EngineKind::Spaces, load, Moved::Pointer)
+}
+
+fn back_to_both_keys_corner(load: f64) -> Run {
+    back_to_an_app_on_both(EngineKind::Corner, load, Moved::Keys)
+}
+
+fn back_to_both_keys_spaces(load: f64) -> Run {
+    back_to_an_app_on_both(EngineKind::Spaces, load, Moved::Keys)
+}
+
+/// The owner's log of 12-04: back on the app with a window here and one on the Desktop
+/// arranged for the app passed over, its window here is home at ⌘'s release, Desktop 2 has
+/// its own stage in front again, no slide, its stage here comes in front. (Before, under
+/// the Spaces engine, by the pointer at every load and by ⇧Tab at load 10: "at the release
+/// 11 on None, 13 on Some(2), Desktop 2 had [13] in front; front [13] shows [13] desktop 2
+/// app 101 switches 0 slides 1", macOS slid to Desktop 2 and stayed, as at 10:53. By ⇧Tab
+/// at load 1 and 3 the Dock's notice after the key asked a second time, the undo done by
+/// then, and lent.) The Corner engine reads the same before and after: its parked windows
+/// are on their Desktop, Alpha's window here among them, so macOS stays for it whatever
+/// stands on Desktop 2.
+#[test]
+fn cmd_tab_past_an_app_on_another_desktop_and_back_to_one_on_both() {
+    let home = "at the release 11 on Some(1), 13 on Some(2), Desktop 2 had [13] in front; front [11] shows [11] desktop 1 app 101 switches 1 slides 0";
+    expect(back_to_both_pointer_spaces, [home, home, home]);
+    expect(back_to_both_keys_spaces, [home, home, home]);
+    expect(back_to_both_pointer_corner, [home, home, home]);
+    expect(back_to_both_keys_corner, [home, home, home]);
+}
+
 #[test]
 fn print_them() {
     if std::env::var("BENCH_PRINT").is_err() {
@@ -435,6 +568,10 @@ pub(super) const ALL: &[Scenario] = &[
     ("a Dock click to an app in a card of a Desktop left empty by a quit (Spaces)", "the owner's log of 12-02, Model::arrange_ahead", empty_by_quit_dock_spaces),
     ("a Dock click to an app in a card of a Desktop whose shown window was moved away (Spaces)", "the owner's log of 12-02, Model::arrange_ahead", empty_by_move_dock_spaces),
     ("Cmd-Tab to an app in a card of a Desktop left empty by a quit (Spaces)", "the owner's log of 12-02, Model::arrange_ahead", empty_by_quit_cmd_tab_spaces),
+    ("Cmd-Tab, the pointer past an app on another Desktop and back to one with a window here and there (Corner)", "the owner's log of 12-04, switcher::undo_first", back_to_both_pointer_corner),
+    ("Cmd-Tab, the pointer past an app on another Desktop and back to one with a window here and there (Spaces)", "the owner's log of 12-04, switcher::undo_first", back_to_both_pointer_spaces),
+    ("Cmd-Tab, Tab past an app on another Desktop and Shift-Tab back to one with a window here and there (Corner)", "the owner's log of 12-04, switcher::undo_first", back_to_both_keys_corner),
+    ("Cmd-Tab, Tab past an app on another Desktop and Shift-Tab back to one with a window here and there (Spaces)", "the owner's log of 12-04, switcher::undo_first", back_to_both_keys_spaces),
 ];
 
 /// Round arranged-ahead: the Desktop is arranged while the switcher shows, from the first

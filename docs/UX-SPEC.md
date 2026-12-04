@@ -375,6 +375,38 @@ display while it was not shown) is arranged the same way, with the empty stage i
 showing would make. A wrong prediction puts the empty stage back at its place among the
 stages, so the others keep their numbers; when the stage arranged lost its last window
 meanwhile, it stands as the empty stage in front and nothing is made.
+A selection that moves on from the app a Desktop was arranged for has that arrangement put
+back before the app selected next is asked anything: the stage the arrangement hid may
+hold that app's window. Found 12-04 in the owner's log (four ⌘-Tabs that day, a few a day
+since 11-28 at least), under `engine = "spaces"`: an app with a window in a card here and
+one in the front stage of another Desktop was selected (its window here put on the
+Desktop for the switcher), the pointer moved the selection on to an app whose only window
+waited in a card of that other Desktop (arranged: that app's stage in front, the first
+app's window there hidden off every Desktop), then back to the first app. Asked while the
+arrangement still stood, the first app had no window macOS counted anywhere: nothing was
+put on the Desktop for it, and ⌘'s release was taken to stay here. The arrangement was
+put back only after, its window on the other Desktop counted again, and macOS slid there
+at the release: three times it came back 0.3 to 0.45 s later (the switch here), once it
+stayed. On the bench (both engines; the selection moved by the pointer, and by Tab then
+⇧Tab) the window here is now on the Desktop at the release, the other Desktop has the
+app's own stage in front again, nothing slides and the app's stage here comes in front;
+before, under `engine = "spaces"`, by the pointer at every load and by ⇧Tab at ten times
+the measured delays, macOS slid to the other Desktop and stayed (by ⇧Tab at loads 1 and 3
+the Dock's notice right after the key asked a second time, the arrangement put back by
+then, and the window went on the Desktop). The Accessibility engine reads the same before
+and after: its window here waits in the corner on this Desktop, so macOS stays.
+**A quick ⌘-Tab the window's put-home missed** (12-04, 10:50:46, `engine = "spaces"`, not
+fixed): ⌘ was let go 16 ms after the Tab was handled, macOS activated the app about 9 ms
+after that, and the window of its stage here went on the Desktop 58 ms after the Tab, so
+macOS had already picked the other Desktop (331 ms away). The Tab's handler ran to the end
+before the release was handled (one thread): about 23 ms of reads before the window could
+be moved (the window list, the app's state, the Desktops' listing) and 28 ms for its park,
+which hit its 20 ms wait (`PARK_READ_BACK`: the app did not move it). Without the park the
+put-home would still have come about 5 ms after the activation, by the log's times (the
+23 ms are not broken down there). macOS reads only where the
+app's windows are at its activation, and ⌘'s release cannot be held back (the key tap only
+listens), so nothing but a put-home done within about 25 ms of the Tab keeps macOS here
+(PLAN).
 Live 11-25 (fixture apps, both engines, `scripts/test-stages.sh spaces --auto`): the Desktop
 was arranged about 25 ms after the first Tab was heard. Let go 100 ms after ⌘'s press, or
 held 450 ms, the app's Desktop slid in with its stage in front and the stage left stayed
