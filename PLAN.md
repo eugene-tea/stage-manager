@@ -229,10 +229,10 @@ order of events, can still go wrong. The bench first, then the live suite
   the controller on such a Desktop (a ⌘Tab that passes over, a press that is no click, the
   3 s cap, `switch_back_after_arrival`): the bench only lands.
 - **Arranging ahead from an empty stage: what an undo does not put back (a review, 12-02).**
-  On a full strip the slot the stage brought frees is taken by the most recent card out of
-  view, and the undo then puts out the least recently used card: when that is another one,
-  the slots differ and are left (the reveal's undo has the same weakness). What the empty
-  stage carried goes with it: its kin and pool rank, a name no longer declared, and for
+  On a full strip the cards are put back since 12-04 (`Model::restore_slots`, found by the
+  sweep), after an undo from a stage with windows and from an empty one; a desktop reveal's
+  undo was said to have the same weakness and is not in the sweep (no reveal there): not
+  checked. What the empty stage carried goes with it: its kin and pool rank, a name no longer declared, and for
   120 s after a quit the stage a quit app's window is saved under (reopened then, it gets a
   stage of its own, not the empty front). After an undo the next snapshot of that Desktop
   logs a "stage switch" and counts one, though nothing switched (`seen_active` holds the

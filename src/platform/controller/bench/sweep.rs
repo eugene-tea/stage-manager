@@ -1300,3 +1300,28 @@ fn to_an_app_in_a_card_of_the_other_desktop_while_it_shows_nothing() {
         ],
     });
 }
+
+/// The other Desktop's cards after a press that was no click (found by the sweep, 12-04;
+/// `Model::restore_slots`): its strip is full, and Bravo's stage there has no card. A press
+/// on Bravo's Dock item arranges that Desktop (the stage left takes the place of the least
+/// recently used card); held past a click, it is undone. R3 broke under both engines: the
+/// cards read "5:[24, 22]", "2:[52]", "3:[42]" where they had read "4:[32]", "2:[52]",
+/// "3:[42]": Bravo's card in place of Charlie's, for a press that did nothing.
+#[test]
+fn a_press_that_is_no_click_leaves_the_other_desktops_full_strip_as_it_was() {
+    holds_under_both(Case {
+        engine: EngineKind::Corner,
+        load: 1.0,
+        layout: Layout { apps: vec![Both(Front, Card), PairThere(Card), Both(Card, Card), Both(Card, Card), There(Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
+        seq: vec![Step { ep: Ep::Dock { who: Who::App(1), how: Press::Held(900) }, then: Then::Settle }],
+    });
+    // The same from a Desktop that shows nothing (PLAN had it since 12-02): the undo's fresh
+    // empty stage stands where the one left stood, and the cards are the ones of before
+    // ("5:[12]", "2:[42]", "3:[32]" where they had read "4:[22]", "2:[42]", "3:[32]").
+    holds_under_both(Case {
+        engine: EngineKind::Corner,
+        load: 1.0,
+        layout: Layout { apps: vec![Both(Card, Front), Both(Card, Card), Both(Card, Card), Both(Card, Card)], empty_there: true, finder: false, leads: false, quiet: 0, focus_first: 0 },
+        seq: vec![Step { ep: Ep::Dock { who: Who::App(0), how: Press::Dragged(300) }, then: Then::Settle }],
+    });
+}
