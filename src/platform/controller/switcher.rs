@@ -371,6 +371,9 @@ impl Controller {
             self.switcher_ahead_act(ob, act, now);
         }
         if let (Heard::Released { .. }, Some(pid)) = (heard, selected) {
+            // Its activation is the user's ([`Self::asked_for`]), from when the release was
+            // heard.
+            self.asked_app = Some((pid, self.received_at(now)));
             // Watched for a Desktop slide from ⌘'s release ([`Self::slide_watch_cmd_tab`]).
             let lent = self.lent.is_some_and(|l| l.pid == pid && l.switcher);
             let since_tab_ms = self.switcher.opened.map(|t| ms(t, now));

@@ -1325,3 +1325,39 @@ fn a_press_that_is_no_click_leaves_the_other_desktops_full_strip_as_it_was() {
         seq: vec![Step { ep: Ep::Dock { who: Who::App(0), how: Press::Dragged(300) }, then: Then::Settle }],
     });
 }
+
+/// To an app, back, and to it again, quickly (found by the sweep, 12-04;
+/// `Controller::asked_for`): the app's second activation came within the echo window of our
+/// own request to make it frontmost at the first, was taken for our echo and dropped. R1
+/// broke under both engines: "app Some(101) is in front, expected Some(103); Desktop 1 has
+/// [11] in front, expected [31]" (the switch to the app left, still landing, took it back).
+/// At a person's pace too: ⌘ let go 60 ms after each Tab, 0.5 s and 0.3 s between them.
+#[test]
+fn to_an_app_back_and_to_it_again_within_the_echo_window() {
+    let to_and_fro = |hold: u64, first: u64, second: u64| Case {
+        engine: EngineKind::Corner,
+        load: 1.0,
+        layout: Layout { apps: vec![Here(Card), Both(Card, Card), Here(Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
+        seq: vec![
+            Step { ep: Ep::Tab { keys: vec![], hold, end: End::LetGo }, then: Then::Gap(first) },
+            Step { ep: Ep::Tab { keys: vec![], hold, end: End::LetGo }, then: Then::Gap(second) },
+            Step { ep: Ep::Tab { keys: vec![], hold, end: End::LetGo }, then: Then::Settle },
+        ],
+    };
+    holds_under_both(to_and_fro(60, 500, 300));
+    holds_under_both(to_and_fro(60, 150, 150));
+    holds_under_both(to_and_fro(150, 0, 0));
+    // By the Dock: ⌘Tab to Charlie, a click on Alpha at once, a click on Charlie 350 ms on
+    // ("Desktop 1 has [11] in front, expected a stage of app 103": Charlie active, Alpha's
+    // stage shown).
+    holds_under_both(Case {
+        engine: EngineKind::Corner,
+        load: 1.0,
+        layout: Layout { apps: vec![Both(Card, Card), There(Card), TwoHere(Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
+        seq: vec![
+            Step { ep: Ep::Tab { keys: vec![], hold: 150, end: End::LetGo }, then: Then::Gap(0) },
+            Step { ep: Ep::Dock { who: Who::App(0), how: Press::Click(40) }, then: Then::Gap(350) },
+            Step { ep: Ep::Dock { who: Who::App(2), how: Press::Click(180) }, then: Then::Settle },
+        ],
+    });
+}

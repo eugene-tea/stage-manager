@@ -24,6 +24,12 @@ use crate::engine::switch_landing::Landing;
 use crate::platform::observe::Observer;
 use crate::platform::{apps, clock, enhanced_ui, input, windows};
 
+/// How long after ⌘'s release on an app, or a click on its Dock item, that app's activation
+/// is still taken for the answer to it ([`Controller::asked_for`]): macOS activates the app
+/// 3 to 12 ms after the release, later on a busy Mac; as long as a window put home waits for
+/// the same activation ([`crate::engine::switcher::ACTIVATION_WAIT`]).
+const ASKED_FOR: std::time::Duration = std::time::Duration::from_secs(3);
+
 impl Controller {
     /// What is known of any notice of app `bundle` (`told`: its activation, or a focus of
     /// one of its windows), received at `at`, read now: no read here costs. The desktop
@@ -297,6 +303,32 @@ impl Controller {
         }
     }
 
+    /// True when app `pid`'s activation, fired at `fired`, is the one the user just asked
+    /// macOS for: ⌘ let go on the app in the switcher, or a click on its Dock item, heard
+    /// before it and no more than [`ASKED_FOR`] ago. Once per ask: the next activation of
+    /// the app is judged as any other. By order, ahead of the echo window: the app went to
+    /// and fro (⌘Tab to an app, back, and to it again, or its Dock item clicked a moment
+    /// after another's) has our own request to make it frontmost within the echo window
+    /// before the user's second one, and that activation, taken for our echo, was dropped;
+    /// the app was in front with another app's stage shown, or the switch still landing took
+    /// the app left back (found by the sweep, 12-04; the owner's logs of 11-23 to 12-04: 2
+    /// of 1461 ⌘ releases had the selected app's activation taken for an echo 4 and 13 ms
+    /// after the release).
+    fn asked_for(&mut self, pid: i32, fired: Instant, now: Instant) -> bool {
+        match self.asked_app {
+            Some((_, at)) if now.saturating_duration_since(at) > ASKED_FOR => {
+                self.asked_app = None;
+                false
+            }
+            Some((app, at)) if app == pid && fired >= at => {
+                self.asked_app = None;
+                tracing::debug!(pid, since_ask_ms = now.saturating_duration_since(at).as_millis() as u64, "the activation of the app the user let go on in the switcher, or clicked in the Dock: theirs, not an echo of ours");
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// An app's activation notice, fired at `fired` and received at `at` (module docs).
     pub(super) fn on_activated(&mut self, ob: &mut Observer, pid: i32, fired: Instant, at: Instant, now: Instant) {
         crate::platform::switcher_notes::note("activated", || format!("pid={pid} notice_age_ms={}", fired.elapsed().as_millis()));
@@ -312,11 +344,14 @@ impl Controller {
         self.offer_waiting(ob, waiting);
         let said = |verdict: &'static str| attribution::judged(Notice::Activation, i64::from(pid), verdict);
         let bundle = ob.bundle_id(pid).map(str::to_owned);
+        // The first activation of the app the user just let go on in the switcher, or
+        // clicked in the Dock, is theirs ([`Self::asked_for`]); the ledger is told either way.
+        let asked = self.asked_for(pid, fired, now);
         let mut facts = ActivationFacts {
             heard: self.heard(bundle.as_deref(), Told::Activation, at),
             pid,
             // 1: the cause ledger (`at` is the notice's `fired`: when the main thread got it).
-            echo: self.causes.is_app_echo(pid, at),
+            echo: self.causes.is_app_echo(pid, at) && !asked,
             fired,
             our_switch: self.our_switch,
             front: apps::frontmost_pid(),
