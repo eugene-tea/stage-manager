@@ -24,10 +24,11 @@ use crate::engine::switch_landing::Landing;
 use crate::platform::observe::Observer;
 use crate::platform::{apps, clock, enhanced_ui, input, windows};
 
-/// How long after ⌘'s release on an app, or a click on its Dock item, that app's activation
-/// is still taken for the answer to it ([`Controller::asked_for`]): macOS activates the app
-/// 3 to 12 ms after the release, later on a busy Mac; as long as a window put home waits for
-/// the same activation ([`crate::engine::switcher::ACTIVATION_WAIT`]).
+/// The cap on an ask ([`Controller::asked_for`]): how long after ⌘'s release on an app, or a
+/// click on its Dock item, that app's activation is still taken for the answer to it, when
+/// nothing ended the ask before (its ends are events: `asked_for`'s docs). macOS activates
+/// the app 3 to 12 ms after the release, later on a busy Mac; as long as a window put home
+/// waits for the same activation ([`crate::engine::switcher::ACTIVATION_WAIT`]).
 const ASKED_FOR: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl Controller {
@@ -303,10 +304,29 @@ impl Controller {
         }
     }
 
+    /// The user asked macOS for app `pid` at `at` (⌘ let go on it in the switcher, a click on
+    /// its Dock item): noted for its activation ([`Self::asked_for`]), unless the app is the
+    /// one in front already, by the last activation told (macOS tells none for an app
+    /// already active, and an ask left standing would take the next activation of the app,
+    /// one our own request causes, for the user's).
+    pub(super) fn ask_for(&mut self, pid: i32, at: Instant) {
+        let front = self.last_activated().or_else(apps::frontmost_pid);
+        self.asked_app = (front != Some(pid)).then_some((pid, at));
+    }
+
+    /// The user did something else we act on (a card pressed or clicked, a mouse button
+    /// pressed, the switcher opened again): what was asked before is no longer waited for.
+    pub(super) fn ask_over(&mut self) {
+        self.asked_app = None;
+    }
+
     /// True when app `pid`'s activation, fired at `fired`, is the one the user just asked
     /// macOS for: ⌘ let go on the app in the switcher, or a click on its Dock item, heard
-    /// before it and no more than [`ASKED_FOR`] ago. Once per ask: the next activation of
-    /// the app is judged as any other. By order, ahead of the echo window: the app went to
+    /// before it and no more than [`ASKED_FOR`] ago (a cap: the ask ends by order, at the
+    /// app's first activation, at the user's next input we act on, [`Self::ask_over`], or
+    /// when we ourselves make the app frontmost or focus a window of it after the ask,
+    /// whose activation is then our request's, for the ledger to judge). Once per ask: the
+    /// next activation of the app is judged as any other. By order, ahead of the echo window: the app went to
     /// and fro (⌘Tab to an app, back, and to it again, or its Dock item clicked a moment
     /// after another's) has our own request to make it frontmost within the echo window
     /// before the user's second one, and that activation, taken for our echo, was dropped;
@@ -317,6 +337,11 @@ impl Controller {
     fn asked_for(&mut self, pid: i32, fired: Instant, now: Instant) -> bool {
         match self.asked_app {
             Some((_, at)) if now.saturating_duration_since(at) > ASKED_FOR => {
+                self.asked_app = None;
+                false
+            }
+            // Our own request to the app came after the ask: its activation answers that.
+            Some((app, at)) if app == pid && self.causes.touched_after(pid, at) => {
                 self.asked_app = None;
                 false
             }

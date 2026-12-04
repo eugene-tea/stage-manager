@@ -6160,6 +6160,10 @@ impl Controller {
         if !matches!(event, StripEvent::Unveil { .. } | StripEvent::StretchEnded { .. }) {
             self.end_restore(ob, "a card click", End::User);
         }
+        if matches!(event, StripEvent::CardPressed { .. } | StripEvent::CardClicked { .. } | StripEvent::IconClicked { .. }) {
+            // The user's word, here: what was asked of macOS before is no longer waited for.
+            self.ask_over();
+        }
         if let StripEvent::CardPressed { stage } = event {
             // Read the windows now, while the button is down (~100 ms before the release),
             // so the click's motion starts without waiting on AX. Not while a transition's

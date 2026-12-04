@@ -1529,3 +1529,48 @@ fn open_an_app_asked_for_while_its_cards_switch_still_flies_takes_macos_to_its_o
         "R0",
     );
 }
+
+/// An ask macOS never answers is not kept for our own request (a follow-up on
+/// `Controller::asked_for`, 12-04). Alpha has windows in two stages here, 11 in front and 13
+/// in a card; Bravo's 21 is in a card. ⌘ let go on Alpha while it is in front (Tab, ⇧Tab), or
+/// a click on its Dock item: macOS tells no activation of an app already active. Within 3 s
+/// a click on Bravo's card, then one on the card of Alpha's 13: that activation of Alpha is
+/// our own request's. With the ask timed (b4be0b7) it stood for the 3 s and the activation
+/// read "the user's" in every variant here, though the stage clicked stayed in front in all
+/// of them; no ask is noted now for the app in front, and one noted is void after our own
+/// request to the app or the user's next input. The stage clicked in front, Alpha active,
+/// and no activation taken for the user's.
+#[test]
+fn an_ask_macos_never_answers_is_not_kept_for_our_own_request() {
+    let asks = [Ep::Tab { keys: vec![(40, Key::Back)], hold: 150, end: End::LetGo }, Ep::Dock { who: Who::Front, how: Press::Click(90) }];
+    for engine in [EngineKind::Corner, EngineKind::Spaces] {
+        for ask in &asks {
+            // Alpha as measured; its focus told 400 ms late; saying nothing of an unchanged
+            // key window; answering nothing for 70 ms after an activation.
+            for app in 0..4 {
+                let case = Case {
+                    engine,
+                    load: 1.0,
+                    layout: Layout { apps: vec![TwoHere(Front), Here(Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
+                    seq: vec![
+                        Step { ep: ask.clone(), then: Then::Gap(500) },
+                        Step { ep: Ep::Card(21), then: Then::Gap(1200) },
+                        Step { ep: Ep::Card(13), then: Then::Settle },
+                    ],
+                };
+                let v = run_on(&case, true, |d| {
+                    let alpha = d.apps.get_mut(&FIRST_PID).expect("Alpha");
+                    match app {
+                        1 => alpha.reports_focus_ms = Some(400.0),
+                        2 => alpha.quiet_key = true,
+                        3 => alpha.wakes_ms = Some(70.0),
+                        _ => {}
+                    }
+                });
+                assert_eq!(v.fail, None, "{engine:?}, Alpha's kind {app}:\n{}\n{}", case.paste(), v.story);
+                let theirs: Vec<&String> = v.trail.iter().filter(|t| t.starts_with("activation") && !t.ends_with(": ours")).collect();
+                assert!(theirs.is_empty(), "{engine:?}, Alpha's kind {app}: an activation our own request caused was not taken for ours: {:?}", v.trail);
+            }
+        }
+    }
+}

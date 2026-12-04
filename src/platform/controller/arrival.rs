@@ -1742,6 +1742,8 @@ impl Controller {
     /// (the app's state does not change during a press), kept for the mouse-up
     /// ([`Self::dock_released`]). Anywhere else this costs the bar test on `list` only.
     pub(super) fn dock_pressed(&mut self, ob: &Observer, list: &[CgWindow], p: crate::engine::geometry::Point, now: Instant) {
+        // A new press: what was asked of macOS before is no longer waited for.
+        self.ask_over();
         if self.dock_press.take().is_some() {
             // A press whose release the monitor missed: no click, and what it arranged at the
             // press goes (it would otherwise stand for this press too).
@@ -1950,7 +1952,7 @@ impl Controller {
         // A click: the app's activation is the user's ([`Self::asked_for`]).
         let pressed = self.press_pid.take();
         if click && let Some(pid) = pressed {
-            self.asked_app = Some((pid, self.received_at(now)));
+            self.ask_for(pid, self.received_at(now));
         }
         if click {
             self.dock_clicked(ob, &press, now)

@@ -116,7 +116,15 @@ NSWorkspace notifications     persists state.json               ctl socket (test
   (`USER_FOCUS`), macOS's own activation after a display change (`DISPLAY_SETTLE`), a
   window just shown counted as carried by our switch at a Space change (`SLIDE_CARRY`),
   the echo window (`[windows] focus_echo_ms`) for a notice beyond those expected and for
-  "the window list may not show our write yet", and the caps.
+  "the window list may not show our write yet", and the caps. One activation is the user's
+  by order, ahead of the ledger and the echo window (`Controller::asked_for`): the first
+  one of the app they just asked macOS for, by ⌘'s release on it in the switcher or a click
+  on its Dock item (to an app, back, and to it again had that activation inside the echo
+  window of our own request at the first). The ask is noted only for an app not already in
+  front (macOS tells no activation of an active app), and ends at that activation, at the
+  user's next input acted on (a card, a press, the switcher opened again), when we
+  ourselves make the app frontmost or focus a window of it after it (that activation is
+  our request's, for the ledger), or after 3 s.
 - **The WM tick** (`engine::tick_pace`): the duties no event announces (a window closed or
   an app gone with no notice, the Space check, the engine's upkeep, the debounced save, the
   config poll, the controller's own deadlines) run on one timer, every 0.25 s for 3 s after

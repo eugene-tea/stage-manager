@@ -232,6 +232,11 @@ impl Controller {
         self.switcher_arm_tap();
     }
 
+    /// The app whose activation was told last (`None`: none yet this run).
+    pub(super) fn last_activated(&self) -> Option<i32> {
+        self.switcher.activated.map(|(pid, _)| pid)
+    }
+
     /// True while ⌘Tab's switcher is up for the keys (its list gone and its key still on its
     /// way counts as up).
     pub(super) fn switcher_is_up(&self) -> bool {
@@ -296,6 +301,8 @@ impl Controller {
             Heard::Nothing => return,
             Heard::Selected { steps, first } => {
                 if first {
+                    // A new switcher: what was asked of macOS before is no longer waited for.
+                    self.ask_over();
                     self.switcher.opened = Some(now);
                     self.switcher.selected = None;
                     self.switcher.released = None;
@@ -373,7 +380,7 @@ impl Controller {
         if let (Heard::Released { .. }, Some(pid)) = (heard, selected) {
             // Its activation is the user's ([`Self::asked_for`]), from when the release was
             // heard.
-            self.asked_app = Some((pid, self.received_at(now)));
+            self.ask_for(pid, self.received_at(now));
             // Watched for a Desktop slide from ⌘'s release ([`Self::slide_watch_cmd_tab`]).
             let lent = self.lent.is_some_and(|l| l.pid == pid && l.switcher);
             let since_tab_ms = self.switcher.opened.map(|t| ms(t, now));
