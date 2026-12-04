@@ -29,7 +29,7 @@ const D: i32 = 104;
 const E: i32 = 105;
 
 /// The desk and its history (module docs), at `load` from the ⌘Tab on.
-fn charlie_used_before(engine: EngineKind, load: f64, edit: impl FnOnce(&mut Desk)) -> Bench {
+pub(super) fn charlie_used_before(engine: EngineKind, load: f64, edit: impl FnOnce(&mut Desk)) -> Bench {
     let mut b = Bench::new(engine, DEFAULTS, 1.0, 2, |d| {
         d.add_app(A, "com.example.alpha", "Alpha");
         d.add_app(B, "com.example.bravo", "Bravo");

@@ -121,6 +121,16 @@ doing, the desk plays with `Desk::at` (at a time) and `Desk::on_raise` (a while 
 app's raise of a window). Print what to assert:
 `BENCH_PRINT=1 cargo test --lib switch::print_them -- --nocapture`.
 
+`src/platform/controller/bench/reads.rs` pins what the first Tab of ⌘Tab and a press on a
+Dock item read: the desk counts every read of the window server (a window list, windows
+described, SkyLight's reads), every Accessibility message and every read of the Dock's
+switcher (`Desk::reads`), and each outcome reads what stood after the input (a window put
+home, a Desktop arranged) and the reads its handler made, for the shapes an app comes in
+(a card here and shown on the other Desktop, only there, a card on each, only here, in
+front with a card there), under both engines. A change that adds a read to either path
+fails there. Print them:
+`BENCH_PRINT=1 cargo test --lib reads::print_them -- --nocapture`.
+
 `src/platform/controller/bench/sweep.rs` is the sweep: where macOS goes at a ⌘Tab or a Dock
 click, tried on generated cases in place of the ones somebody thought of. A case is a layout
 (three to five apps over two Desktops, each with a window in the front stage or in a card,
