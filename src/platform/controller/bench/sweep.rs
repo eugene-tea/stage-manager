@@ -1535,6 +1535,107 @@ fn open_an_app_asked_for_while_its_cards_switch_still_flies_takes_macos_to_its_o
     );
 }
 
+/// Open (the long sweep's seed 21055, traced in round switcher-rework, 12-04; both engines;
+/// PLAN, "A switch still landing"): a click on the card of Bravo's second stage, and at once
+/// ⌘Tab, let go 300 ms later on Alpha, whose window is on the other Desktop. macOS slides
+/// there for Alpha, whose activation is told only at the slide's end; 235 ms after the
+/// release the card's switch lands (`strip Unveil`) and its held batch goes out with its
+/// focus: Bravo's window raised, made main, and Bravo frontmost again, on the way to
+/// Alpha's Desktop ("app Some(102) is in front, expected Some(101)"). The same cause as the
+/// case above, at the measured delays and with a card click before the ⌘Tab.
+#[test]
+fn open_a_card_switch_still_landing_puts_its_app_in_front_of_the_app_gone_to() {
+    for engine in [EngineKind::Corner, EngineKind::Spaces] {
+        still_breaks(
+            Case {
+                engine,
+                load: 1.0,
+                layout: Layout { apps: vec![There(Card), TwoHere(Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
+                seq: vec![
+                    Step { ep: Ep::Card(23), then: Then::Gap(0) },
+                    Step { ep: Ep::Tab { keys: vec![], hold: 300, end: End::LetGo }, then: Then::Settle },
+                ],
+            },
+            "R2",
+        );
+    }
+}
+
+/// Open (the long sweep's seed 21106, traced in round switcher-rework, 12-04; the Spaces
+/// engine; PLAN, "A press that activates nothing"): with Bravo in front, a click on the card
+/// of Alpha's stage, and at once a press on the Dock item of the app in front (Bravo still),
+/// held 3.5 s: no click. The press ends the card's switch in flight as any press does
+/// (`flush_superseded`: its windows come, its focus is dropped, the click deciding where the
+/// keyboard goes), but a press on a Dock item that is no click activates nothing: Alpha's
+/// stage is in front and Bravo, its windows in the strip, is still the app in front ("app
+/// Some(102) is in front, expected Some(101)").
+#[test]
+fn open_a_press_that_activates_nothing_ends_a_card_switch_without_its_app() {
+    still_breaks(
+        Case {
+            engine: EngineKind::Spaces,
+            load: 1.0,
+            layout: Layout { apps: vec![Both(Card, Card), PairHere(Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
+            seq: vec![
+                Step { ep: Ep::Tab { keys: vec![], hold: 800, end: End::LetGo }, then: Then::Settle },
+                Step { ep: Ep::Card(11), then: Then::Gap(0) },
+                Step { ep: Ep::Dock { who: Who::Front, how: Press::Held(3500) }, then: Then::Settle },
+            ],
+        },
+        "R6",
+    );
+}
+
+/// Open (the long sweep's seed 20805, traced in round switcher-rework, 12-04; the Spaces
+/// engine; PLAN, "An app asked for while its card's switch still flies"): with Delta in
+/// front, which has a window on the other Desktop too, a click on the card of Echo's stage,
+/// and at once a click on Delta's Dock item. Echo is active only once its window lands, so
+/// for macOS, and for the app, Delta is still the app in front: a click on the app in front
+/// goes to its other Desktop. A person asked for the app whose stage just left, to have it
+/// back here ("the Desktop slid to [2], expected []").
+#[test]
+fn open_a_dock_click_on_the_app_left_while_a_cards_switch_flies_goes_to_its_other_desktop() {
+    still_breaks(
+        Case {
+            engine: EngineKind::Spaces,
+            load: 1.0,
+            layout: Layout { apps: vec![There(Card), PairThere(Front), PairThere(Front), Both(Card, Front), Here(Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
+            seq: vec![
+                Step { ep: Ep::Card(51), then: Then::Gap(0) },
+                Step { ep: Ep::Dock { who: Who::Front, how: Press::Click(180) }, then: Then::Settle },
+            ],
+        },
+        "R1",
+    );
+}
+
+/// Open (the long sweep's seed 22350, traced in round switcher-rework, 12-04; the Spaces
+/// engine at ten times the measured delays; PLAN, the same item): a click on the card of
+/// Echo's stage, and ⌘Tab begun while that click is still being handled (0.4 s at this
+/// load), let go 60 ms after its Tab. macOS's switcher counts from Delta, the app left and
+/// still in front, and selects Charlie; the app handles the Tab after Echo's activation,
+/// counts from Echo and guesses Delta. ⌘ is let go long before the Dock's list could
+/// correct the guess (1.8 s at this load): nothing is put home for Charlie, whose window
+/// here waits in a card, and macOS slides to its other Desktop ("the Desktop slid to [1],
+/// expected []").
+#[test]
+fn open_a_cmd_tab_begun_while_a_cards_switch_flies_is_counted_from_the_app_left() {
+    still_breaks(
+        Case {
+            engine: EngineKind::Spaces,
+            load: 10.0,
+            layout: Layout { apps: vec![TwoThere(Card), Both(Card, Card), Both(Front, Front), TwoThere(Card), TwoThere(Front)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
+            seq: vec![
+                Step { ep: Ep::Tab { keys: vec![(0, Key::Tab), (120, Key::Tab)], hold: 300, end: End::LetGo }, then: Then::Settle },
+                Step { ep: Ep::Card(52), then: Then::Gap(0) },
+                Step { ep: Ep::Card(24), then: Then::Gap(40) },
+                Step { ep: Ep::Tab { keys: vec![], hold: 60, end: End::LetGo }, then: Then::Settle },
+            ],
+        },
+        "R1",
+    );
+}
+
 /// An ask macOS never answers is not kept for our own request (a follow-up on
 /// `Controller::asked_for`, 12-04). Alpha has windows in two stages here, 11 in front and 13
 /// in a card; Bravo's 21 is in a card. ⌘ let go on Alpha while it is in front (Tab, ⇧Tab), or

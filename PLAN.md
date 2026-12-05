@@ -241,16 +241,27 @@ order of events, can still go wrong. The bench first, then the live suite
   either taken out the bench's case still ends right (the other, and the focus replayed at
   the arrival, cover for it), with both out it fails. What the undo alone keeps (the
   Desktop's cards, its stages' recency and key windows as before the arrangement) is
-  asserted nowhere.
+  asserted nowhere. Nor is there a test for two things that follow from the rework: a
+  Dock press that is no click leaves what an earlier click left waiting (its Desktop
+  arranged, its window put home once its app is activated; told apart by the press's
+  time); and the Desktop macOS is taken to be on its way to stays noted for 3 s when no
+  slide comes (a first Tab's guess macOS did not follow): an app of that Desktop asked for
+  in that time has nothing arranged ahead, and its Desktop is arranged at its activation.
 - **A switch still landing when the next app is on another Desktop (found by the sweep,
-  12-04; Spaces engine, seen at three times the measured delays; open, pinned as it
-  breaks).** ⌘ let go on an app with a card here (its stage comes in front), and 130 ms
-  later on an app whose window is on the other Desktop: macOS slides there, that
-  activation held for the slide; then the first app is activated again and macOS slides
-  back. By the log's order it is the first switch's landing (its focus of an app the user
-  already left); not traced further, and not tried at other gaps. To do: trace which call
-  makes the first app frontmost again, and have an activation held for a slide end the
-  switch in flight as an activation that acts does (`flush_superseded`).
+  12-04; both engines; open, pinned as it breaks).** A switch here (a click on a card, or ⌘
+  let go on an app with a card here) and, before its window lands, ⌘ let go on an app whose
+  window is on the other Desktop. macOS slides there; that app's activation is told only at
+  the slide's end, so nothing ends the switch in flight, and at its landing (`strip Unveil`,
+  235 ms after the release in the traced case) its held batch goes out with its focus: the
+  first app's window raised and made main, the first app frontmost again. The app in front
+  is then the one left, on the Desktop gone to for the other (seed 21055: a card click and
+  at once ⌘Tab, let go 0.3 s later; 4 of 18000 cases, both engines at the measured delays
+  and at three times them); under the Spaces engine at three times the delays macOS also
+  slides back (the round's first find, 130 ms between two ⌘Tabs). A person has to ask for
+  the second app within the first switch's flight, about 0.6 s; they then see the wrong app
+  in front, or the Desktop come and go. To do: at ⌘'s release on another app, or a click
+  on another app's Dock item (where `ask_for` notes the ask), end the switch in flight
+  without its focus, as a press does (`flush_superseded`); then both pins move to `holds`.
 - **An app asked for while its card's switch still flies (found by the sweep with a card
   click among its inputs, 12-04; Spaces engine; open, pinned as it breaks).** A click on
   the card of an app that also has a window on another Desktop, then ⌘Tab (or a Dock click)
@@ -258,18 +269,30 @@ order of events, can still go wrong. The bench first, then the live suite
   and the app not active yet (its focus waits for the show), so macOS slides to the app's
   other Desktop and the switch brings it back. 2 of 1800 cases; a person would have to ask
   for the app whose card they just clicked, within the flight. To do with the card click's
-  window key before it lands (above): the window on its Desktop from the click on.
-- **Two shapes the long sweep fails on that no pinned case names (12-04, at dev 945d604,
-  seeds 20000 to 21499; not traced, not pinned; the run's numbers are in UX-SPEC).** R2
-  under both engines at load 1 and 3 (seed 21055): one app with its window in a card of
-  the other Desktop, another with two cards here; a click on one of those cards and at
-  once ⌘Tab, let go 300 ms later on the app of the other Desktop: macOS slides there and
-  the card's app is in front ("app Some(102) is in front, expected Some(101)"). The item
-  on a switch still landing has that under the Spaces engine at three times the delays
-  only. R6 under the Spaces engine at load 1 and 3 (seed 21106): a click on a card, and at
-  once a press on the Dock item of the app in front, held 3.5 s: the card's stage comes,
-  its app never becomes the one in front. To do: trace both (`SWEEP_SEED=21055`,
-  `SWEEP_SEED=21106`), and pin each as it breaks.
+  window key before it lands (above): the window on its Desktop from the click on. Two
+  more shapes of the same time, traced 12-04 from the long sweep and pinned as they break
+  (one case each of 18000): the app left is still the app in front until the card's window
+  lands, for macOS and for the app alike. A click on its Dock item right after the card
+  click is then a click on the app in front, and with a window of it on another Desktop
+  macOS slides there, where the person asked for its stage back here (seed 20805; at the
+  measured delays). And ⌘Tab begun while the card click is still handled is counted from
+  the app left by macOS and from the card's app by the first Tab's guess: let go before the
+  Dock's list shows, the guess stands, nothing is put home for the app macOS activates,
+  and it slides to that app's other Desktop (seed 22350; at ten times the delays, where
+  the click's handler takes 0.4 s). To do with the same: the card's app active at the
+  click.
+- **A press that activates nothing ends a card's switch without its app (the long sweep's
+  seed 21106, traced 12-04; Spaces engine; open, pinned as it breaks).** A click on a card,
+  and before its window lands a press on a Dock item that is no click (held for its menu,
+  dragged off). Any press
+  ends the switch in flight without its focus (`flush_superseded`: the click decides where
+  the keyboard goes), which is right for a press on a window; this one activates nothing,
+  so the card's stage is in front and the app left, its windows in the strip, stays the
+  app in front, with the keyboard. 2 of 18000 cases; a person would notice the menu bar and
+  the keyboard staying with the app left, if they press the Dock within about 0.6 s of
+  the card. Under the Accessibility engine the same input ends right. To do: a press that
+  lands on the Dock's bar keeps the switch's focus until the press proves a click on
+  another app (its release), or the focus is given at the release that was no click.
 - **The sweep: what it does not try yet.** A third Desktop and a second screen; a pinned
   window and one on every Desktop; a stage with two apps' windows; apps slow to answer or
   to take an activation; the key tap refused; a pick with the mouse in the switcher; a
