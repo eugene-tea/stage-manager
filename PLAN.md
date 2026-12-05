@@ -293,14 +293,6 @@ order of events, can still go wrong. The bench first, then the live suite
   touches).** `mission` under the Spaces engine, "every hidden window put home at once": 64 ms
   once (the limit is 20; 0.06 to 0.13 ms in the other runs), the windows parked at the key
   first.
-- **`safety`, "handoff to Spaces": the drill's new checks not run live yet (12-04).** It wanted
-  the window out of the corner once its Desktop showed, which held only when the taken watch's
-  look (once a second) came before the model's; the model first (about every second run)
-  takes it into its card from the corner with its saved frame, the same end (unit test
-  `a_handed_over_window_ends_in_its_card_at_its_own_frame_in_either_order`). The drill now
-  checks in either order that the model holds it, its own frame kept, where the model says,
-  and that a click on its card brings it there, and prints the order seen. To check: the phase
-  alone, both orders among the runs, every check passing in each.
 - **A handed-over window with no confident saved entry loses its own frame when the model
   meets it first (Spaces engine).** The frame an old guardian hands over stays with the taken
   watch; the model, meeting the window in the park corner before the watch's look, takes its

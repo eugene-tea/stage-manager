@@ -1313,7 +1313,10 @@ the corner to its own frame, where it shows for under a second before it goes to
 the model meets it first, still in the corner (a sliver 1 pt wide there for about 0.6 s), and
 takes it into its card from there. Either way a click on its card shows it at its own frame
 (unit test; the drill checks it live). With no confident saved entry for the window only the
-first order keeps that frame (PLAN).
+first order keeps that frame (PLAN). Live 12-04, the phase alone, eight runs (fixture windows,
+a 5K display): the watch first in six, the model first in two, every check passing in each;
+with the model first the window waited in its stage Space at the park frame, and the click on
+its card showed it at its own frame.
 
 An app that quits keeps its windows' places in the saved stages for two minutes (no card
 meanwhile), so stages whose apps quit before macOS announced the logout still come back after
