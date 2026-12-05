@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.2 — 2026-12-04
 
 - Spaces mode: a window brought in by a card click is active as it lands: its shadow no
   longer goes light for a moment, and typing goes to it at once. An app with a window on
