@@ -225,17 +225,12 @@ order of events, can still go wrong. The bench first, then the live suite
   arrange are asked one after the other, each with a list of its own). To try: one list
   for both, two reads of the window server off that path under the Spaces engine (every
   pin's times move with it).
-- **A Dock press made as a Desktop arrives (found by the sweep, 12-04; Spaces engine, the
-  most frequent of its second-input group; open, pinned as it breaks).** A Dock press made
-  as a slide ends, while the app still settles the Desktop's change (`frozen`), is not kept
-  at all; its click, 90 to 180 ms later, finds nothing put home and macOS slides back for
-  the app's window on the Desktop left. To do: keep where and when such a press was made,
-  and read it once the Desktop is recognized, if the button is still down. Not measured on
-  a Mac: how long after a slide's notice the Desktop is recognized (the time a press must
-  fall in).
-- **A ⌘Tab begun while a Desktop slides (found by the sweep, 12-04; fixed 12-04, round
-  switcher-rework): what is not checked.** Bench and unit tests only: no live step has a
-  second input inside the first one's slide. Not known
+- **A ⌘Tab or a Dock press begun while a Desktop slides, or as it arrives (found by the
+  sweep, 12-04; fixed 12-04, round switcher-rework): what is not checked.** Bench and unit
+  tests only: no live step has a second input inside the first one's slide. Not measured on
+  a Mac: how long after a slide's notice the Desktop is recognized (8 to 28 ms on the
+  bench). A press made in that time is kept and read at the end of it; let go before the
+  end, its click still finds nothing put home and macOS slides back, as before. Not known
   to the app: a slide no input of its own began (the person's own way to another Desktop
   with ⌘ held and the switcher up, another app's doing). A Desktop arranged for the
   switcher's selection is then undone at the slide's notice, having shown through the

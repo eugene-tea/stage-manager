@@ -32,7 +32,8 @@
 //!   r2-lends-fix); one whose switch the model makes on the Desktop shown undoes it
 //!   ([`Controller::forget_held`]). A press that could arrange nothing while it was down
 //!   (another arrangement standing then, and gone by the release) has its click arranged
-//!   at the release; one made while a Space change settles is not kept.
+//!   at the release; one made while a Space change settles is read once the Desktop is
+//!   recognized, the button still down ([`Controller::desktop_settled`]).
 //! - **While ⌘Tab's switcher shows** ([`super::switcher`], round arranged-ahead): the app it
 //!   selects is where the user goes at ⌘'s release. When macOS will switch Desktops for it
 //!   (the same prediction, the app asked the same way), that Desktop is arranged at once,
@@ -1761,6 +1762,7 @@ impl Controller {
     pub(super) fn dock_pressed(&mut self, ob: &Observer, list: &[CgWindow], p: crate::engine::geometry::Point, now: Instant) {
         // A new press: what was asked of macOS before is no longer waited for.
         self.ask_over();
+        self.press_waits = None;
         if let Some(kept) = self.dock_press.take() {
             // A press whose release the monitor missed: no click, and what it arranged at the
             // press goes (it would otherwise stand for this press too).
@@ -1777,14 +1779,30 @@ impl Controller {
         }
         self.slide_watch_pressing();
         if self.model.is_none() || self.frozen() {
+            // While a Space change settles nothing can be asked of the Desktops (the one
+            // shown is not known), and no list was read for the press. Where and when it
+            // was made is kept: with the button still down once the Desktop is recognized,
+            // it is read then ([`Self::desktop_settled`]). Dropped until this round, a click
+            // begun as a Desktop arrived found nothing put home, and macOS slid back for the
+            // app's window on the Desktop left (found by the sweep, 12-04).
+            if self.model.is_some() && self.phase.changing() && !self.locked {
+                self.press_waits = Some((p, now));
+            }
             return;
         }
+        self.press_on_dock(ob, list, p, now);
+    }
+
+    /// A press at `p`, made at `when`, when it is on an application item of the Dock
+    /// (`list`: a window list read for it): the item hit-tested and its click's prediction
+    /// worked out ([`Self::press_item`]).
+    pub(super) fn press_on_dock(&mut self, ob: &Observer, list: &[CgWindow], p: crate::engine::geometry::Point, when: Instant) {
         let Some(dock) = self.dock_pid(list) else { return };
         if !dock::dock_under(list, p, dock, &self.dock_bar_now(), &|w| crate::platform::desktop::seen_through(w, p)) {
             return;
         }
         match dock::item_at(dock, p) {
-            Ok((_, item)) => self.press_item(ob, list, item, p, now),
+            Ok((_, item)) => self.press_item(ob, list, item, p, when),
             Err(miss) if miss.notable => {
                 tracing::info!(x = p.x, y = p.y, found = miss.found, "dock: pressed, but the hit-test found no application item")
             }
@@ -1984,6 +2002,7 @@ impl Controller {
     /// A left mouse-up at `p` (`modifiers`: any of ⌘⌥⌃⇧ held): a click on the Dock item
     /// pressed has its prediction arranged ([`Self::dock_clicked`]).
     pub(super) fn dock_released(&mut self, ob: &Observer, p: crate::engine::geometry::Point, modifiers: bool, now: Instant) -> Option<WindowId> {
+        self.press_waits = None;
         let press = self.dock_press.take()?;
         let click = dock::is_click(&press, p, now, modifiers);
         self.slide_watch_released(click, ms(press.when, now), now);

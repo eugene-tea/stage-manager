@@ -896,7 +896,9 @@ answer; on no app, everything goes. Two rules belong to the second trigger. A De
 arranged for an input still open is no arrival's to confirm: it was arranged for a
 release that has not come, so it is undone at the Space change's notice, before the
 Desktop is recognized (`Controller::open_ahead_goes`; `arrival_confirms` is the arrival's
-own word where no notice came first). One more piece of the world
+own word where no notice came first). And a press made while a Space change settles, when
+nothing can be asked (the Desktop shown is not known), is kept by where and when, and read
+once the Desktop is recognized, if the button is still down. One more piece of the world
 is noted: an input that ended on an app macOS slides to another Desktop for, whose stage
 was in front there already, left nothing arranged and nothing standing, yet macOS is as
 much on its way; until that Desktop comes (or `DOCK_SWITCH_CAP` passes) nothing is

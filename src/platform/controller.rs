@@ -1053,6 +1053,9 @@ pub struct Controller {
     asked_app: Option<(i32, Instant)>,
     /// The app of the Dock item pressed, until its release ([`Self::asked_app`]).
     press_pid: Option<i32>,
+    /// A left press made while a Space change settled, where and when: read once the
+    /// Desktop is recognized, if the button is still down ([`Self::desktop_settled`]).
+    press_waits: Option<(Point, Instant)>,
     /// The Desktop macOS is on its way to for the input before, when nothing had to be
     /// arranged there ([`reconcile::Bound`]).
     bound: Option<reconcile::Bound>,
@@ -1297,6 +1300,7 @@ impl Controller {
             lent: None,
             asked_app: None,
             press_pid: None,
+            press_waits: None,
             bound: None,
             switcher: switcher::SwitcherWatch::default(),
             defer_present: false,

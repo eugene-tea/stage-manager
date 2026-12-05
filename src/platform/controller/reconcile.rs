@@ -31,7 +31,8 @@
 //! - *The base changed*: a Space change settled while the switcher is up or the button down
 //!   ([`Controller::desktop_settled`]). The target is asked again and the difference
 //!   carried out: an app with a window in front on the Desktop left may have its window
-//!   here in a card (nothing to put home there; a window to put home here). And at the
+//!   here in a card (nothing to put home there; a window to put home here). A press made
+//!   while the change settled, when nothing could be asked, is read then. And at the
 //!   change's notice, before the Desktop is recognized, a Desktop arranged for the input
 //!   still open is undone ([`Controller::open_ahead_goes`]): it was arranged for a release
 //!   that has not come, and the Desktop sliding in is another input's or the user's own
@@ -206,8 +207,9 @@ impl Controller {
 
     /// The second trigger: a Space change settled (a Desktop was recognized, or the change
     /// came to none). With ⌘Tab's switcher up, the app it selects is asked again and what
-    /// stands for it moved to the answer; with a press kept on a Dock item and the button
-    /// still down, the app pressed is. Nothing is read with no input open.
+    /// stands for it moved to the answer. With the left button down: a press made while the
+    /// change settled is read now ([`Controller::dock_pressed`] kept where and when); one
+    /// kept from before it has its app asked again. Nothing is read with no input open.
     pub(super) fn desktop_settled(&mut self, ob: &Observer) {
         if self.model.is_none() {
             return;
@@ -216,11 +218,15 @@ impl Controller {
         if self.switcher_is_up() {
             self.reconcile_switcher(ob, Trigger::Arrived, false, false, now);
         }
-        if self.dock_press.is_none() || !input::left_button_down() {
+        let waits = self.press_waits.take();
+        if (waits.is_none() && self.dock_press.is_none()) || !input::left_button_down() {
             return;
         }
         let list = windows::list_windows();
-        if let Some(press) = self.dock_press.clone() {
+        if let Some((p, when)) = waits {
+            tracing::debug!(x = p.x, y = p.y, "dock: a press made while the Space change settled is read now, the button still down");
+            self.press_on_dock(ob, &list, p, when);
+        } else if let Some(press) = self.dock_press.clone() {
             let prediction = self.reconcile_press(ob, &list, &press.item, press.when, Trigger::Arrived);
             tracing::debug!(path = press.item.path, prediction = ?prediction.map(|(_, w)| w.0), "dock: a Desktop arrived with the press still down: its app asked again");
             if let Some(kept) = self.dock_press.as_mut() {

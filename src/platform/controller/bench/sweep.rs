@@ -1466,28 +1466,25 @@ fn a_second_cmd_tab_begun_while_the_desktop_slides_arranges_nothing_on_the_deskt
     });
 }
 
-// ----- pinned: known and open (PLAN, "Under the hood") -------------------------------------------
-
-/// Open (the same family, the Spaces engine; the most frequent in the long sweep): a Dock
-/// click on Alpha, whose window is on the other Desktop, and 350 ms later, as that slide
-/// ends, a press on Bravo's item, let go 90 ms on. The app is still settling the Desktop's
-/// change at the press and keeps nothing of it; Bravo's window in a card there is not put
-/// home, and macOS slides back to the Desktop left for Bravo's window there ("the Desktop
-/// slid to [2, 1], expected [2]").
+/// The same family, the Spaces engine; the most frequent in the long sweep: a Dock click on
+/// Alpha, whose window is on the other Desktop, and 350 ms later, as that slide ends, a
+/// press on Bravo's item, let go 90 ms on. The app was still settling the Desktop's change
+/// at the press and kept nothing of it; Bravo's window in a card there was not put home, and
+/// macOS slid back to the Desktop left for Bravo's window there ("the Desktop slid to
+/// [2, 1], expected [2]"; R1). Now where and when the press was made is kept, and it is read
+/// once the Desktop is recognized, the button still down: Bravo's window is put home before
+/// the release.
 #[test]
-fn open_a_dock_press_as_the_desktop_arrives_gets_nothing_put_home() {
-    still_breaks(
-        Case {
-            engine: EngineKind::Spaces,
-            load: 1.0,
-            layout: Layout { apps: vec![There(Front), Both(Card, Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
-            seq: vec![
-                Step { ep: Ep::Dock { who: Who::App(0), how: Press::Click(90) }, then: Then::Gap(350) },
-                Step { ep: Ep::Dock { who: Who::App(1), how: Press::Click(90) }, then: Then::Settle },
-            ],
-        },
-        "R1",
-    );
+fn a_dock_press_made_as_the_desktop_arrives_is_read_once_it_arrived() {
+    holds_under_both(Case {
+        engine: EngineKind::Spaces,
+        load: 1.0,
+        layout: Layout { apps: vec![There(Front), Both(Card, Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
+        seq: vec![
+            Step { ep: Ep::Dock { who: Who::App(0), how: Press::Click(90) }, then: Then::Gap(350) },
+            Step { ep: Ep::Dock { who: Who::App(1), how: Press::Click(90) }, then: Then::Settle },
+        ],
+    });
 }
 
 // ----- pinned: known and open (PLAN, "Under the hood") -------------------------------------------
