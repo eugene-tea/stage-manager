@@ -137,6 +137,39 @@ impl Default for Costs {
     }
 }
 
+/// How often the app read the window server or sent a message through Accessibility, since
+/// the desk was made ([`Desk::reads`]): what a path of the app costs in reads, counted before
+/// and after a change to it (`controller/bench/reads.rs`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Reads {
+    /// The window server's list read ([`Desk::list`]).
+    pub lists: u32,
+    /// Windows described by their ids ([`Desk::describe`]), a call each.
+    pub described: u32,
+    /// SkyLight's reads: the screens' listing and a window's Spaces.
+    pub spaces: u32,
+    /// Accessibility messages sent to an app or to the Dock, reads and writes ([`Desk::ask`]).
+    pub ax: u32,
+    /// Those of them that read (an attribute, a position, a size, the windows, a hit-test).
+    pub ax_reads: u32,
+    /// The Dock's switcher read (`switcher_ax::read`: its list and its selection).
+    pub switcher: u32,
+}
+
+impl Reads {
+    /// The reads made since `earlier`.
+    pub fn since(self, earlier: Reads) -> Reads {
+        Reads {
+            lists: self.lists - earlier.lists,
+            described: self.described - earlier.described,
+            spaces: self.spaces - earlier.spaces,
+            ax: self.ax - earlier.ax,
+            ax_reads: self.ax_reads - earlier.ax_reads,
+            switcher: self.switcher - earlier.switcher,
+        }
+    }
+}
+
 /// A fake Accessibility element ([`super::ax::AxElement`]'s test variant).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum El {
@@ -578,6 +611,8 @@ pub struct Desk {
     pub dock_tells_mission: bool,
     /// What the app asked, in order, each with the ms since the desk was made.
     pub calls: Vec<(u64, Call)>,
+    /// What the app read so far ([`Self::reads`], [`Self::read`]).
+    reads: Cell<Reads>,
     /// The probes the observer started: pid to (probe id, retry).
     pub probes: BTreeMap<i32, (u64, crate::engine::observe_retry::Retry)>,
     /// The scratch home (`state.json`, the parked file).
@@ -787,6 +822,7 @@ impl Desk {
             mission_layout: BTreeMap::new(),
             dock_tells_mission: false,
             calls: Vec::new(),
+            reads: Cell::new(Reads::default()),
             probes: BTreeMap::new(),
             home: dir,
             login_started: None,
@@ -1107,6 +1143,18 @@ impl Desk {
         self.calls.push((ms, call));
     }
 
+    /// What the app read of the window server and sent through Accessibility so far.
+    pub fn reads(&self) -> Reads {
+        self.reads.get()
+    }
+
+    /// Counts one read ([`Reads`]).
+    pub fn read(&self, count: impl FnOnce(&mut Reads)) {
+        let mut reads = self.reads.get();
+        count(&mut reads);
+        self.reads.set(reads);
+    }
+
     // ----- what shows -----------------------------------------------------------------------
 
     /// True when Space `space` is a Desktop listed on screen now (shown, or sliding in).
@@ -1139,6 +1187,7 @@ impl Desk {
     /// The window server's list: the on-screen windows front to back (macOS's own overlays
     /// and the Dock's bar first), then with `all` every other window.
     pub fn list(&mut self, all: bool) -> Vec<CgWindow> {
+        self.read(|r| r.lists += 1);
         self.spend(self.costs.list);
         self.settle_raises();
         let mut out: Vec<CgWindow> = self.overlays.clone();
@@ -1153,6 +1202,7 @@ impl Desk {
 
     /// The windows `ids` as the window server describes them.
     pub fn describe(&mut self, ids: &[u32]) -> Vec<CgWindow> {
+        self.read(|r| r.described += 1);
         self.spend(self.costs.list / 4.0);
         ids.iter().filter_map(|id| self.windows.get(id)).map(|w| self.listed(w)).collect()
     }
@@ -1177,6 +1227,7 @@ impl Desk {
     /// `CannotComplete` when the app answers later than the messaging timeout; an element
     /// whose window or app is gone is invalid.
     fn ask(&mut self, el: El) -> AxResult<()> {
+        self.read(|r| r.ax += 1);
         let pid = match el {
             El::Window(id) if !self.windows.contains_key(&id) => return Err(AxError::INVALID_ELEMENT),
             _ => self.app_of(el),
@@ -1223,6 +1274,7 @@ impl Desk {
 
     /// An attribute read.
     pub fn ax_get(&mut self, el: El, name: &str) -> AxResult<Val> {
+        self.read(|r| r.ax_reads += 1);
         self.ask(el)?;
         match el {
             El::System => match name {
@@ -1298,6 +1350,7 @@ impl Desk {
 
     /// `AXPosition`.
     pub fn ax_position(&mut self, el: El) -> AxResult<Point> {
+        self.read(|r| r.ax_reads += 1);
         self.ask(el)?;
         match el {
             El::Window(id) => self.windows.get(&id).map(|w| w.frame.origin()).ok_or(AxError::INVALID_ELEMENT),
@@ -1308,6 +1361,7 @@ impl Desk {
 
     /// `AXSize`.
     pub fn ax_size(&mut self, el: El) -> AxResult<Size> {
+        self.read(|r| r.ax_reads += 1);
         self.ask(el)?;
         match el {
             El::Window(id) => self.windows.get(&id).map(|w| w.frame.size()).ok_or(AxError::INVALID_ELEMENT),
@@ -1422,6 +1476,7 @@ impl Desk {
     /// An app's `AXWindows`: its windows on a Desktop that shows, and its minimized ones
     /// (most apps list only the current Space's windows, `observe.rs`).
     pub fn ax_windows(&mut self, el: El) -> AxResult<Vec<El>> {
+        self.read(|r| r.ax_reads += 1);
         self.ask(el)?;
         let El::App(pid) = el else { return Err(AxError::ATTRIBUTE_UNSUPPORTED) };
         Ok(self
@@ -1434,6 +1489,7 @@ impl Desk {
 
     /// The element at a point (the system-wide element's, or an app's own).
     pub fn ax_element_at(&mut self, el: El, p: Point) -> AxResult<El> {
+        self.read(|r| r.ax_reads += 1);
         self.ask(el)?;
         if el == El::App(self.dock.pid) || el == El::System {
             if let Some(i) = self.dock.items.iter().position(|(_, f)| f.contains(p)) {
@@ -2211,6 +2267,7 @@ impl Desk {
 
     /// `SLSCopyManagedDisplaySpaces`.
     pub fn sky_displays(&self) -> Vec<super::spaces::ffi::ScreenDesks> {
+        self.read(|r| r.spaces += 1);
         self.screens
             .iter()
             .map(|s| super::spaces::ffi::ScreenDesks {
@@ -2235,6 +2292,7 @@ impl Desk {
 
     /// `SLSCopySpacesForWindows`.
     pub fn sky_spaces_of(&self, ids: &[u32]) -> Vec<u64> {
+        self.read(|r| r.spaces += 1);
         let mut out = Vec::new();
         for id in ids {
             for s in self.windows.get(id).map(|w| w.spaces.as_slice()).unwrap_or_default() {

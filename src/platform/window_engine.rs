@@ -255,7 +255,7 @@ pub trait WindowEngine: Send + Sync {
     /// Puts window `id`, hidden by this engine off every Desktop, on its own Desktop for a
     /// while, still counted hidden: macOS counts it there from now on when it picks a Desktop
     /// for its app's activation (a Dock press, or ⌘Tab's switcher selecting the app, under the
-    /// Spaces engine: [`crate::engine::model::Model::dock_home`]). With `park` (⌘Tab's
+    /// Spaces engine: [`crate::engine::model::Model::stand_for`]). With `park` (⌘Tab's
     /// switcher, round cmdtab-park; a Dock press, round dock-put-home) the window is moved to
     /// its park frame first, while still hidden ([`crate::engine::lend_park::lend`]); without
     /// it shows at its frame, at its old place in the window order. The model's show of it later brings it to

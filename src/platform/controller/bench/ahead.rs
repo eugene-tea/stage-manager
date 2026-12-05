@@ -29,7 +29,7 @@ const D: i32 = 104;
 const E: i32 = 105;
 
 /// The desk and its history (module docs), at `load` from the ⌘Tab on.
-fn charlie_used_before(engine: EngineKind, load: f64, edit: impl FnOnce(&mut Desk)) -> Bench {
+pub(super) fn charlie_used_before(engine: EngineKind, load: f64, edit: impl FnOnce(&mut Desk)) -> Bench {
     let mut b = Bench::new(engine, DEFAULTS, 1.0, 2, |d| {
         d.add_app(A, "com.example.alpha", "Alpha");
         d.add_app(B, "com.example.bravo", "Bravo");
@@ -568,10 +568,10 @@ pub(super) const ALL: &[Scenario] = &[
     ("a Dock click to an app in a card of a Desktop left empty by a quit (Spaces)", "the owner's log of 12-02, Model::arrange_ahead", empty_by_quit_dock_spaces),
     ("a Dock click to an app in a card of a Desktop whose shown window was moved away (Spaces)", "the owner's log of 12-02, Model::arrange_ahead", empty_by_move_dock_spaces),
     ("Cmd-Tab to an app in a card of a Desktop left empty by a quit (Spaces)", "the owner's log of 12-02, Model::arrange_ahead", empty_by_quit_cmd_tab_spaces),
-    ("Cmd-Tab, the pointer past an app on another Desktop and back to one with a window here and there (Corner)", "the owner's log of 12-04, switcher::undo_first", back_to_both_pointer_corner),
-    ("Cmd-Tab, the pointer past an app on another Desktop and back to one with a window here and there (Spaces)", "the owner's log of 12-04, switcher::undo_first", back_to_both_pointer_spaces),
-    ("Cmd-Tab, Tab past an app on another Desktop and Shift-Tab back to one with a window here and there (Corner)", "the owner's log of 12-04, switcher::undo_first", back_to_both_keys_corner),
-    ("Cmd-Tab, Tab past an app on another Desktop and Shift-Tab back to one with a window here and there (Spaces)", "the owner's log of 12-04, switcher::undo_first", back_to_both_keys_spaces),
+    ("Cmd-Tab, the pointer past an app on another Desktop and back to one with a window here and there (Corner)", "the owner's log of 12-04, Model::stand_for's base", back_to_both_pointer_corner),
+    ("Cmd-Tab, the pointer past an app on another Desktop and back to one with a window here and there (Spaces)", "the owner's log of 12-04, Model::stand_for's base", back_to_both_pointer_spaces),
+    ("Cmd-Tab, Tab past an app on another Desktop and Shift-Tab back to one with a window here and there (Corner)", "the owner's log of 12-04, Model::stand_for's base", back_to_both_keys_corner),
+    ("Cmd-Tab, Tab past an app on another Desktop and Shift-Tab back to one with a window here and there (Spaces)", "the owner's log of 12-04, Model::stand_for's base", back_to_both_keys_spaces),
 ];
 
 /// Round arranged-ahead: the Desktop is arranged while the switcher shows, from the first

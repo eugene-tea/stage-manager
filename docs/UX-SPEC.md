@@ -430,12 +430,12 @@ Accessibility engine, every one with a second input within 0.4 s of a ⌘ releas
   after each Tab, 0.5 s and 0.3 s between them); in the owner's logs of 11-23 to 12-04, 2
   of 1461 ⌘ releases. The first activation after ⌘'s release on an app, or a click on its
   Dock item, is now the user's, whatever the echo window says.
-- *A second ⌘-Tab or Dock press begun while a Desktop slides, or as it arrives* (open).
-  Nothing is put on the Desktop for it, or its stage is arranged on the Desktop arriving
-  and taken for the arrival's own; macOS slides back, or the app pressed and not clicked
-  comes in front.
-- *A switch still landing when the next app is on another Desktop* (open; seen once, at
-  three times the measured delays).
+- *A second ⌘-Tab or Dock press begun while a Desktop slides, or as it arrives* (open
+  then; fixed the same day, below). Nothing is put on the Desktop for it, or its stage is
+  arranged on the Desktop arriving and taken for the arrival's own; macOS slides back, or
+  the app pressed and not clicked comes in front.
+- *A switch still landing when the next app is on another Desktop* (open; seen once then,
+  at three times the measured delays; at the measured ones after a card click, below).
 The quick ⌘-Tab above is played but not judged: macOS activates on its own clock on the
 bench, and a Desktop picked while the app was behind (inside the Tab's handler, or not told
 yet) is counted. The first Tab's handler takes 3.75 ms there (11 ms and 37.5 ms at three
@@ -445,6 +445,48 @@ thing about apps came from the logs for it: an activated app whose key window is
 as before and waits in a stage of a Desktop not shown, with none of its windows on one
 that shows, says nothing of that window (106 such activations, 11-23 to 12-04; none
 followed within a second by its focus notice).
+**One question, asked as if nothing were arranged** (12-04, round switcher-rework, its first
+stage; on the bench, nothing a person sees changes): the window to put on the Desktop and
+the Desktop to arrange are two answers of one function of the model, which answers as if
+no Desktop were arranged ahead (ARCHITECTURE). Every scenario reads as before. With the
+undo of the 12-04 fix taken out, the selection passed over and back still ends right; with
+the arrangement not handed to the function either, it fails as on 12-04. The long sweep on
+the seeds of the run above (20000 to 21499; the generator clicks cards since, so the cases
+are not that run's): 9000 cases, 16105 bursts, 25 cases failing in 9 groups before, and the
+same 25 after; bursts that ended wrong and were counted, 20, 30 and 152 picked while the
+app was behind and 16, 17 and 10 picked mid-slide at the three loads, before and after
+alike. Two of the groups are shapes no pinned case names (PLAN). What the first Tab's
+handler reads is counted on the bench (DEVELOPMENT, `bench/reads.rs`), the same before and
+after: with `engine = "spaces"`, two reads of the window list and two Accessibility
+messages (a read and the park's move) besides the put-home's own calls when a window goes
+on the Desktop; four reads of the window list and the app's round of three before another
+Desktop is arranged, where the Accessibility engine reads the list twice.
+**From what stands to the answer** (12-04, round switcher-rework, its second stage; on the
+bench): one reconciler takes what stands for the switcher still up, or for the press still
+down, to what that question answers: when the selection moves, when a Desktop arrives
+meanwhile, and at the end (ARCHITECTURE). The three shapes of a second input begun while a
+Desktop slides, or as it arrives, end right now. The app is asked again once the Desktop is
+the one shown. Nothing is arranged on a Desktop macOS is already on its way to, and a
+Desktop arranged for a switcher still up is no arrival's to confirm. A press made while the
+change settles is kept, and read after it. The long sweep before and after on the same
+seeds (20000 to 22999; 18000 cases, both engines, three loads; 32170 bursts before, 32179
+after): 42 cases failing in 10 groups before (the 25 of the run above among them), 8 in 5
+after, and no case failing after that held before. The 34 that hold now, by their shortest
+cases: 7 of the first shape (a second ⌘-Tab begun during the slide, after a ⌘-Tab or a
+Dock click: nothing was put on the Desktop arriving), 26 of the second (the next
+selection's or press's stage arranged on the Desktop arriving: seen through the slide, or
+taken by the arrival for its own), 1 of the third. The 8 left are four shapes of a card
+click followed at once by another input, none of them the reconciler's, each traced and
+pinned as it breaks (PLAN): the card's switch, still landing, puts its app in front of
+the app gone to meanwhile (4 cases, both engines); a press that activates nothing ends the
+card's switch without its app (2); a click on the Dock item of the app left, still the
+app in front, goes to its other Desktop (1); ⌘-Tab counted from the app left (1, at ten
+times the delays). Bursts that ended wrong and were counted: 52, 68 and 308 picked while
+the app was behind before, 55, 63 and 305 after; 44, 43 and 18 picked mid-slide before,
+44, 42 and 18 after. With the arrangement not handed to the question, on purpose, the
+same sweep with `engine = "spaces"` fails on 7 cases more, in 3 seeds. What the first
+Tab's handler and a Dock press's read is as it was (`bench/reads.rs` unchanged). Not run
+live.
 Live 11-25 (fixture apps, both engines, `scripts/test-stages.sh spaces --auto`): the Desktop
 was arranged about 25 ms after the first Tab was heard. Let go 100 ms after ⌘'s press, or
 held 450 ms, the app's Desktop slid in with its stage in front and the stage left stayed

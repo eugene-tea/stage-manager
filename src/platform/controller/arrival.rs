@@ -12,7 +12,7 @@
 //! - **At the Dock press** ([`crate::platform::dock`]): a press on an application item of
 //!   the Dock is the earliest sign of where the user goes (the Dock acts at the release,
 //!   ~100 ms later). When macOS will switch Desktops
-//!   for its click ([`crate::engine::model::Model::dock_arrival`]: "switch to a Space with open
+//!   for its click ([`crate::engine::model::Model::stand_for`]: "switch to a Space with open
 //!   windows for the application" on, the app with no window on the Desktop shown, its
 //!   windows all placed, not hidden), the window macOS will show (the app's focused window,
 //!   else its frontmost in the window server's order) has its Desktop arranged at once,
@@ -30,16 +30,20 @@
 //!   ([`awaits_release`]). The click's activation is no word on it: it may come at the
 //!   slide's start, before any window of the arriving Desktop is listed (round
 //!   r2-lends-fix); one whose switch the model makes on the Desktop shown undoes it
-//!   ([`Controller::forget_held`]). A press that could arrange nothing (a Space change
-//!   settling, another arrangement standing) has its click arranged at the release.
+//!   ([`Controller::forget_held`]). A press that could arrange nothing while it was down
+//!   (another arrangement standing then, and gone by the release) has its click arranged
+//!   at the release; one made while a Space change settles is read once the Desktop is
+//!   recognized, the button still down ([`Controller::desktop_settled`]).
 //! - **While ⌘Tab's switcher shows** ([`super::switcher`], round arranged-ahead): the app it
 //!   selects is where the user goes at ⌘'s release. When macOS will switch Desktops for it
 //!   (the same prediction, the app asked the same way), that Desktop is arranged at once,
 //!   under every engine, from the first Tab's guess on ([`Controller::arrange_for_switcher`]);
 //!   it is undone when the selection moves on, at Escape, or when ⌘ is let go on another app
-//!   ([`crate::engine::switcher::plan_ahead`]), and nothing else touches it while the
-//!   switcher is up. ⌘ let go on its app: it stands as a Dock click's does after its release
-//!   (the window held as its focus would be, [`DOCK_SWITCH_CAP`] from the release). Only
+//!   ([`crate::engine::reconcile::step`]), and nothing else touches it while the switcher
+//!   is up, but a Space change's notice (an arrival is not its release:
+//!   [`Controller::open_ahead_goes`]). ⌘ let go on its app: it stands as a Dock click's
+//!   does after its release (the window held as its focus would be, [`DOCK_SWITCH_CAP`]
+//!   from the release). Only
 //!   while the key tap hears the switcher's end; else the Desktop is arranged at the notice,
 //!   as below.
 //! - **At the notice**: an arrangement made ahead whose window the window server
@@ -67,6 +71,7 @@ use crate::platform::clock;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use super::reconcile::Bound;
 use super::slide_watch::LendNote;
 use super::{Controller, cards_in};
 use crate::engine::corner::park_frame;
@@ -75,8 +80,9 @@ use crate::engine::fullscreen;
 use crate::engine::lend_park;
 use crate::engine::margin::{self, End};
 use crate::engine::lend_wait::{Cap, LendWait, Outcome};
+use crate::engine::reconcile::{self, Act, Input, Trigger as RTrigger};
 use crate::engine::geometry::Rect;
-use crate::engine::model::{Action, Ahead, AheadMark, AppFacts, Display, DisplayId, Model, Observation, SpaceId, StageId, WindowId};
+use crate::engine::model::{Action, Ahead, AheadMark, AppFacts, Ask, Display, DisplayId, How, Model, Observation, Said, SpaceId, Stand, StageId, WindowId};
 use crate::platform::ax::{AxElement, AxError, AxResult, names};
 use crate::platform::dock::{self, DockItem, DockPress};
 use crate::platform::enhanced_ui;
@@ -616,7 +622,7 @@ pub(super) struct DockSeen {
 
 /// A window put on the Desktop shown at a Dock press, or while ⌘Tab's switcher selects its
 /// app, still counted hidden, so macOS activates its app here
-/// ([`crate::engine::model::Model::dock_home`]; the Spaces engine).
+/// ([`Stand::Home`] of [`crate::engine::model::Model::stand_for`]; the Spaces engine).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Lent {
     pub(super) window: WindowId,
@@ -786,28 +792,16 @@ fn ahead_contradicted_by(
     !awaits_release(at_press, press_down) && contradicts(held, window, pid, resolve)
 }
 
-/// What a Dock click's release does with the arrangement standing (`standing`: the window it
-/// stands for and whether it was made at the press) for the window predicted at the press.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ReleaseStep {
-    /// Made at this press for this window: it stands, its focus is held now, nothing is sent
-    /// again.
-    HoldPress,
-    /// Made earlier for this window (not at this press): it stands as it is.
-    Stands,
-    /// Another arrangement stands: no prediction.
-    Another,
-    /// None stands: the Desktop is arranged now.
-    Arrange,
-}
-
-fn release_step(standing: Option<(WindowId, bool)>, window: WindowId) -> ReleaseStep {
-    match standing {
-        Some((w, true)) if w == window => ReleaseStep::HoldPress,
-        Some((w, false)) if w == window => ReleaseStep::Stands,
-        Some(_) => ReleaseStep::Another,
-        None => ReleaseStep::Arrange,
-    }
+/// True when an arrival confirms the arrangement standing for its Desktop: the Desktop that
+/// came is the one arranged (`hit`), and the arrangement is not one the input still open
+/// made (`open`: for ⌘Tab's switcher still up, or at a Dock press still down). That input
+/// has not ended on its app: the Desktop came for another input's (a ⌘Tab let go just
+/// before, the user's own way there), and confirmed for this one its window was focused and
+/// its app in front with ⌘ still held, Escape undoing nothing (found by the sweep, 12-04).
+/// Such an arrangement is undone at the Space change's notice
+/// ([`Controller::open_ahead_goes`]); this is the arrival's own word on one that was not.
+fn arrival_confirms(hit: bool, open: bool) -> bool {
+    hit && !open
 }
 
 /// The window list's order of the managed windows on screen, for saving the stage left at
@@ -1094,6 +1088,9 @@ impl Controller {
     /// is arranged before every app's window list is read again and the Desktop recognized.
     pub(super) fn arrange_at_notice(&mut self, ob: &mut Observer, now: Instant) {
         let Some(main) = self.model.as_ref().map(|m| *m.main_display()) else { return };
+        // A Desktop arranged for an input still open goes before anything is read: the
+        // Desktops are changing under it ([`Self::open_ahead_goes`]).
+        self.open_ahead_goes(ob);
         let list = windows::list_windows();
         let overview = self.look_for_overview(&list, main.frame, now) || self.overview.holds_arrival(now);
         let shown = self.shown_managed(&list);
@@ -1681,21 +1678,42 @@ impl Controller {
         self.ahead.as_ref().filter(|s| s.switcher_up).map(|s| (s.pid, s.ahead.window))
     }
 
+    /// The app and window a Desktop stands arranged for at the Dock press made at `when`
+    /// ([`Self::arrange_at_press`]): by its time, one an earlier press left standing for its
+    /// click is not this press's.
+    pub(super) fn ahead_of_press(&self, when: Instant) -> Option<(i32, WindowId)> {
+        self.ahead.as_ref().filter(|s| s.at_press && s.sent_at >= when).map(|s| (s.pid, s.ahead.window))
+    }
+
+    /// The arrangement itself that stands for ⌘Tab's switcher while it is up
+    /// ([`Self::ahead_of_switcher`]): what the switcher's own next selection is answered
+    /// without ([`Model::stand_for`]'s `standing`), since the switcher undoes it for any
+    /// other app. Not one that stands for a ⌘ already let go, or for a Dock click: nothing
+    /// here undoes those before their Desktop comes, and macOS counts the windows where
+    /// they left them.
+    pub(super) fn ahead_for_switcher(&self) -> Option<&Ahead> {
+        self.ahead.as_ref().filter(|s| s.switcher_up).map(|s| &s.ahead)
+    }
+
     /// ⌘Tab's switcher selects app `pid`, and ⌘'s release on it will take macOS to the
-    /// Desktop of its `window` ([`super::switcher`], `Controller::switcher_slides_to`): that
+    /// Desktop of its `window` ([`super::switcher`], `Controller::switcher_slides`): that
     /// Desktop is arranged now, as at a Dock press ([`Self::arrange_at_press`]), under every
     /// engine. Under the Spaces engine the window waits off every Desktop and macOS must
     /// count it on its Desktop before the release; under the Corner engine its moves get the
     /// time the switcher shows. It stands while the switcher is up, whatever is held or
     /// done meanwhile ([`awaits_switcher`]); the switcher's own end undoes it or lets it
-    /// stand ([`Self::switcher_ahead_stands`]). Nothing while a Space change settles or
-    /// another arrangement stands. True when arranged.
+    /// stand ([`Self::switcher_ahead_stands`]). Nothing while a Space change settles,
+    /// another arrangement stands, or macOS is on its way to that Desktop for the input
+    /// before ([`Self::bound_for`]). True when arranged.
     pub(super) fn arrange_for_switcher(&mut self, ob: &Observer, pid: i32, window: WindowId, now: Instant) -> bool {
-        if self.frozen() || self.ahead.is_some() {
+        self.switcher.goes = None;
+        if self.frozen() || self.ahead.is_some() || self.bound_for(window, now) {
             return false;
         }
         let was_off = self.engine.off_every_desktop(window);
         if self.arrange_ahead(ob, window, Trigger::Switcher, now, None).is_err() {
+            // Its stage in front there already: ⌘'s release takes macOS there as it is.
+            self.switcher.goes = self.model.as_ref().and_then(|m| m.ahead_as_it_is(window)).map(|space| (pid, space));
             return false;
         }
         if let Some(sent) = self.ahead.as_mut() {
@@ -1744,11 +1762,12 @@ impl Controller {
     pub(super) fn dock_pressed(&mut self, ob: &Observer, list: &[CgWindow], p: crate::engine::geometry::Point, now: Instant) {
         // A new press: what was asked of macOS before is no longer waited for.
         self.ask_over();
-        if self.dock_press.take().is_some() {
+        self.press_waits = None;
+        if let Some(kept) = self.dock_press.take() {
             // A press whose release the monitor missed: no click, and what it arranged at the
             // press goes (it would otherwise stand for this press too).
             tracing::debug!("dock: a press kept from before, its release never seen: no click");
-            self.press_not_click(ob);
+            self.press_not_click(ob, kept.when);
         }
         // The next press after a Dock press's lend, its app not activated yet: the click was
         // the user's last word for it, and this one is elsewhere. (⌘Tab's lend is left to its
@@ -1760,14 +1779,30 @@ impl Controller {
         }
         self.slide_watch_pressing();
         if self.model.is_none() || self.frozen() {
+            // While a Space change settles nothing can be asked of the Desktops (the one
+            // shown is not known), and no list was read for the press. Where and when it
+            // was made is kept: with the button still down once the Desktop is recognized,
+            // it is read then ([`Self::desktop_settled`]). Dropped until this round, a click
+            // begun as a Desktop arrived found nothing put home, and macOS slid back for the
+            // app's window on the Desktop left (found by the sweep, 12-04).
+            if self.model.is_some() && self.phase.changing() && !self.locked {
+                self.press_waits = Some((p, now));
+            }
             return;
         }
+        self.press_on_dock(ob, list, p, now);
+    }
+
+    /// A press at `p`, made at `when`, when it is on an application item of the Dock
+    /// (`list`: a window list read for it): the item hit-tested and its click's prediction
+    /// worked out ([`Self::press_item`]).
+    pub(super) fn press_on_dock(&mut self, ob: &Observer, list: &[CgWindow], p: crate::engine::geometry::Point, when: Instant) {
         let Some(dock) = self.dock_pid(list) else { return };
         if !dock::dock_under(list, p, dock, &self.dock_bar_now(), &|w| crate::platform::desktop::seen_through(w, p)) {
             return;
         }
         match dock::item_at(dock, p) {
-            Ok((_, item)) => self.press_item(ob, list, item, p, now),
+            Ok((_, item)) => self.press_item(ob, list, item, p, when),
             Err(miss) if miss.notable => {
                 tracing::info!(x = p.x, y = p.y, found = miss.found, "dock: pressed, but the hit-test found no application item")
             }
@@ -1788,7 +1823,19 @@ impl Controller {
     /// A press on `item` at `p`: its click's prediction, kept with the press.
     fn press_item(&mut self, ob: &Observer, list: &[CgWindow], item: DockItem, p: crate::engine::geometry::Point, now: Instant) {
         self.press_pid = None;
-        let prediction = self.dock_prediction(ob, list, &item);
+        // Kept before it is asked: what goes up for it from here on is this press's
+        // ([`Self::standing_of_press`]).
+        self.dock_press = Some(DockPress { item: item.clone(), at: p, when: now, prediction: Err("not asked yet") });
+        // One reading of a press that may become a switch, under every engine: what its
+        // click would do is worked out once, and what that needs ahead goes out now, while
+        // the button is down ([`Self::reconcile_press`]). A click that takes macOS to another
+        // Desktop: that Desktop arranged ([`Self::arrange_at_press`]), first, its moves being
+        // what the slide must find done. A click that switches stages here (or a prediction
+        // that proves wrong): the pictures that switch would wait for
+        // (`switch_pictures`, "Pictures taken ahead"; waited for by nothing). A press that
+        // is no click takes down what it put up ([`Self::press_not_click`]); the pictures
+        // need no undoing.
+        let prediction = self.reconcile_press(ob, list, &item, now, RTrigger::Selected);
         tracing::debug!(
             x = p.x,
             y = p.y,
@@ -1797,20 +1844,10 @@ impl Controller {
             took_ms = ms(now, clock::now()),
             "dock: pressed"
         );
-        // One reading of a press that may become a switch, under every engine: what its
-        // click would do is worked out once, above, and what that needs ahead goes out now,
-        // while the button is down. A click that takes macOS to another Desktop: that
-        // Desktop arranged ([`Self::arrange_at_press`]), first, its moves being what the
-        // slide must find done. A click that switches stages here (or a prediction that
-        // proves wrong): the pictures that switch would wait for
-        // (`switch_pictures`, "Pictures taken ahead"; waited for by nothing). A press that
-        // is no click undoes the arrangement ([`Self::press_not_click`]); the pictures need
-        // no undoing.
-        if let Ok((_, window)) = prediction {
-            self.arrange_at_press(ob, &item, window, now);
-        }
         self.switch_likely(crate::platform::switch_likely::Sign::DockPress);
-        self.dock_press = Some(DockPress { item, at: p, when: now, prediction });
+        if let Some(press) = self.dock_press.as_mut() {
+            press.prediction = prediction;
+        }
     }
 
     /// A press whose click goes to `window` on another Desktop: its Desktop is arranged now,
@@ -1827,10 +1864,11 @@ impl Controller {
     /// ([`Self::press_not_click`]: the same number of moves back, on the Desktop not shown);
     /// no Space change within [`DOCK_SWITCH_CAP`] as at a click.
     /// Until the release nothing else does ([`awaits_release`]): its focus is held only then.
-    /// Nothing while a Space change settles or another arrangement stands: the release
-    /// arranges then ([`ReleaseStep::Arrange`]).
+    /// Nothing while a Space change settles, another arrangement stands, or macOS is on its
+    /// way to that Desktop for the input before ([`Self::bound_for`]): the release arranges
+    /// then, when nothing stands in its way by then ([`Self::dock_clicked`]).
     fn arrange_at_press(&mut self, ob: &Observer, item: &DockItem, window: WindowId, now: Instant) {
-        if self.frozen() || self.ahead.is_some() {
+        if self.frozen() || self.ahead.is_some() || self.bound_for(window, clock::now()) {
             return;
         }
         let off_every_desktop = self.engine.off_every_desktop(window);
@@ -1852,18 +1890,36 @@ impl Controller {
         );
     }
 
-    /// A press on the Dock that was no click (a drag, a held press, a modifier): what was
-    /// done at the press for its click is undone now: the Desktop arranged at the press (its
-    /// stage left in front there again, every window moved for it put back; on a Desktop not
-    /// shown, so nothing of it was seen), the window put home.
-    fn press_not_click(&mut self, ob: &Observer) {
-        if self.ahead.as_ref().is_some_and(|s| s.at_press) {
-            self.undo_ahead(ob, "the Dock press was no click");
+    /// A press on the Dock, made at `when`, that was no click (a drag, a held press, a
+    /// modifier): what was put up at the press for its click is taken down now
+    /// ([`reconcile::step`], the input's end on no app): the Desktop arranged at the press
+    /// (its stage left in front there again, every window moved for it put back; on a
+    /// Desktop not shown, so nothing of it was seen), the window put home. What an earlier
+    /// input left standing, waiting for macOS's answer, is not this press's and stays.
+    pub(super) fn press_not_click(&mut self, ob: &Observer, when: Instant) {
+        let standing = self.standing_of_press(when);
+        for act in reconcile::step(Input::Press, standing, self.press_pid, None, RTrigger::EndedOff("the Dock press was no click")) {
+            self.press_act(ob, act);
         }
-        if self.lent.is_some_and(|l| dock_takes_back(l.switcher, false)) {
-            let now = clock::now();
-            let outcome = self.lent.as_mut().and_then(|l| l.wait.refute("the press was no click", now));
-            self.lent_ended(outcome, now);
+    }
+
+    /// Carries out an act of the reconciler's for a Dock press that takes down what the
+    /// press put up ([`Act::Undo`], [`Act::TakeBack`]); a window kept for its app's
+    /// activation ([`Act::Keep`]) waits as it has since the press. What a press puts up
+    /// ([`Act::Lend`], [`Act::Arrange`]) and what its click lets stand ([`Act::Stand`]) are
+    /// carried out where they are asked for ([`Self::reconcile_press`],
+    /// [`Self::dock_clicked`]).
+    fn press_act(&mut self, ob: &Observer, act: Act) {
+        match act {
+            Act::Undo { why } => self.undo_ahead(ob, why),
+            Act::TakeBack { window, why } => {
+                if self.lent.is_some_and(|l| l.window == window) {
+                    let now = clock::now();
+                    let outcome = self.lent.as_mut().and_then(|l| l.wait.refute(why, now));
+                    self.lent_ended(outcome, now);
+                }
+            }
+            Act::Keep { .. } | Act::Lend { .. } | Act::Arrange { .. } | Act::Stand { .. } => {}
         }
     }
 
@@ -1946,6 +2002,7 @@ impl Controller {
     /// A left mouse-up at `p` (`modifiers`: any of ⌘⌥⌃⇧ held): a click on the Dock item
     /// pressed has its prediction arranged ([`Self::dock_clicked`]).
     pub(super) fn dock_released(&mut self, ob: &Observer, p: crate::engine::geometry::Point, modifiers: bool, now: Instant) -> Option<WindowId> {
+        self.press_waits = None;
         let press = self.dock_press.take()?;
         let click = dock::is_click(&press, p, now, modifiers);
         self.slide_watch_released(click, ms(press.when, now), now);
@@ -1958,9 +2015,68 @@ impl Controller {
             self.dock_clicked(ob, &press, now)
         } else {
             tracing::debug!(path = press.item.path, held_ms = ms(press.when, now), modifiers, "dock: a press, not a click; no prediction");
-            self.press_not_click(ob);
+            self.press_not_click(ob, press.when);
             None
         }
+    }
+
+    /// The click of `press` on app `pid`'s Dock item, which takes macOS to `window`'s
+    /// Desktop (the press's prediction, still good): the input's end on its app
+    /// ([`reconcile::step`]). The Desktop arranged at this press for that window stands, its
+    /// focus held now, nothing sent again; with none arranged (another arrangement stood at
+    /// the press and went since, or macOS was on its way there) it is arranged now.
+    /// Another input's arrangement still standing is left as it is: nothing is arranged
+    /// over one that waits for its Desktop, and one for this very window needs nothing
+    /// more. `Ok`: the window the click goes to; `Err`: no prediction, with why.
+    fn clicked_for(&mut self, ob: &Observer, press: &DockPress<Prediction>, pid: i32, window: WindowId, started: Instant, released: Instant) -> Result<Option<WindowId>, &'static str> {
+        let standing = self.standing_of_press(press.when);
+        // The world: an arrangement that is not this press's for this window.
+        if standing.arranged != Some((pid, window))
+            && let Some(other) = self.ahead.as_ref().map(|s| s.ahead.window)
+        {
+            return if other == window && standing.arranged.is_none() { Ok(Some(window)) } else { Err("another arrangement stands") };
+        }
+        for act in reconcile::step(Input::Press, standing, Some(pid), Some(Stand::Arrange(window)), RTrigger::EndedOn { heard: true }) {
+            match act {
+                Act::Stand { window } => {
+                    self.focus_replay.hold(Wanted::Window { id: window, pid }, started);
+                    tracing::info!(
+                        path = press.item.path,
+                        window = window.0,
+                        since_click_ms = ms(press.when, clock::now()),
+                        "dock: the Desktop the click goes to was arranged at the press"
+                    );
+                    return Ok(Some(window));
+                }
+                Act::Arrange { window, .. } => {
+                    if self.bound_for(window, started) {
+                        return Err("macOS is on its way to that Desktop for the input before");
+                    }
+                    // Refused: the model's reason (12-02: a fixed "its stage is already
+                    // the one shown there" stood for every refusal).
+                    if let Err(why) = self.arrange_ahead(ob, window, Trigger::DockClick, started, None) {
+                        // Its stage in front there already: macOS goes there as it is.
+                        self.bound = self.model.as_ref().and_then(|m| m.ahead_as_it_is(window)).map(|space| Bound { space, since: started });
+                        return Err(why);
+                    }
+                    self.focus_replay.hold(Wanted::Window { id: window, pid }, started);
+                    if let Some(space) = self.ahead_space() {
+                        self.present_away(space);
+                    }
+                    let done = clock::now();
+                    tracing::info!(
+                        path = press.item.path,
+                        window = window.0,
+                        since_click_ms = ms(press.when, done),
+                        since_release_ms = ms(released, done),
+                        "dock: the Desktop the click goes to is arranged"
+                    );
+                    return Ok(Some(window));
+                }
+                other => self.press_act(ob, other),
+            }
+        }
+        Ok(None)
     }
 
     /// A click on a Dock item (`press`, let go at `released`): when macOS will take the user
@@ -1979,39 +2095,9 @@ impl Controller {
                 } else if gone {
                     "the window predicted at the press is gone"
                 } else {
-                    match release_step(self.ahead.as_ref().map(|s| (s.ahead.window, s.at_press)), window) {
-                        ReleaseStep::HoldPress => {
-                            self.focus_replay.hold(Wanted::Window { id: window, pid }, started);
-                            tracing::info!(
-                                path = press.item.path,
-                                window = window.0,
-                                since_click_ms = ms(press.when, clock::now()),
-                                "dock: the Desktop the click goes to was arranged at the press"
-                            );
-                            return Some(window);
-                        }
-                        ReleaseStep::Stands => return Some(window),
-                        ReleaseStep::Another => "another arrangement stands",
-                        // Refused: the model's reason (12-02: a fixed "its stage is already
-                        // the one shown there" stood for every refusal).
-                        ReleaseStep::Arrange => match self.arrange_ahead(ob, window, Trigger::DockClick, started, None) {
-                            Err(why) => why,
-                            Ok(()) => {
-                                self.focus_replay.hold(Wanted::Window { id: window, pid }, started);
-                                if let Some(space) = self.ahead_space() {
-                                    self.present_away(space);
-                                }
-                                let done = clock::now();
-                                tracing::info!(
-                                    path = press.item.path,
-                                    window = window.0,
-                                    since_click_ms = ms(press.when, done),
-                                    since_release_ms = ms(released, done),
-                                    "dock: the Desktop the click goes to is arranged"
-                                );
-                                return Some(window);
-                            }
-                        },
+                    match self.clicked_for(ob, press, pid, window, started, released) {
+                        Ok(window) => return window,
+                        Err(why) => why,
                     }
                 }
             }
@@ -2042,11 +2128,13 @@ impl Controller {
     }
 
     /// App `pid` (`bundle`) as a click on its Dock item, or ⌘'s release on it in the switcher,
-    /// would find it, for [`Model::dock_arrival`] and [`Model::dock_home`]: the model's gates
+    /// would find it, for [`Model::stand_for`]: the model's gates
     /// and the window list (`list`) first, then one bounded round with the app
     /// ([`press_round`]) only when they pass. Its facts, the window it names (its focused,
     /// else main one) and when the round began; or why nothing can be predicted. `what`: the
-    /// log line's words.
+    /// log line's words. `lent`: the window put home for the input still open, when the app
+    /// is asked again while it stands: left out of what is on screen here
+    /// ([`dock::visible_window_of`]).
     pub(super) fn app_asked(
         &self,
         ob: &Observer,
@@ -2054,11 +2142,12 @@ impl Controller {
         pid: i32,
         bundle: &str,
         what: &'static str,
+        lent: Option<WindowId>,
     ) -> Result<(AppFacts, Option<WindowId>, Instant), &'static str> {
         let m = self.model.as_ref().ok_or("not managing")?;
         m.dock_gates(pid)?;
         let displays = m.displays().to_vec();
-        let visible_here = dock::visible_window_of(list, pid, |r| displays.iter().any(|d| self.engine.is_hidden(d, r)));
+        let visible_here = dock::visible_window_of(list, pid, lent.map(|w| w.0), |r| displays.iter().any(|d| self.engine.is_hidden(d, r)));
         let (waiting, unplaced) = self.unplaced_elsewhere(ob, pid);
         // One bounded round with the app (`press_round`): hidden, active, its focused (else
         // main) window; it stops at the first failure and within PRESS_ROUND_CAP.
@@ -2110,11 +2199,22 @@ impl Controller {
         Ok((AppFacts { hidden, unplaced, active, visible_here }, focused.or(main_window).map(WindowId), started))
     }
 
-    /// The app a Dock item is for and the window macOS will show for it on another
-    /// Desktop, or why there is no prediction: the model's gates and the window list
-    /// (`list`) first, the app asked (bounded) only when they pass.
-    fn dock_prediction(&mut self, ob: &Observer, list: &[CgWindow], item: &DockItem) -> Prediction {
-        let m = self.model.as_ref().ok_or("not managing")?;
+    /// What stands for the press on `item` (made at `when`) moved to what its click needs
+    /// ([`reconcile::step`]): at the press ([`RTrigger::Selected`]), and again when a
+    /// Desktop arrived with the button still down ([`RTrigger::Arrived`]). The app the item
+    /// is for and the window macOS will show for it on another Desktop, or why there is no
+    /// prediction: the model's gates and the window list (`list`) first, the app asked
+    /// (bounded) only when they pass, then the one question ([`Model::stand_for`]): a window
+    /// to put home is put home here, and macOS stays; put home it could not be, the question
+    /// is asked again with none to put home; a Desktop to arrange is arranged
+    /// ([`Self::arrange_at_press`]). Asked of the Desktops as they stand, but for this
+    /// press's own window put home, left out: a press undoes nothing of another input's
+    /// before it asks (an arrangement that stands then waits for its Desktop, and nothing
+    /// is arranged over it).
+    pub(super) fn reconcile_press(&mut self, ob: &Observer, list: &[CgWindow], item: &DockItem, when: Instant, trigger: RTrigger) -> Prediction {
+        if self.model.is_none() {
+            return Err("not managing");
+        }
         let bundle = dock::bundle_id_at(&item.path).ok_or("the item's bundle has no id")?;
         let pid = match ob.pids_with_bundle(&bundle)[..] {
             [] => return Err("the app is not running (or not managed)"),
@@ -2122,10 +2222,24 @@ impl Controller {
             _ => return Err("several instances of the app run"),
         };
         self.press_pid = Some(pid);
-        let (facts, ax_window, started) = self.app_asked(ob, list, pid, &bundle, "dock: the app at the press")?;
+        let standing = self.standing_of_press(when);
+        let asked = self.app_asked(ob, list, pid, &bundle, "dock: the app at the press", standing.lent.map(|(_, window)| window));
+        let (facts, ax_window, started) = match asked {
+            Ok(asked) => asked,
+            Err(why) => {
+                // Nothing is to stand for an app macOS activates here.
+                for act in reconcile::step(Input::Press, standing, Some(pid), None, trigger) {
+                    self.press_act(ob, act);
+                }
+                return Err(why);
+            }
+        };
         let active = facts.active;
-        let home = m.dock_home(pid, facts);
-        if let Some(mut prev) = self.lent.take_if(|l| dock_takes_back(l.switcher, home.is_some())) {
+        let ask = Ask { how: How::Dock, facts, said: Said::Window(ax_window), lend: true };
+        let stand_for = |c: &Self, ask: Ask| c.model.as_ref().map_or(Stand::Unknown("not managing"), |m| m.stand_for(pid, ask, None));
+        let mut stand = stand_for(self, ask);
+        let home = matches!(stand, Stand::Home(_));
+        if let Some(mut prev) = self.lent.take_if(|l| Some((l.pid, l.window)) != standing.lent && dock_takes_back(l.switcher, home)) {
             // A press after a press: the window put home for the first goes back (one put
             // home for ⌘Tab's switcher only when this press puts another home).
             prev.wait.refute("another press puts another window home", clock::now());
@@ -2133,36 +2247,59 @@ impl Controller {
             tracing::info!(window = prev.window.0, back, "lend: the window put home before goes back (another press puts another window home)");
         }
         let mut noted = None;
-        if let Some(home) = home {
-            // Parked first, while still hidden (round dock-put-home): on its Desktop for
-            // macOS, out of sight until its stage's switch. The lend is made either way.
-            let park = self.lend_park(ob, home, true, Some(lend_park::DOCK_PARK_SECONDS));
-            let asked = park.is_some();
-            let lend = self.engine.lend_home(home, park);
-            noted = Some(LendNote { home: lend.home, parked: lend.parked, asked, park_ms: lend.park_ms });
-            if lend.home {
-                let at = clock::now();
-                self.lent = Some(Lent { window: home, pid, at, switcher: false, wait: LendWait::begun(pid, at, LEND_CAP) });
-                tracing::info!(
-                    bundle,
-                    pid,
-                    window = home.0,
-                    parked = lend.parked.unwrap_or(false),
-                    park_ms = lend.park_ms,
-                    took_ms = ms(started, clock::now()),
-                    "dock: the app's windows here wait off every Desktop and macOS counts one elsewhere: its stage's window is put home before the release"
-                );
-                if !lend.parked.unwrap_or(false) {
-                    tracing::info!(bundle, pid, window = home.0, asked, park_ms = lend.park_ms, "dock: the window put home could not be parked off the screen first (its app did not move it in time): it shows at its frame until its stage's switch");
+        let mut refused = false;
+        for act in reconcile::step(Input::Press, standing, Some(pid), Some(stand), trigger) {
+            match act {
+                Act::Lend { window: home, .. } => {
+                    // Parked first, while still hidden (round dock-put-home): on its Desktop for
+                    // macOS, out of sight until its stage's switch. The lend is made either way.
+                    let park = self.lend_park(ob, home, true, Some(lend_park::DOCK_PARK_SECONDS));
+                    let asked = park.is_some();
+                    let lend = self.engine.lend_home(home, park);
+                    noted = Some(LendNote { home: lend.home, parked: lend.parked, asked, park_ms: lend.park_ms });
+                    if !lend.home {
+                        tracing::info!(bundle, pid, window = home.0, "dock: the app's window here could not be put home; macOS goes where it counts one");
+                        refused = true;
+                        continue;
+                    }
+                    let at = clock::now();
+                    self.lent = Some(Lent { window: home, pid, at, switcher: false, wait: LendWait::begun(pid, at, LEND_CAP) });
+                    tracing::info!(
+                        bundle,
+                        pid,
+                        window = home.0,
+                        parked = lend.parked.unwrap_or(false),
+                        park_ms = lend.park_ms,
+                        took_ms = ms(started, clock::now()),
+                        "dock: the app's windows here wait off every Desktop and macOS counts one elsewhere: its stage's window is put home before the release"
+                    );
+                    if !lend.parked.unwrap_or(false) {
+                        tracing::info!(bundle, pid, window = home.0, asked, park_ms = lend.park_ms, "dock: the window put home could not be parked off the screen first (its app did not move it in time): it shows at its frame until its stage's switch");
+                    }
                 }
-                self.dock_seen = Some(DockSeen { at: self.received_at(clock::now()), pid, active, predicted: None });
-                self.slide_watch_press(&bundle, pid, noted, None);
-                return Err("the app's window here was put home at the press: macOS activates it here");
+                Act::Arrange { window, .. } => self.arrange_at_press(ob, item, window, when),
+                other => self.press_act(ob, other),
             }
-            tracing::info!(bundle, pid, window = home.0, "dock: the app's window here could not be put home; macOS goes where it counts one");
         }
-        let result = m.dock_arrival(pid, facts, ax_window);
-        let predicted = result.ok().and_then(|w| m.space_of(w)).map(|s| s.0);
+        if refused {
+            // Where macOS goes with nothing put home, and what that needs.
+            stand = stand_for(self, Ask { lend: false, ..ask });
+            let standing = self.standing_of_press(when);
+            for act in reconcile::step(Input::Press, standing, Some(pid), Some(stand), trigger) {
+                match act {
+                    Act::Arrange { window, .. } => self.arrange_at_press(ob, item, window, when),
+                    other => self.press_act(ob, other),
+                }
+            }
+        }
+        let result = match stand {
+            Stand::Arrange(window) => Ok(window),
+            Stand::Home(_) if !refused => Err("the app's window here was put home at the press: macOS activates it here"),
+            Stand::Stay(why) | Stand::Unknown(why) => Err(why),
+            // Never with nothing to put home.
+            Stand::Home(_) => Err("the app's window here could not be put home"),
+        };
+        let predicted = result.ok().and_then(|w| self.model.as_ref().and_then(|m| m.space_of(w))).map(|s| s.0);
         self.dock_seen = Some(DockSeen { at: self.received_at(clock::now()), pid, active, predicted });
         self.slide_watch_press(&bundle, pid, noted, predicted);
         let window = result?;
@@ -2231,11 +2368,17 @@ impl Controller {
         arrived: SpaceId,
         now: Instant,
     ) -> (Vec<Action>, Option<WindowId>) {
+        // A Desktop of this screen came: macOS is on its way to none of them any more.
+        if self.bound.is_some_and(|b| self.screen_of_space(b.space).id == display) {
+            self.bound = None;
+        }
         if !self.ahead.as_ref().is_some_and(|s| self.screen_of_space(s.ahead.space).id == display) {
             return (Vec::new(), None);
         }
+        let open = self.ahead_is_open();
         let Some(sent) = self.ahead.take() else { return (Vec::new(), None) };
-        let hit = sent.ahead.space == arrived;
+        // One made for an input still open is no arrival's to confirm ([`arrival_confirms`]).
+        let hit = arrival_confirms(sent.ahead.space == arrived, open);
         let present = self.model.as_ref().is_some_and(|m| m.stage_of(sent.ahead.window) == Some(sent.ahead.stage));
         match arrival_check(hit, present) {
             // The list is the settled Desktop's: a move it does not show taken goes again.
@@ -2258,6 +2401,7 @@ impl Controller {
             match (hit, present) {
                 (true, true) => "the Desktop arranged ahead came",
                 (true, false) => "the Desktop arranged ahead came without its window; the stage that was there comes back",
+                (false, _) if open => "a Desktop came while the input the arrangement was made for is still open; it is not this arrival's",
                 (false, _) => "another Desktop came; the arrangement made ahead is undone",
             }
         );
@@ -2539,6 +2683,7 @@ pub(super) fn focused_window_of(pid: i32) -> Option<WindowId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::reconcile::Standing;
 
     const MAIN: Rect = Rect::new(0.0, 0.0, 1800.0, 1169.0);
 
@@ -2600,7 +2745,7 @@ mod tests {
 
     /// The controller's fields an arrangement made at a Dock press meets, driven through the
     /// real steps ([`ahead_contradicted_by`], [`expire_step`], [`hold_step`],
-    /// [`forget_undoes`], [`release_step`]) in the order of the live pass of 11-15 09:53:19.
+    /// [`forget_undoes`], [`reconcile::step`]) in the order of the live pass of 11-15 09:53:19.
     struct PressRun {
         /// The window the arrangement stands for, and whether it was made at the press.
         ahead: Option<(WindowId, bool)>,
@@ -2676,14 +2821,18 @@ mod tests {
         /// The release at `t`, a click ([`Controller::dock_clicked`]).
         fn release(&mut self, t: Duration) {
             self.press_down = false;
-            match release_step(self.ahead, WINDOW) {
-                ReleaseStep::HoldPress => self.held = Some(Wanted::Window { id: WINDOW, pid: PID }),
-                ReleaseStep::Stands | ReleaseStep::Another => {}
-                ReleaseStep::Arrange => {
-                    self.ahead = Some((WINDOW, false));
-                    self.held = Some(Wanted::Window { id: WINDOW, pid: PID });
-                    self.sent += 1;
-                    self.sent_at = t;
+            // What stands for this press: the arrangement it made.
+            let standing = Standing { lent: None, arranged: self.ahead.filter(|(_, at_press)| *at_press).map(|(window, _)| (PID, window)) };
+            for act in reconcile::step(Input::Press, standing, Some(PID), Some(Stand::Arrange(WINDOW)), RTrigger::EndedOn { heard: true }) {
+                match act {
+                    Act::Stand { window } => self.held = Some(Wanted::Window { id: window, pid: PID }),
+                    Act::Arrange { window, .. } => {
+                        self.ahead = Some((window, false));
+                        self.held = Some(Wanted::Window { id: window, pid: PID });
+                        self.sent += 1;
+                        self.sent_at = t;
+                    }
+                    _ => {}
                 }
             }
         }
@@ -2771,11 +2920,19 @@ mod tests {
 
     #[test]
     fn a_release_keeps_the_arrangement_made_at_its_press_and_arranges_only_when_none_stands() {
-        let (w, other) = (WINDOW, WindowId(9));
-        assert_eq!(release_step(Some((w, true)), w), ReleaseStep::HoldPress, "made at the press: kept, its focus held");
-        assert_eq!(release_step(Some((w, false)), w), ReleaseStep::Stands);
-        assert_eq!(release_step(Some((other, true)), w), ReleaseStep::Another);
-        assert_eq!(release_step(None, w), ReleaseStep::Arrange, "nothing arranged at the press (a Space change settled then): arranged at the release");
+        let w = WINDOW;
+        let click = |standing| reconcile::step(Input::Press, standing, Some(PID), Some(Stand::Arrange(w)), RTrigger::EndedOn { heard: true });
+        assert_eq!(click(Standing { lent: None, arranged: Some((PID, w)) }), vec![Act::Stand { window: w }], "made at the press: kept, its focus held");
+        assert_eq!(
+            click(Standing::default()),
+            vec![Act::Arrange { pid: PID, window: w }],
+            "nothing arranged at the press (another arrangement stood then, and went since): arranged at the release"
+        );
+        // An arrival confirms the arrangement of an input that ended on its app, never one
+        // whose switcher is still up or whose press is still down.
+        assert!(arrival_confirms(true, false));
+        assert!(!arrival_confirms(true, true), "the Desktop came for another input's: this one has not ended");
+        assert!(!arrival_confirms(false, false) && !arrival_confirms(false, true), "another Desktop came");
         // An arrangement made at the release: at_press not set, the rules as for any other
         // arrangement.
         let mut run = PressRun::press(false, Duration::ZERO);

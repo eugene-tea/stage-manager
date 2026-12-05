@@ -21,6 +21,12 @@
 - The cards of another Desktop stay as they were when ⌘Tab's selection passes over an app
   of that Desktop, or its Dock item is pressed and not clicked. Before, with more stages
   there than the strip has room for, the card of that app took the place of another's.
+- Spaces mode: a second ⌘Tab begun while a Desktop is still sliding in, or a Dock click
+  made just as it arrives, stays on that Desktop when the app has a window in a card
+  there. Before, macOS slid back to the Desktop just left.
+- A second ⌘Tab begun while a Desktop is still sliding in leaves the first app in front
+  while ⌘ is held, and at Escape. Before, the app selected next came in front as the
+  Desktop arrived, with ⌘ still held, and Escape did not take it back.
 
 ## 1.10.1 — 2026-11-28
 

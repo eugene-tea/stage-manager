@@ -773,7 +773,8 @@ Accessibility, each as slow as its app, and the press gives them the click's tim
 Desktop slides; the pictures a switch here would wait for are taken at the same press,
 `Controller::press_item`), and for an app whose stage on the Desktop shown is hidden while it shows
 a window elsewhere, that stage's window is put home for a while, still counted hidden
-(`WindowEngine::lend_home`, `Model::dock_home`). Events end that lend, time only caps it
+(`WindowEngine::lend_home`, `Stand::Home` of `Model::stand_for`). Events end that lend,
+time only caps it
 (`engine::lend_wait`): the app's activation and its switch confirm it; another app's
 activation, a press that was no click and the next press take it back at once; with
 neither it goes back after 5 s (`LEND_WAIT`; it was 1 s, and a busy app's activation after
@@ -810,10 +811,10 @@ before: no activation within 200 ms of the release is a cancel (`SILENT_ACTIVATI
 
 The switcher is followed under every engine (round arranged-ahead), for the other half of
 what a Dock press does: an app selected whose windows are all on another Desktop has that
-Desktop arranged while the switcher shows (`engine::switcher::plan_ahead`,
+Desktop arranged while the switcher shows (`engine::reconcile::step`,
 `Controller::arrange_for_switcher`, `Trigger::Switcher`), so it slides in with the app's
 stage in front. The app is asked what a Dock press asks (`Controller::app_asked`: the
-model's gates first, then one bounded round, 100 ms at most; `Model::dock_arrival` says
+model's gates first, then one bounded round, 100 ms at most; `Model::stand_for` says
 whether macOS will slide; never the app in front). When: at the first Tab's guess, corrected
 by the Dock's list, as the lend. Under the Spaces engine the window is on no Desktop until
 arranged and macOS picks the Desktop 3-12 ms after ⌘'s release by what it counts there, so
@@ -821,13 +822,14 @@ it has to be before the release; under the Corner engine macOS goes either way a
 earlier start is its moves'. A third of the ⌘Tabs in a week's logs (220 of 668) were let go
 before the Dock's list was read, and the list agreed with the guess in 435 of 442: arranging
 only once the Dock confirmed, or at the release, would leave those as they were. It is undone (the
-same moves back, on a Desktop not shown) when the selection moves on (before the app
-selected next is asked for its lend or its slide, `engine::switcher::undo_first`: the stage
-it hid may hold that app's window), at Escape, when the
+same moves back, on a Desktop not shown) when the selection moves on (the stage it hid may
+hold the window of the app selected next: that app is answered as if it were undone
+already, below), at Escape, when the
 keys lose the switcher, or when ⌘ is let go on another app; let go on its app it stands as
 a Dock click's after its release (the window held, `DOCK_SWITCH_CAP` from the release).
 While the switcher is up nothing else undoes it and no cap runs (`awaits_switcher`, as
-`awaits_release` for a press). A wrong guess never corrected (⌘ let go before the list) is
+`awaits_release` for a press), but a Space change's notice: an arrival is not ⌘'s release
+(the reconciler, below). A wrong guess never corrected (⌘ let go before the list) is
 undone by what macOS does next: the other app's activation (after its own switch's batch,
 `forget_held_for_switch`, so that switch still animates) or the Space change's notice that
 lists another Desktop. All of it only while the key tap hears the switcher's end
@@ -838,6 +840,70 @@ has its arrangement undone; the Desktop is then arranged on arrival, as before t
 One arrangement can come too late for macOS under the Spaces engine (⌘ let go while the
 app selected is still being asked): it stands, and its window is focused at the app's
 activation, which takes macOS there (`late_for_macos`).
+
+A press and a selection ask the model one question (round switcher-rework, 12-04;
+`engine/model/stand.rs`, `Model::stand_for`): macOS is about to be asked for this app, by a
+click on its Dock item or by ⌘'s release on it; what must stand for it first? The answer is
+one of four (`Stand`): stay (macOS stays on the Desktop shown, nothing to do), put this
+window home (the lend), arrange the Desktop of this window (the arrangement ahead), or
+unknown, with why. The function is pure: the app, how macOS is asked (⌘ let go on the app in
+front changes nothing, a click on it goes to its other Desktop), what the platform read for
+it (hidden, active, a window on screen here, windows not placed), the app's own word of its
+window when it was asked, and whether a window may be put home. Until then the answer came
+in parts, `Model::dock_home` for the lend, `Model::dock_arrival` for the slide and a branch
+for the app in front at each caller; it is asked with the same reads (`switcher_home`
+without the app's word, then `switcher_slides` with it, for the switcher;
+`reconcile_press` for a press, asked again with nothing to put home when the lend is
+refused). The answer is for the base state, the Desktops with
+nothing arranged ahead and nothing lent: the caller hands in the arrangement that stands,
+and the model reads that Desktop as its undo would leave it, without undoing (`Base` in
+`engine/model/ahead.rs`: which windows are hidden there, the two stages' recency and the
+brought stage's key window, from what `Ahead` keeps for the undo; `Model::undo_of` is the
+one reading of what an undo does, for the undo itself and for the base). So an app is never
+answered from what the selection before left standing, whether its undo ran first or not
+(the pass-over of 12-04 was an app asked while another app's arrangement stood). The
+switcher hands in the arrangement that stands for it while it is up. A Dock press, and an
+arrangement that stands for an input already ended (⌘ let go, a click) and waits for its
+Desktop, are asked of the Desktops as they stand: nothing undoes those before macOS picks,
+and macOS counts the windows where they are. A lend changes nothing the model reads (a
+window put home stays counted hidden); the one fact it moves is the platform's, for the
+lend's own app: its window put home is on screen here, and is left out of that reading
+when the app is asked again while it stands (`dock::visible_window_of`).
+
+That answer is a target, and one reconciler takes what stands to it
+(`controller/reconcile.rs`; the step is pure, `engine::reconcile::step`). It replaced the
+acts planned question by question from what the selection before had left standing:
+`switcher::plan` for the lend and `plan_ahead` for the arrangement, the undo moved ahead of
+both (`undo_first`), the answer kept per selection (`stays`), and the lend-or-arrange
+branches of a Dock press and of its release (`dock_prediction`, `release_step`). Three
+things are kept apart. What stands for the input still open (the switcher up, a press
+down): the window put home for it and the Desktop arranged for it, with the app each is
+for; only what that input put up and its own next selection or end takes down. The target
+for the app it selects, asked with those two left out. And the world: what an input
+already ended on (⌘ let go on its app, a click) and that waits for macOS's answer, a
+window for its app's activation or a Desktop for its arrival; nothing takes that down
+first, macOS is on its way, and it is read as it stands. The step names the difference as
+acts in order (take down what stands for another app or is not the target, then put up
+what is missing; what stands as the target says is not touched), and the platform carries
+them out with what it had: the engines' lend and take-back, `arrange_ahead`, `undo_ahead`.
+It runs on three triggers. The selection, told or moved (a Dock item pressed is one). The
+base changed: a Space change settled while the switcher is up or the button down
+(`Controller::desktop_settled`); the app is asked again and the difference carried out,
+since an answer for the Desktop left says nothing of the one arrived (an app with a window
+in front there may have its window here in a card: nothing to put home then, a window to
+put home now). And the end: on the app selected, what stands for it is kept for macOS's
+answer; on no app, everything goes. Two rules belong to the second trigger. A Desktop
+arranged for an input still open is no arrival's to confirm: it was arranged for a
+release that has not come, so it is undone at the Space change's notice, before the
+Desktop is recognized (`Controller::open_ahead_goes`; `arrival_confirms` is the arrival's
+own word where no notice came first). And a press made while a Space change settles, when
+nothing can be asked (the Desktop shown is not known), is kept by where and when, and read
+once the Desktop is recognized, if the button is still down. One more piece of the world
+is noted: an input that ended on an app macOS slides to another Desktop for, whose stage
+was in front there already, left nothing arranged and nothing standing, yet macOS is as
+much on its way; until that Desktop comes (or `DOCK_SWITCH_CAP` passes) nothing is
+arranged on it for the next input (`reconcile::Bound`): its windows are sliding into view,
+and what the next input needs there is asked once it is the one shown.
 
 Mission Control and App Exposé lay out only the windows of the Desktop, so under the Spaces
 engine the same lend is made for every hidden window of the Desktops shown while one of them

@@ -43,6 +43,7 @@ mod quit;
 mod saved_size;
 mod setup_frames;
 mod spaces;
+mod stand;
 mod strip;
 mod tabs;
 #[cfg(test)]
@@ -61,13 +62,14 @@ use super::recovery::EngineKind;
 use super::settings::NativeSettings;
 use super::stage_area::{FitOptions, fit_frame, same_frame, same_size, stage_area};
 
-pub use ahead::{Ahead, AheadMark, AppFacts, BeforeSwitch};
+pub use ahead::{Ahead, AheadMark, BeforeSwitch};
 pub use pending::{PendingNote, Restored};
 pub use pool::NumberRef;
 pub(crate) use pool::Kin;
 pub use ops::SwitchRefused;
 pub use quit::{Closing, QuitWindow};
 pub use spaces::{ArrivalNote, Space, SpaceId};
+pub use stand::{AppFacts, Ask, How, Said, Stand};
 pub use strip::{ActiveCard, DockApp, StripCard, StripOptions, StripOrder};
 
 /// A process ID.
