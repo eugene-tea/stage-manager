@@ -218,6 +218,13 @@ order of events, can still go wrong. The bench first, then the live suite
   once), where the Mac took 58. Before a fix is judged there, the desk's costs for this
   handler are to be set from a debug log's breakdown, and its park made to wait
   (`Desk::lists_moves_ms`); then the sweep's count of races lost is the measure.
+  What the Tab's handler reads is counted on the bench since 12-04 (`bench/reads.rs`): a
+  window list (two reads of the window server) and two Accessibility messages when a
+  window is put home; with none to put home, a second window list and the app's round of
+  three reads before the Desktop is arranged (the window to put home and the Desktop to
+  arrange are asked one after the other, each with a list of its own). To try: one list
+  for both, two reads of the window server off that path under the Spaces engine (every
+  pin's times move with it).
 - **A ⌘Tab or a Dock press begun while a Desktop slides, or as it arrives (found by the
   sweep, 12-04; open).** Three shapes, each pinned as it breaks (`sweep::open_…`); all need
   a second input within about 0.4 s of a ⌘ release or a click that slides. (1) Spaces
@@ -256,6 +263,17 @@ order of events, can still go wrong. The bench first, then the live suite
   other Desktop and the switch brings it back. 2 of 1800 cases; a person would have to ask
   for the app whose card they just clicked, within the flight. To do with the card click's
   window key before it lands (above): the window on its Desktop from the click on.
+- **Two shapes the long sweep fails on that no pinned case names (12-04, at dev 945d604,
+  seeds 20000 to 21499; not traced, not pinned; the run's numbers are in UX-SPEC).** R2
+  under both engines at load 1 and 3 (seed 21055): one app with its window in a card of
+  the other Desktop, another with two cards here; a click on one of those cards and at
+  once ⌘Tab, let go 300 ms later on the app of the other Desktop: macOS slides there and
+  the card's app is in front ("app Some(102) is in front, expected Some(101)"). The item
+  on a switch still landing has that under the Spaces engine at three times the delays
+  only. R6 under the Spaces engine at load 1 and 3 (seed 21106): a click on a card, and at
+  once a press on the Dock item of the app in front, held 3.5 s: the card's stage comes,
+  its app never becomes the one in front. To do: trace both (`SWEEP_SEED=21055`,
+  `SWEEP_SEED=21106`), and pin each as it breaks.
 - **The sweep: what it does not try yet.** A third Desktop and a second screen; a pinned
   window and one on every Desktop; a stage with two apps' windows; apps slow to answer or
   to take an activation; the key tap refused; a pick with the mouse in the switcher; a

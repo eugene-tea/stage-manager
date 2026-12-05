@@ -30,25 +30,7 @@
 //! ([`Model::arrive`]: a parked window found shown is parked again, a shown one found parked
 //! is brought back) covers a move macOS did not carry out on a Desktop not shown.
 
-use super::{Action, Home, Model, Observation, Pid, SpaceId, StageId, WindowId, WindowRole, WindowState};
-
-/// What the platform knows of an app a Dock click is for, beyond the model, asked at the
-/// press.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct AppFacts {
-    /// The app is hidden (⌘H).
-    pub hidden: bool,
-    /// The app has windows the model does not place that may be on a Desktop not shown
-    /// (minimized there, or on a Desktop not visited since launch): where macOS goes then is
-    /// not certain. Under an engine that reads the window server's Spaces, one listed on no
-    /// Desktop but the one shown does not count (a tab not selected is listed on none).
-    pub unplaced: bool,
-    /// The app is the active (frontmost) one.
-    pub active: bool,
-    /// It has a window on screen out of the park zone in the window server's list (on any
-    /// display).
-    pub visible_here: bool,
-}
+use super::{Action, Home, Model, Observation, SpaceId, Stage, StageId, WindowId, WindowState};
 
 /// A stage switch made on a Desktop before it was recognized, and what undoes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,6 +97,67 @@ pub struct BeforeSwitch {
     active_empty: bool,
     /// The stage right after the active one among the stages, when there is one.
     active_before: Option<StageId>,
+}
+
+/// What [`Model::undo_ahead`] does for an arrangement, as the model stands
+/// ([`Model::undo_of`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Undo {
+    /// Nothing: its Desktop shows now, another stage is in front there, the stage it left
+    /// (one with windows) is gone, or the stage arranged, emptied, stands as the Desktop's
+    /// empty front.
+    Nothing,
+    /// The desktop reveal it ended is set up again, remembering this stage (the one the
+    /// reveal had set aside).
+    Reveal(StageId),
+    /// The Desktop it found showing nothing gets a fresh empty stage in front.
+    Empty,
+    /// The stage it left comes back in front.
+    Back,
+}
+
+/// The Desktops with an arrangement made ahead undone, read without undoing it
+/// ([`Model::base`]): what [`Model::stand_for`] answers from, so that an app is never asked
+/// for with another app's arrangement standing in the answer. It holds what
+/// [`Model::undo_ahead`] changes of what that question reads, and nothing else: which
+/// standard windows of the Desktop arranged are hidden (the stage brought goes back into
+/// the strip, the stage left, when there is one, shows again), and those two stages'
+/// recency and the brought stage's key window as they were before. The strip's slots, the
+/// reveal and the fresh empty stage an undo makes hold no window: the question reads none
+/// of them.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Base<'a> {
+    /// The arrangement an undo would take back now, and whether the stage it left comes back
+    /// in front ([`Undo::Back`]; else an empty one does). `None`: the model as it stands.
+    undone: Option<(&'a Ahead, bool)>,
+}
+
+impl Base<'_> {
+    /// Whether the model would count window `w` hidden.
+    pub(super) fn parked(&self, w: &WindowState) -> bool {
+        match (self.undone, w.home) {
+            (Some((ahead, _)), Home::Stage(stage)) if stage == ahead.stage => true,
+            (Some((ahead, true)), Home::Stage(stage)) if stage == ahead.previous => false,
+            _ => w.parked,
+        }
+    }
+
+    /// Stage `s`'s recency.
+    pub(super) fn last_active(&self, s: &Stage) -> u64 {
+        match self.undone {
+            Some((ahead, _)) if s.id == ahead.stage => ahead.recency.1,
+            Some((ahead, true)) if s.id == ahead.previous => ahead.recency.0,
+            _ => s.last_active,
+        }
+    }
+
+    /// Stage `s`'s key window ([`Model::restore_key`]).
+    pub(super) fn key(&self, s: &Stage) -> Option<WindowId> {
+        match self.undone {
+            Some((ahead, _)) if s.id == ahead.stage => ahead.key.filter(|k| s.windows.contains(k)).or(s.windows.first().copied()),
+            _ => s.key,
+        }
+    }
 }
 
 impl Model {
@@ -287,178 +330,6 @@ impl Model {
         Ok((ahead, actions))
     }
 
-    /// A Dock click on app `pid`: the window macOS will show on another Desktop, or why no
-    /// prediction is made. With "When switching to an application, switch to a Space with
-    /// open windows for the application" on (else none), the app not hidden, in this order:
-    ///
-    /// - **The app is the active one** (`facts.active`): a click on its Dock item takes macOS
-    ///   to another Desktop holding its windows (the owner's log of 10-13: VS Code and Mail,
-    ///   each active with windows on two Desktops, every click went to the other one). Only
-    ///   when exactly one other Desktop holds them, none unplaced: the key window of its
-    ///   most recent stage there.
-    /// - **An inactive app with a window on the Desktop shown** that macOS counts there (in
-    ///   the model shown, or hidden by an engine whose hidden windows stay on their Desktop:
-    ///   the Corner engine's park corner, [`Model::macos_counts_hidden`]; or on screen in the
-    ///   window server's list): macOS activates it here, no switch (the owner's log of 10-13
-    ///   09:55:50, VS Code inactive with a window on each Desktop, and the hands-free run
-    ///   go10: the fixture app's focused window on the other Desktop did not take macOS
-    ///   there). Under the Spaces engine a window in a stage Space is on no Desktop: an app
-    ///   whose windows here are all hidden so goes nowhere when macOS counts none of its
-    ///   windows elsewhere either (its activation switches here), and otherwise to the
-    ///   Desktop of the window it counts (the owner's log of 11-15: Mail, a stage here and a
-    ///   window shown on Desktop 4), unless the platform puts the stage's window home first
-    ///   ([`Model::dock_home`]).
-    /// - **The app's own answer** (`ax_window`: its focused, else main window, asked at the
-    ///   press): macOS shows that window. A known window on another Desktop is the
-    ///   prediction; one on the Desktop shown means no switch.
-    /// - **No answer**: no prediction when the app has windows the model does not place;
-    ///   else the key window of its most recent stage elsewhere.
-    pub fn dock_arrival(&self, pid: Pid, facts: AppFacts, ax_window: Option<WindowId>) -> Result<WindowId, &'static str> {
-        self.dock_gates(pid)?;
-        if facts.hidden {
-            return Err("the app is hidden");
-        }
-        let elsewhere = |id: WindowId| {
-            self.resolve_standard(id)
-                .and_then(|s| self.windows.get(&s))
-                .filter(|w| w.meta.pid == pid && w.meta.role == WindowRole::Standard && !w.sticky && !self.is_shown_space(w.space))
-                .map(|w| w.meta.id)
-        };
-        let mine = |id: &WindowId| self.windows.get(id).is_some_and(|w| w.meta.pid == pid);
-        let key_of_recent = |space: Option<SpaceId>| {
-            self.stages
-                .iter()
-                .filter(|s| !self.is_shown_space(s.space) && space.is_none_or(|sp| s.space == sp) && s.windows.iter().any(mine))
-                .max_by_key(|s| s.last_active)
-                .and_then(|s| s.key.filter(mine).or_else(|| s.windows.iter().copied().find(mine)))
-                .and_then(elsewhere)
-        };
-        if facts.active {
-            if facts.unplaced {
-                return Err("the active app has windows not placed: which Desktop is next is not known");
-            }
-            let spaces = self.dock_spaces_elsewhere(pid);
-            let [space] = spaces[..] else {
-                return Err("the active app's windows are on several other Desktops");
-            };
-            return key_of_recent(Some(space)).ok_or("the active app has no stage on the other Desktop");
-        }
-        if self.windows.values().any(|w| w.meta.pid == pid && w.sticky) {
-            return Err("the inactive app has a window on every Desktop: macOS activates it here");
-        }
-        let here = |w: &&WindowState| w.meta.pid == pid && self.is_shown_space(w.space);
-        if facts.visible_here || self.windows.values().filter(here).any(|w| self.macos_counts(w)) {
-            return Err("the inactive app has a window on the Desktop shown: macOS activates it here");
-        }
-        if self.windows.values().any(|w| here(&w)) && !self.counted_elsewhere(pid) && !facts.unplaced {
-            return Err("the inactive app's windows are all hidden off every Desktop: macOS stays, its activation switches here");
-        }
-        if let Some(answer) = ax_window.and_then(|id| self.resolve_standard(id)).filter(|id| mine(id)) {
-            return elsewhere(answer).ok_or("the app's focused window is on the Desktop shown");
-        }
-        if facts.unplaced {
-            return Err("the app did not answer, and has windows not placed (minimized, or on a Desktop not visited)");
-        }
-        key_of_recent(None).ok_or("the app did not say which window, and no stage of it is known elsewhere")
-    }
-
-    /// True when macOS counts window `w` on its Desktop: shown, or hidden by an engine that
-    /// leaves hidden windows there ([`Model::macos_counts_hidden`]).
-    fn macos_counts(&self, w: &WindowState) -> bool {
-        !w.parked || self.macos_counts_hidden()
-    }
-
-    /// True when macOS counts a standard window of app `pid` on a Desktop not shown (on every
-    /// Desktop windows left out): where an activation of the app may take it.
-    fn counted_elsewhere(&self, pid: Pid) -> bool {
-        self.windows.values().any(|w| {
-            w.meta.pid == pid && w.meta.role == WindowRole::Standard && !w.sticky && !self.is_shown_space(w.space) && self.macos_counts(w)
-        })
-    }
-
-    /// The window of inactive app `pid` the platform puts on the Desktop shown at the press
-    /// of a click on the app's Dock item, before the release (the Dock activates the app on
-    /// the release, ~100 ms later), so macOS activates the app here as Apple's Stage Manager
-    /// does, and the Corner engine, whose parked windows are on their Desktop: the key window
-    /// of the app's most recent stage on a Desktop shown, the one its activation switches to
-    /// ([`Model::app_activated`]). Only under an engine whose hidden windows macOS counts on
-    /// no Desktop ([`Model::macos_counts_hidden`]: Spaces) and when the click would otherwise
-    /// take macOS away: the app's windows here all hidden, one it counts on another Desktop,
-    /// or windows not placed, which may be (the owner's log of 11-15: Mail, window 182 in a
-    /// stage here, 295 shown on Desktop 4; macOS slid to 4 and back). `None` otherwise: an app hidden, active (its click goes to
-    /// another Desktop, [`Model::dock_arrival`]), on screen here or on every Desktop, with no
-    /// stage here, or with nothing counted elsewhere (macOS goes nowhere; its activation
-    /// switches here, [`Model::activation_stays_here`]). The same window is put home while
-    /// ⌘Tab's switcher selects the app (round cmd-tab, [`crate::engine::switcher`]): the
-    /// switcher activates its app at ⌘'s release, as the Dock at the click's.
-    pub fn dock_home(&self, pid: Pid, facts: AppFacts) -> Option<WindowId> {
-        if self.macos_counts_hidden() || facts.hidden || facts.active || facts.visible_here {
-            return None;
-        }
-        self.dock_gates(pid).ok()?;
-        if self.windows.values().any(|w| w.meta.pid == pid && (w.sticky || (self.is_shown_space(w.space) && self.macos_counts(w)))) {
-            return None;
-        }
-        // Windows not placed may be counted on a Desktop not visited: put home all the same.
-        if !self.counted_elsewhere(pid) && !facts.unplaced {
-            return None;
-        }
-        let has = |ids: &[WindowId]| ids.iter().any(|id| self.windows.get(id).is_some_and(|w| w.meta.pid == pid && w.meta.role == WindowRole::Standard));
-        let stage = self
-            .stages
-            .iter()
-            .filter(|s| self.is_shown_space(s.space) && !self.is_active(s.id) && has(&s.windows))
-            .max_by_key(|s| s.last_active)?;
-        self.activated_key(stage.id, pid, None)
-    }
-
-    /// True when an activation of app `pid` leaves macOS on the Desktop shown although the
-    /// app's focused window is on another Desktop, hidden there off every Desktop: the app
-    /// has a window in a stage of a Desktop shown, and macOS counts one of its windows here
-    /// (`lent_here`: one put home for a Dock press, [`Model::dock_home`]) or none on a
-    /// Desktop not shown. Asked only for a focused window the engine keeps off every Desktop
-    /// (Spaces): macOS then goes nowhere, and the activation switches to the app's stage
-    /// here, where the Corner engine (its parked windows counted on their Desktop) and
-    /// Apple's end too. The owner's log of 11-15 06:31:28: VS Code, a window in a stage here,
-    /// its focused window hidden on Desktop 4: the app went to Desktop 4 for it.
-    pub fn activation_stays_here(&self, pid: Pid, lent_here: bool) -> bool {
-        let stage_here = self.windows.values().any(|w| {
-            w.meta.pid == pid
-                && w.meta.role == WindowRole::Standard
-                && !w.sticky
-                && matches!(w.home, Home::Stage(_))
-                && self.is_shown_space(w.space)
-        });
-        stage_here && (lent_here || !self.counted_elsewhere(pid))
-    }
-
-    /// The Desktops not shown that hold a standard window of app `pid` (on every Desktop
-    /// windows left out).
-    fn dock_spaces_elsewhere(&self, pid: Pid) -> Vec<SpaceId> {
-        let mut spaces: Vec<SpaceId> = self
-            .windows
-            .values()
-            .filter(|w| w.meta.pid == pid && w.meta.role == WindowRole::Standard && !w.sticky && !self.is_shown_space(w.space))
-            .map(|w| w.space)
-            .collect();
-        spaces.sort();
-        spaces.dedup();
-        spaces
-    }
-
-    /// The part of [`Model::dock_arrival`] the model alone decides, asked before anything
-    /// costs a query (an app with windows on the Desktop shown only is the common case): the
-    /// setting on, a standard window of app `pid` on a Desktop not shown.
-    pub fn dock_gates(&self, pid: Pid) -> Result<(), &'static str> {
-        if !self.options.settings.switch_to_app_space {
-            return Err("\"switch to a Space with open windows for the application\" is off");
-        }
-        if self.dock_spaces_elsewhere(pid).is_empty() {
-            return Err("the app has no window on another Desktop");
-        }
-        Ok(())
-    }
-
     /// The predicted Desktop arrived with the stage arranged ahead still active: raises its
     /// windows back to front and focuses the window the user went there for (on the Desktop
     /// shown now). When that window is no longer in the stage (closed or moved meanwhile), the
@@ -500,11 +371,40 @@ impl Model {
     /// one left: a fresh empty one, as a reveal's without the reveal), its strip slots,
     /// recency and the stage's key window. Nothing when the Desktop shows now (what shows is
     /// right), or its stages changed since (its active stage is another one, or the stage
-    /// that was active, with windows, is gone).
+    /// that was active, with windows, is gone): [`Model::undo_of`].
     pub fn undo_ahead(&mut self, ahead: &Ahead) -> Vec<Action> {
         let space = ahead.space;
+        match self.undo_of(ahead) {
+            Undo::Nothing => Vec::new(),
+            Undo::Reveal(from) => {
+                let actions = self.reveal_ahead_again(ahead, from);
+                self.restore_key(ahead);
+                actions
+            }
+            Undo::Empty => {
+                let actions = self.empty_ahead_again(ahead);
+                self.restore_key(ahead);
+                actions
+            }
+            Undo::Back => {
+                let mut actions = self.switch_in(space, ahead.stage, ahead.previous, None);
+                actions.retain(|a| !matches!(a, Action::Raise { .. } | Action::Focus { .. }));
+                self.restore_key(ahead);
+                if let Some(s) = self.stage_mut(ahead.previous) {
+                    s.last_active = ahead.recency.0;
+                }
+                self.restore_slots(ahead);
+                actions
+            }
+        }
+    }
+
+    /// What [`Model::undo_ahead`] does for `ahead` as the model stands now: one reading for
+    /// the undo itself and for the model asked as if it were undone ([`Model::base`]).
+    fn undo_of(&self, ahead: &Ahead) -> Undo {
+        let space = ahead.space;
         if self.is_shown_space(space) || self.active.get(&space) != Some(&ahead.stage) {
-            return Vec::new();
+            return Undo::Nothing;
         }
         // Emptied meanwhile (its window closed, or taken as moved to another Desktop), the
         // stage arranged shows nothing already: it stands as the Desktop's empty front. Set
@@ -512,29 +412,24 @@ impl Model {
         // number (a review, 12-02).
         let emptied = self.stage(ahead.stage).is_some_and(|s| s.windows.is_empty());
         if let Some(from) = ahead.reveal_from {
-            if emptied {
-                return Vec::new();
-            }
-            let actions = self.reveal_ahead_again(ahead, from);
-            self.restore_key(ahead);
-            return actions;
+            return if emptied { Undo::Nothing } else { Undo::Reveal(from) };
         }
         if self.stage(ahead.previous).is_none_or(|s| s.space != space) {
-            if !ahead.left_empty || emptied {
-                return Vec::new();
-            }
-            let actions = self.empty_ahead_again(ahead);
-            self.restore_key(ahead);
-            return actions;
+            return if !ahead.left_empty || emptied { Undo::Nothing } else { Undo::Empty };
         }
-        let mut actions = self.switch_in(space, ahead.stage, ahead.previous, None);
-        actions.retain(|a| !matches!(a, Action::Raise { .. } | Action::Focus { .. }));
-        self.restore_key(ahead);
-        if let Some(s) = self.stage_mut(ahead.previous) {
-            s.last_active = ahead.recency.0;
-        }
-        self.restore_slots(ahead);
-        actions
+        Undo::Back
+    }
+
+    /// The Desktops as they stand with `standing`, the arrangement made ahead that stands
+    /// now, undone ([`Base`]); with none, or one whose undo changes nothing
+    /// ([`Model::undo_of`]), as the model has them.
+    pub(super) fn base<'a>(&self, standing: Option<&'a Ahead>) -> Base<'a> {
+        let undone = standing.and_then(|ahead| match self.undo_of(ahead) {
+            Undo::Nothing => None,
+            Undo::Back => Some((ahead, true)),
+            Undo::Reveal(_) | Undo::Empty => Some((ahead, false)),
+        });
+        Base { undone }
     }
 
     /// The key window and recency `ahead`'s stage had before it was arranged.

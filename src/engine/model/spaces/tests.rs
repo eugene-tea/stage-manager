@@ -1381,7 +1381,7 @@ mod arranged_ahead {
     }
 
     use crate::engine::focus_replay::Wanted;
-    use crate::engine::model::Ahead;
+    use crate::engine::model::{Ahead, AppFacts, Ask, How, Said, Stand};
 
     both_engines! {
     #[test]
@@ -1673,36 +1673,53 @@ mod arranged_ahead {
     /// here and shows on Desktop 2; the browser (20) is in front, chat (30) lives on Desktop 2;
     /// the apps were used browser, Mail, chat.
     fn cmd_tab(mac: &Mac, keys: &mut switcher::Switcher, key: switcher::Key, lent: Option<(Pid, WindowId)>) -> Vec<switcher::Act> {
-        use crate::engine::model::AppFacts;
         let heard = keys.hear(key);
         let steps = match heard {
             switcher::Heard::Selected { steps, .. } | switcher::Heard::Released { steps } => steps,
             _ => None,
         };
         let selected = steps.and_then(|s| switcher::predict(&[20, 40, 30], 3, s));
-        switcher::plan(heard, selected, lent, |pid| mac.m.dock_home(pid, AppFacts { active: pid == 20, ..AppFacts::default() }))
+        switcher::plan(heard, selected, lent, |pid| put_home(&mac.m, pid, AppFacts { active: pid == 20, ..AppFacts::default() }))
     }
 
     fn tab(shift: bool) -> switcher::Key {
         switcher::Key::Down { code: switcher::KEY_TAB, cmd: true, shift }
     }
 
+    /// A click on app `pid`'s Dock item answered with nothing to put home
+    /// ([`Model::stand_for`]): the window whose Desktop is to be arranged, or why none (macOS
+    /// stays, or nothing says where it goes).
+    fn slides_to(m: &Model, pid: Pid, facts: AppFacts, said: Option<WindowId>) -> Result<WindowId, &'static str> {
+        match m.stand_for(pid, Ask { how: How::Dock, facts, said: Said::Window(said), lend: false }, None) {
+            Stand::Arrange(window) => Ok(window),
+            Stand::Stay(why) | Stand::Unknown(why) => Err(why),
+            Stand::Home(window) => panic!("window {} to put home with none allowed", window.0),
+        }
+    }
+
+    /// The window to put home for app `pid`, the app itself not asked ([`Model::stand_for`]).
+    fn put_home(m: &Model, pid: Pid, facts: AppFacts) -> Option<WindowId> {
+        match m.stand_for(pid, Ask { how: How::Dock, facts, said: Said::NotAsked, lend: true }, None) {
+            Stand::Home(window) => Some(window),
+            _ => None,
+        }
+    }
+
     both_engines! {
     #[test]
     fn a_dock_click_predicts_the_window_macos_will_show_on_another_desktop() {
-        use crate::engine::model::AppFacts;
         let mut mac = mail_parked_on_desktop_1();
         let none = AppFacts::default();
-        assert_eq!(mac.m.dock_arrival(40, none, Some(w(5))), Ok(w(5)), "its focused window");
-        assert_eq!(mac.m.dock_arrival(40, none, None), Ok(w(5)), "no answer: its stage's key window");
-        assert_eq!(mac.m.dock_arrival(40, none, Some(w(4))), Ok(w(5)), "an answer of another app's window: the key");
-        assert!(mac.m.dock_arrival(99, none, None).is_err(), "not managed (not running)");
-        assert!(mac.m.dock_arrival(40, AppFacts { hidden: true, ..none }, Some(w(5))).is_err(), "hidden");
-        assert!(mac.m.dock_arrival(40, AppFacts { unplaced: true, ..none }, None).is_err(), "no answer, unplaced windows");
-        assert!(mac.m.dock_arrival(40, AppFacts { visible_here: true, ..none }, None).is_err(), "no answer, a window on screen here");
+        assert_eq!(slides_to(&mac.m, 40, none, Some(w(5))), Ok(w(5)), "its focused window");
+        assert_eq!(slides_to(&mac.m, 40, none, None), Ok(w(5)), "no answer: its stage's key window");
+        assert_eq!(slides_to(&mac.m, 40, none, Some(w(4))), Ok(w(5)), "an answer of another app's window: the key");
+        assert!(slides_to(&mac.m, 99, none, None).is_err(), "not managed (not running)");
+        assert!(slides_to(&mac.m, 40, AppFacts { hidden: true, ..none }, Some(w(5))).is_err(), "hidden");
+        assert!(slides_to(&mac.m, 40, AppFacts { unplaced: true, ..none }, None).is_err(), "no answer, unplaced windows");
+        assert!(slides_to(&mac.m, 40, AppFacts { visible_here: true, ..none }, None).is_err(), "no answer, a window on screen here");
         let mut off = mac.m.clone();
         off.set_settings(crate::engine::settings::NativeSettings { switch_to_app_space: false, ..Default::default() });
-        assert!(off.dock_arrival(40, none, Some(w(5))).is_err(), "switching to the app's Space is off");
+        assert!(slides_to(&off, 40, none, Some(w(5))).is_err(), "switching to the app's Space is off");
         let mut everywhere = mail_parked_on_desktop_1();
         everywhere.put(0, 6, 40, "com.example.mail", "Sent");
         everywhere.go(0);
@@ -1711,46 +1728,44 @@ mod arranged_ahead {
             s.sticky = true;
         }
         assert_eq!(
-            everywhere.m.dock_arrival(40, none, Some(w(5))),
+            slides_to(&everywhere.m, 40, none, Some(w(5))),
             Err("the inactive app has a window on every Desktop: macOS activates it here"),
             "a window on every Desktop says so, not \"on the Desktop shown\""
         );
         // A mail window opens on the Desktop shown: with no answer, macOS stays.
         mac.put(1, 7, 40, "com.example.mail", "Drafts");
         mac.go(1);
-        assert!(mac.m.dock_arrival(40, none, None).is_err(), "no answer and a window on the Desktop shown");
+        assert!(slides_to(&mac.m, 40, none, None).is_err(), "no answer and a window on the Desktop shown");
         assert!(
-            mac.m.dock_arrival(40, none, Some(w(5))).is_err(),
+            slides_to(&mac.m, 40, none, Some(w(5))).is_err(),
             "inactive with a window here: macOS activates it here, whatever its answer (run go10)"
         );
-        assert!(mac.m.dock_arrival(40, none, Some(w(7))).is_err(), "its answer names the window here");
+        assert!(slides_to(&mac.m, 40, none, Some(w(7))).is_err(), "its answer names the window here");
     }
 
     #[test]
     fn the_owners_case_an_app_with_a_window_on_each_desktop() {
-        use crate::engine::model::AppFacts;
         // The editor (pid 10): window 1 parked on Desktop 1, window 3 shown on Desktop 2.
         let (mac, _, _) = editor_on_both();
         let none = AppFacts::default();
         assert!(
-            mac.m.dock_arrival(10, none, Some(w(1))).is_err(),
+            slides_to(&mac.m, 10, none, Some(w(1))).is_err(),
             "another app active, the editor's focused window on Desktop 1: macOS stays here (the owner's log 09:55:50, run go10)"
         );
-        assert!(mac.m.dock_arrival(10, none, Some(w(3))).is_err(), "its focused window here: macOS stays");
-        assert!(mac.m.dock_arrival(10, none, None).is_err(), "no answer, a window here: on the safe side, none");
+        assert!(slides_to(&mac.m, 10, none, Some(w(3))).is_err(), "its focused window here: macOS stays");
+        assert!(slides_to(&mac.m, 10, none, None).is_err(), "no answer, a window here: on the safe side, none");
         let active = AppFacts { active: true, ..none };
         assert_eq!(
-            mac.m.dock_arrival(10, active, Some(w(3))),
+            slides_to(&mac.m, 10, active, Some(w(3))),
             Ok(w(1)),
             "the editor active (its focused window here): the click goes to its other Desktop (10-13)"
         );
-        assert!(mac.m.dock_arrival(10, AppFacts { unplaced: true, ..active }, Some(w(3))).is_err(), "active, windows unplaced");
-        assert!(mac.m.dock_arrival(30, active, None).is_err(), "chat lives only here: nothing elsewhere");
+        assert!(slides_to(&mac.m, 10, AppFacts { unplaced: true, ..active }, Some(w(3))).is_err(), "active, windows unplaced");
+        assert!(slides_to(&mac.m, 30, active, None).is_err(), "chat lives only here: nothing elsewhere");
     }
 
     #[test]
     fn an_active_app_on_several_other_desktops_gets_no_prediction() {
-        use crate::engine::model::AppFacts;
         let mut mac = two_desktops();
         mac.put(2, 8, 10, "com.example.editor", "Other notes");
         mac.focused = Some(w(1));
@@ -1760,9 +1775,9 @@ mod arranged_ahead {
         mac.focused = Some(w(3));
         mac.go(1);
         let active = AppFacts { active: true, ..AppFacts::default() };
-        assert!(mac.m.dock_arrival(10, active, Some(w(3))).is_err(), "Desktops 1 and 3: which is next is not known");
+        assert!(slides_to(&mac.m, 10, active, Some(w(3))).is_err(), "Desktops 1 and 3: which is next is not known");
         assert_eq!(
-            mac.m.dock_arrival(10, AppFacts::default(), Some(w(8))),
+            slides_to(&mac.m, 10, AppFacts::default(), Some(w(8))),
             Err("the inactive app has a window on the Desktop shown: macOS activates it here"),
             "not active with window 3 here: macOS activates it here, whatever its answer (run go10)"
         );
@@ -1770,7 +1785,6 @@ mod arranged_ahead {
 
     #[test]
     fn a_window_hidden_here_counts_for_macos_only_under_the_corner_engine() {
-        use crate::engine::model::AppFacts;
         let mac = mail_waiting_here_and_shown_elsewhere();
         let none = AppFacts::default();
         let mail_stage = mac.m.stage_of(w(5));
@@ -1778,23 +1792,23 @@ mod arranged_ahead {
             EngineKind::Corner => {
                 // The parked window is on Desktop 1 (in the corner): macOS activates Mail here.
                 assert_eq!(
-                    mac.m.dock_arrival(40, none, Some(w(6))),
+                    slides_to(&mac.m, 40, none, Some(w(6))),
                     Err("the inactive app has a window on the Desktop shown: macOS activates it here"),
                 );
-                assert_eq!(mac.m.dock_home(40, none), None, "nothing to put home: the parked window counts here");
+                assert_eq!(put_home(&mac.m, 40, none), None, "nothing to put home: the parked window counts here");
             }
             EngineKind::Spaces => {
                 // Window 5 is in a stage Space, on no Desktop: macOS counts Mail on Desktop 2
                 // only, and its focused window there is where the click goes.
-                assert_eq!(mac.m.dock_arrival(40, none, Some(w(6))), Ok(w(6)), "macOS goes to Desktop 2 for window 6");
-                assert_eq!(mac.m.dock_home(40, none), Some(w(5)), "window 5 goes home before the release, so macOS stays");
+                assert_eq!(slides_to(&mac.m, 40, none, Some(w(6))), Ok(w(6)), "macOS goes to Desktop 2 for window 6");
+                assert_eq!(put_home(&mac.m, 40, none), Some(w(5)), "window 5 goes home before the release, so macOS stays");
                 assert_eq!(mac.m.stage_of(w(5)), mail_stage);
                 assert!(mac.m.activation_stays_here(40, true), "window 5 put home: macOS counts Mail here");
                 assert!(!mac.m.activation_stays_here(40, false), "window 6 counted on Desktop 2: macOS goes there");
-                assert_eq!(mac.m.dock_home(40, AppFacts { active: true, ..none }), None, "active: its click goes elsewhere");
-                assert_eq!(mac.m.dock_home(40, AppFacts { hidden: true, ..none }), None, "hidden");
-                assert_eq!(mac.m.dock_home(40, AppFacts { visible_here: true, ..none }), None, "on screen here");
-                assert_eq!(mac.m.dock_home(20, none), None, "the browser has nothing on another Desktop");
+                assert_eq!(put_home(&mac.m, 40, AppFacts { active: true, ..none }), None, "active: its click goes elsewhere");
+                assert_eq!(put_home(&mac.m, 40, AppFacts { hidden: true, ..none }), None, "hidden");
+                assert_eq!(put_home(&mac.m, 40, AppFacts { visible_here: true, ..none }), None, "on screen here");
+                assert_eq!(put_home(&mac.m, 20, none), None, "the browser has nothing on another Desktop");
             }
             EngineKind::Apple => unreachable!("the engine matrix runs the Corner and Spaces engines"),
         }
@@ -1802,7 +1816,6 @@ mod arranged_ahead {
 
     #[test]
     fn an_app_hidden_everywhere_with_a_stage_here_stays_here() {
-        use crate::engine::model::AppFacts;
         // VS Code at 06:31:28 (11-15): a stage here, its focused window hidden in an inactive
         // stage of Desktop 2.
         let mut mac = mail_waiting_here_and_shown_elsewhere();
@@ -1814,9 +1827,9 @@ mod arranged_ahead {
         mac.go(0);
         assert!(mac.parked(5));
         let none = AppFacts::default();
-        let prediction = mac.m.dock_arrival(40, none, Some(w(6)));
+        let prediction = slides_to(&mac.m, 40, none, Some(w(6)));
         assert!(prediction.is_err(), "macOS stays either way: {prediction:?}");
-        assert_eq!(mac.m.dock_home(40, none), None, "nothing counted elsewhere: nothing to put home");
+        assert_eq!(put_home(&mac.m, 40, none), None, "nothing counted elsewhere: nothing to put home");
         match mac.m.options().engine {
             EngineKind::Corner => assert_eq!(prediction, Err("the inactive app has a window on the Desktop shown: macOS activates it here")),
             EngineKind::Spaces => {
@@ -2071,7 +2084,7 @@ mod arranged_ahead {
     #[test]
     fn a_dock_click_arranges_the_desktop_the_slide_shows_and_the_arrival_confirms_it() {
         let mut mac = mail_parked_on_desktop_1();
-        let window = mac.m.dock_arrival(40, Default::default(), Some(w(5))).expect("predicted");
+        let window = slides_to(&mac.m, 40, Default::default(), Some(w(5))).expect("predicted");
         let (ahead, actions) = mac.m.arrange_ahead(window, None).expect("arranged");
         mac.run(actions);
         assert!(!mac.parked(5) && mac.parked(2), "Desktop 1 arranged before it shows");
@@ -2289,7 +2302,7 @@ mod arranged_ahead {
     fn a_dock_click_to_an_app_in_a_card_of_a_desktop_showing_nothing_arranges_it() {
         let (mut mac, browser) = emptied_desktop_1();
         let space = mac.m.space_of(w(2)).expect("Desktop 1");
-        let window = mac.m.dock_arrival(20, Default::default(), Some(w(2))).expect("predicted");
+        let window = slides_to(&mac.m, 20, Default::default(), Some(w(2))).expect("predicted");
         assert_eq!(window, w(2));
         let arranged = mac.m.arrange_ahead(window, None);
         assert!(arranged.is_ok(), "the Desktop showing nothing is arranged for the window: {:?}", arranged.as_ref().err());
@@ -2671,6 +2684,464 @@ mod arranged_ahead {
         let a = mac.m.app_activated(10, &obs);
         mac.run(a);
         assert!(mac.m.switch_undo(before).is_none(), "the editor's stage was in front: no switch");
+    }
+    }
+
+    // ----- the one question (round switcher-rework, 12-04) ---------------------------------
+
+    /// Every ask worth telling apart for the windows `ids`: both ways macOS is asked, every
+    /// combination of the platform's facts, the app not asked, asked with no answer, naming
+    /// each window and one nobody knows, with and without a window to put home.
+    fn every_ask(ids: &[u32]) -> Vec<Ask> {
+        let mut said = vec![Said::NotAsked, Said::Window(None), Said::Window(Some(w(999)))];
+        said.extend(ids.iter().map(|id| Said::Window(Some(w(*id)))));
+        let mut asks = Vec::new();
+        for how in [How::Switcher, How::Dock] {
+            for bits in 0..16u8 {
+                let facts = AppFacts { hidden: bits & 1 != 0, unplaced: bits & 2 != 0, active: bits & 4 != 0, visible_here: bits & 8 != 0 };
+                for said in &said {
+                    for lend in [true, false] {
+                        asks.push(Ask { how, facts, said: *said, lend });
+                    }
+                }
+            }
+        }
+        asks
+    }
+
+    /// The owner's Desktops of 12-04, from Desktop 1: Mail (40) has window 5 in a card here
+    /// and window 6 in front on Desktop 2; chat's only window (4) waits in a card of
+    /// Desktop 2; the browser (2) is in front here.
+    fn mail_on_both_and_chat_in_a_card_there() -> Mac {
+        let mac = mail_waiting_here_and_shown_elsewhere();
+        let there = mac.m.space_of(w(6)).expect("Desktop 2");
+        assert_eq!(mac.m.active_stage_in(there), mac.m.stage_of(w(6)), "Mail's stage in front on Desktop 2");
+        assert!(mac.m.window(w(4)).is_some_and(|x| x.parked) && mac.m.stage_of(w(4)) != mac.m.stage_of(w(6)), "chat waits in a card there");
+        mac
+    }
+
+    /// Desktop 1 (not shown) with three stages used in turn: the editor's window 1, then
+    /// Mail's 5, then the browser's 2 with the editor's second window 7 opened beside it;
+    /// Desktop 2 shown, with the editor's window 3 and chat.
+    fn three_stages_on_desktop_1() -> Mac {
+        let mut mac = two_desktops();
+        mac.put(0, 5, 40, "com.example.mail", "Inbox");
+        mac.focused = Some(w(1));
+        mac.go(0);
+        for id in [5, 2] {
+            let stage = mac.m.stage_of(w(id)).expect("its stage");
+            mac.click(stage);
+        }
+        mac.open(7, 10, "com.example.editor");
+        mac.focused = Some(w(3));
+        mac.go(1);
+        mac.elsewhere.clear();
+        mac
+    }
+
+    /// Desktop 1 (not shown) with the editor's windows 1 and 7 in a stage each, 7's the one
+    /// used last, and the browser's stage in front; Desktop 2 shown, the editor's window 3
+    /// there. Under either engine an arrangement for window 1 changes which of the editor's
+    /// stages there was used last.
+    fn the_editor_in_two_stages_of_desktop_1() -> Mac {
+        let mut mac = two_desktops();
+        mac.put(0, 7, 10, "com.example.editor", "More notes");
+        mac.focused = Some(w(1));
+        mac.go(0);
+        let obs = mac.obs();
+        let a = mac.m.send_window(w(7), Target::New, &obs);
+        mac.run(a);
+        for id in [1, 7, 2] {
+            let stage = mac.m.stage_of(w(id)).expect("its stage");
+            mac.click(stage);
+        }
+        assert_ne!(mac.m.stage_of(w(1)), mac.m.stage_of(w(7)), "a stage each");
+        mac.focused = Some(w(3));
+        mac.go(1);
+        mac.elsewhere.clear();
+        mac
+    }
+
+    /// Mail's window 5 in a card here and its window 6 in a card of Desktop 2 (chat's stage in
+    /// front there): under the Spaces engine macOS counts Mail on no Desktop, until Desktop 2
+    /// is arranged for window 6.
+    fn mail_in_a_card_on_each_desktop() -> Mac {
+        let mut mac = mail_waiting_here_and_shown_elsewhere();
+        mac.go(1);
+        let chat = mac.m.stage_of(w(4)).expect("chat stage");
+        mac.click(chat);
+        mac.focused = Some(w(2));
+        mac.go(0);
+        assert!(mac.parked(5) && mac.parked(6));
+        mac.elsewhere.clear();
+        mac
+    }
+
+    /// Desktop 1 (not shown) with the editor's windows 1 and 7 in one stage, 1 its key
+    /// window, behind the browser's stage; Desktop 2 shown. An arrangement for window 7
+    /// makes it the stage's key.
+    fn the_editors_two_windows_in_one_stage_of_desktop_1() -> Mac {
+        let mut mac = two_desktops();
+        mac.put(0, 7, 10, "com.example.editor", "More notes");
+        mac.focused = Some(w(1));
+        mac.go(0);
+        let editor = mac.m.stage_of(w(1)).expect("editor stage");
+        assert_eq!(mac.m.stage_of(w(7)), Some(editor), "the editor's windows share a stage");
+        mac.click(editor);
+        mac.focused = Some(w(1));
+        let browser = mac.m.stage_of(w(2)).expect("browser stage");
+        mac.click(browser);
+        assert_eq!(mac.m.stage(editor).and_then(|s| s.key), Some(w(1)), "left with window 1 its key");
+        mac.focused = Some(w(3));
+        mac.go(1);
+        mac.elsewhere.clear();
+        mac
+    }
+
+    /// Three Desktops, the second shown with chat alone: the editor's window 1 in front on
+    /// Desktop 1 with the browser's in a card there, and its window 8 in front on Desktop 3,
+    /// visited after. An arrangement for the browser's window leaves the editor's stage of
+    /// Desktop 1, which reads as used last from then on.
+    fn the_editor_in_front_on_two_other_desktops() -> Mac {
+        let mut mac = Mac::new();
+        mac.put(0, 1, 10, "com.example.editor", "Work notes");
+        mac.put(0, 2, 20, "com.example.browser", "Work wiki");
+        mac.put(1, 4, 30, "com.example.chat", "Family");
+        mac.put(2, 8, 10, "com.example.editor", "Other notes");
+        mac.focused = Some(w(2));
+        mac.go(0);
+        let editor = mac.m.stage_of(w(1)).expect("editor stage");
+        mac.click(editor);
+        mac.focused = Some(w(8));
+        mac.go(2);
+        mac.focused = Some(w(4));
+        mac.go(1);
+        assert!(mac.parked(2) && !mac.parked(1) && !mac.parked(8));
+        mac.elsewhere.clear();
+        mac
+    }
+
+    /// A world by its name, made anew at each call.
+    type World = (&'static str, fn() -> Mac);
+
+    /// The worlds the base-state property is tried on.
+    fn worlds() -> Vec<World> {
+        vec![
+            ("the editor on both Desktops", || editor_on_both().0),
+            ("Mail in a card of Desktop 1", mail_parked_on_desktop_1),
+            ("Mail waiting here and shown elsewhere", mail_waiting_here_and_shown_elsewhere),
+            ("three stages on Desktop 1", three_stages_on_desktop_1),
+            ("the editor in two stages of Desktop 1", the_editor_in_two_stages_of_desktop_1),
+            ("the editor's two windows in one stage of Desktop 1", the_editors_two_windows_in_one_stage_of_desktop_1),
+            ("the editor in front on two other Desktops", the_editor_in_front_on_two_other_desktops),
+            ("Mail in a card on each Desktop", mail_in_a_card_on_each_desktop),
+            ("Desktop 1 left showing nothing", || emptied_desktop_1().0),
+            ("Desktop 1 left showing nothing, Mail in a card there", || emptied_desktop_1_with(&[(5, 40, "com.example.mail")]).0),
+            ("a reveal on Desktop 1", || revealed_on_desktop_1().0),
+        ]
+    }
+
+    both_engines! {
+    /// Each arm, with its reason where it has one, from the Desktops of the owner's logs
+    /// the parts were written for.
+    #[test]
+    fn the_one_question_answers_stay_home_arrange_or_unknown() {
+        let none = AppFacts::default();
+        let spaces = engine() == Some(EngineKind::Spaces);
+        let ask = |how, facts, said| Ask { how, facts, said: Said::Window(said), lend: true };
+        let dock = |facts, said| ask(How::Dock, facts, said);
+
+        // Mail's only window waits in a card of Desktop 1; Desktop 2 is shown.
+        let mac = mail_parked_on_desktop_1();
+        let m = &mac.m;
+        // Arrange: macOS will slide to Desktop 1 for it, by a click or by ⌘'s release alike.
+        assert_eq!(m.stand_for(40, dock(none, Some(w(5))), None), Stand::Arrange(w(5)), "the window it names");
+        assert_eq!(m.stand_for(40, ask(How::Switcher, none, Some(w(5))), None), Stand::Arrange(w(5)), "the same from the switcher");
+        assert_eq!(m.stand_for(40, dock(none, None), None), Stand::Arrange(w(5)), "no answer: its stage's key window");
+        assert_eq!(m.stand_for(40, Ask { lend: false, ..dock(none, Some(w(5))) }, None), Stand::Arrange(w(5)), "nothing to put home changes nothing here");
+        // Stay: macOS has no reason to leave.
+        assert_eq!(m.stand_for(99, dock(none, None), None), Stand::Stay("the app has no window on another Desktop"), "an app the model does not know");
+        assert_eq!(m.stand_for(30, dock(none, Some(w(4))), None), Stand::Stay("the app has no window on another Desktop"), "chat lives here only");
+        let mut off = m.clone();
+        off.set_settings(crate::engine::settings::NativeSettings { switch_to_app_space: false, ..Default::default() });
+        assert_eq!(
+            off.stand_for(40, dock(none, Some(w(5))), None),
+            Stand::Stay("\"switch to a Space with open windows for the application\" is off"),
+            "macOS never changes Desktops for an app"
+        );
+        assert_eq!(
+            m.stand_for(40, dock(AppFacts { visible_here: true, ..none }, Some(w(5))), None),
+            Stand::Stay("the inactive app has a window on the Desktop shown: macOS activates it here"),
+            "a window of it on screen here that the model does not place"
+        );
+        // The app in front: ⌘ let go on it changes nothing; a click on its Dock item goes to
+        // its other Desktop.
+        let active = AppFacts { active: true, ..none };
+        assert_eq!(
+            m.stand_for(10, ask(How::Switcher, active, Some(w(3))), None),
+            Stand::Stay("the app is the one in front: ⌘ let go on it changes nothing"),
+            "the editor, in front here with a window on Desktop 1"
+        );
+        assert_eq!(m.stand_for(10, dock(active, Some(w(3))), None), Stand::Arrange(w(1)), "a click on it: its window on the other Desktop");
+        // Unknown: nothing says where macOS goes.
+        assert_eq!(m.stand_for(40, dock(AppFacts { hidden: true, ..none }, Some(w(5))), None), Stand::Unknown("the app is hidden"));
+        assert_eq!(
+            m.stand_for(40, dock(AppFacts { unplaced: true, ..none }, None), None),
+            Stand::Unknown("the app did not answer, and has windows not placed (minimized, or on a Desktop not visited)")
+        );
+        assert_eq!(
+            m.stand_for(10, dock(AppFacts { unplaced: true, ..active }, Some(w(3))), None),
+            Stand::Unknown("the active app has windows not placed: which Desktop is next is not known")
+        );
+        assert_eq!(
+            m.stand_for(40, Ask { said: Said::NotAsked, ..dock(none, None) }, None),
+            Stand::Unknown("the app was not asked which window it shows"),
+            "its own word decides, and it was not asked"
+        );
+
+        // Mail waits in a card here and shows a window on Desktop 2.
+        let mac = mail_waiting_here_and_shown_elsewhere();
+        let m = &mac.m;
+        let not_asked = Ask { said: Said::NotAsked, ..dock(none, None) };
+        if spaces {
+            // Home: its window here is on no Desktop, and macOS would go to Desktop 2.
+            assert_eq!(m.stand_for(40, dock(none, Some(w(6))), None), Stand::Home(w(5)), "its stage's window here, whatever it names");
+            assert_eq!(m.stand_for(40, not_asked, None), Stand::Home(w(5)), "the window to put home needs no word of the app");
+            assert_eq!(m.stand_for(40, Ask { how: How::Switcher, ..not_asked }, None), Stand::Home(w(5)), "the same from the switcher");
+            // None can be put home: where macOS goes with none.
+            assert_eq!(m.stand_for(40, Ask { lend: false, ..dock(none, Some(w(6))) }, None), Stand::Arrange(w(6)), "to its window on Desktop 2");
+            assert_eq!(
+                m.stand_for(40, Ask { lend: false, ..dock(none, Some(w(5))) }, None),
+                Stand::Unknown("the app's focused window is on the Desktop shown"),
+                "it names its window here, which macOS counts on no Desktop"
+            );
+            assert_eq!(m.stand_for(40, Ask { lend: false, ..not_asked }, None), Stand::Unknown("the app was not asked which window it shows"));
+        } else {
+            // The parked window is on Desktop 1, in the corner: macOS counts Mail here.
+            let here = Stand::Stay("the inactive app has a window on the Desktop shown: macOS activates it here");
+            assert_eq!(m.stand_for(40, dock(none, Some(w(6))), None), here);
+            assert_eq!(m.stand_for(40, not_asked, None), here);
+        }
+        // Mail in front (its window on Desktop 2 was the one used): a click goes there, ⌘
+        // let go on it nowhere; nothing is put home for the app in front.
+        assert_eq!(m.stand_for(40, dock(active, Some(w(5))), None), Stand::Arrange(w(6)));
+        assert_eq!(m.stand_for(40, ask(How::Switcher, active, Some(w(5))), None), Stand::Stay("the app is the one in front: ⌘ let go on it changes nothing"));
+
+        // Mail's window on Desktop 2 goes into a card there too: macOS counts none of its
+        // windows anywhere under the Spaces engine, and one here under the Corner engine.
+        let mut mac = mail_waiting_here_and_shown_elsewhere();
+        mac.go(1);
+        let chat = mac.m.stage_of(w(4)).expect("chat stage");
+        mac.click(chat);
+        mac.focused = Some(w(2));
+        mac.go(0);
+        let stays = mac.m.stand_for(40, dock(none, Some(w(6))), None);
+        if spaces {
+            assert_eq!(stays, Stand::Stay("the inactive app's windows are all hidden off every Desktop: macOS stays, its activation switches here"));
+        } else {
+            assert_eq!(stays, Stand::Stay("the inactive app has a window on the Desktop shown: macOS activates it here"));
+        }
+
+        // The editor in front with windows on two other Desktops: which is next is not known.
+        let mut mac = two_desktops();
+        mac.put(2, 8, 10, "com.example.editor", "Other notes");
+        for (id, desk) in [(1, 0), (8, 2), (3, 1)] {
+            mac.focused = Some(w(id));
+            mac.go(desk);
+        }
+        assert_eq!(mac.m.stand_for(10, dock(active, Some(w(3))), None), Stand::Unknown("the active app's windows are on several other Desktops"));
+
+        // A window of Mail on every Desktop: macOS activates it wherever it is.
+        let mut mac = mail_parked_on_desktop_1();
+        mac.put(0, 6, 40, "com.example.mail", "Sent");
+        mac.go(0);
+        mac.go(1);
+        mac.m.windows.get_mut(&w(6)).expect("managed").sticky = true;
+        assert_eq!(mac.m.stand_for(40, dock(none, Some(w(5))), None), Stand::Stay("the inactive app has a window on every Desktop: macOS activates it here"));
+    }
+
+    /// The owner's log of 12-04, at the model: ⌘Tab passes over chat (Desktop 2 arranged for
+    /// its window, Mail's window in front there hidden) and comes back to Mail. Asked of
+    /// the Desktops as they stood, Mail was counted on no other Desktop: nothing to put
+    /// home, "macOS stays", and macOS slid at ⌘'s release, the undo having put Mail's window
+    /// back by then. Asked of the base, with the arrangement handed in, the answer is the
+    /// one given once it is undone, and the one given before it was made.
+    #[test]
+    fn an_app_is_answered_as_if_the_desktop_arranged_for_another_were_undone() {
+        let none = AppFacts::default();
+        let mut mac = mail_on_both_and_chat_in_a_card_there();
+        let home = Ask { how: How::Switcher, facts: none, said: Said::NotAsked, lend: true };
+        let slide = Ask { how: How::Switcher, facts: none, said: Said::Window(Some(w(6))), lend: false };
+        let before = (mac.m.stand_for(40, home, None), mac.m.stand_for(40, slide, None));
+        // The switcher selects chat: Desktop 2 is arranged for its window.
+        assert_eq!(mac.m.stand_for(30, slide, None), Stand::Arrange(w(4)), "chat's window is on Desktop 2 only");
+        let (ahead, actions) = mac.m.arrange_ahead(w(4), None).expect("arranged for chat");
+        mac.run(actions);
+        assert!(mac.parked(6) && !mac.parked(4), "Mail's window there is hidden behind chat's");
+        // The selection comes back to Mail, the arrangement for chat still standing.
+        let standing = (mac.m.stand_for(40, home, None), mac.m.stand_for(40, slide, None));
+        let base = (mac.m.stand_for(40, home, Some(&ahead)), mac.m.stand_for(40, slide, Some(&ahead)));
+        let mut undone = mac.m.clone();
+        undone.undo_ahead(&ahead);
+        let after = (undone.stand_for(40, home, None), undone.stand_for(40, slide, None));
+        assert_eq!(base, after, "asked of the base: as asked once the arrangement is undone");
+        assert_eq!(base, before, "and as asked before it was made");
+        match mac.m.options().engine {
+            EngineKind::Spaces => {
+                assert_eq!(base, (Stand::Home(w(5)), Stand::Arrange(w(6))), "Mail's window here goes home (and with none to put home macOS would slide)");
+                let all_hidden = Stand::Stay("the inactive app's windows are all hidden off every Desktop: macOS stays, its activation switches here");
+                assert_eq!(standing, (all_hidden, all_hidden), "as it stood on 12-04: nothing put home, and macOS slid once the undo ran");
+            }
+            // Its parked window here is on its Desktop: macOS stays for it whatever stands.
+            EngineKind::Corner => {
+                let here = Stand::Stay("the inactive app has a window on the Desktop shown: macOS activates it here");
+                assert_eq!((base, standing), ((here, here), (here, here)));
+            }
+            EngineKind::Apple => unreachable!("the engine matrix runs the Corner and Spaces engines"),
+        }
+        // Chat itself, its own arrangement handed in: the answer that made it.
+        assert_eq!(mac.m.stand_for(30, slide, Some(&ahead)), Stand::Arrange(w(4)));
+        // Once Desktop 2 shows, the arrangement is what the user sees and its undo does
+        // nothing: handed in or not, the answers are those of the Desktops as they stand.
+        mac.shown = 1;
+        mac.focused = Some(w(4));
+        mac.arrive();
+        for pid in [20, 30, 40] {
+            for ask in every_ask(&[2, 4, 5, 6]) {
+                assert_eq!(mac.m.stand_for(pid, ask, Some(&ahead)), mac.m.stand_for(pid, ask, None), "app {pid}, {ask:?}");
+            }
+        }
+    }
+
+    /// The base-state property itself, on every world here and every arrangement that can
+    /// be made in it: whatever app is asked for and whatever was read for it, the answer
+    /// with the arrangement handed in is the answer after its undo, with nothing handed in,
+    /// and the answer before it was made. The same once the window arranged for is gone (the
+    /// stage arranged left empty: an undo then changes nothing, or brings the stage left
+    /// back), and once another stage stands in front there (a second arrangement over the
+    /// first: the first one's undo changes nothing any more).
+    #[test]
+    fn asked_of_the_base_every_answer_is_the_one_after_the_undo() {
+        /// What became of the arrangement before the apps are asked.
+        #[derive(Debug, Clone, Copy, PartialEq)]
+        enum Then {
+            Stands,
+            WindowGone,
+            /// Another window of its Desktop arranged for over it.
+            Over(u32),
+        }
+        let (mut arrangements, mut moved) = (0, 0);
+        for (name, world) in worlds() {
+            let ids: Vec<u32> = world().wins.keys().copied().collect();
+            let mut pids: Vec<Pid> = world().wins.values().map(|(_, _, meta)| meta.pid).collect();
+            pids.push(99);
+            pids.sort_unstable();
+            pids.dedup();
+            let asks = every_ask(&ids);
+            let thens: Vec<Then> = [Then::Stands, Then::WindowGone].into_iter().chain(ids.iter().map(|id| Then::Over(*id))).collect();
+            for id in &ids {
+                for then in &thens {
+                    let mut mac = world();
+                    let before = mac.m.clone();
+                    let Ok((ahead, actions)) = mac.m.arrange_ahead(w(*id), None) else { continue };
+                    mac.run(actions);
+                    match *then {
+                        Then::Stands => {}
+                        Then::WindowGone => {
+                            let a = mac.m.remove_window(ahead.window);
+                            mac.run(a);
+                        }
+                        Then::Over(other) => {
+                            let Ok((_, actions)) = mac.m.arrange_ahead(w(other), None) else { continue };
+                            mac.run(actions);
+                        }
+                    }
+                    arrangements += 1;
+                    let mut undone = mac.m.clone();
+                    undone.undo_ahead(&ahead);
+                    for pid in &pids {
+                        for ask in &asks {
+                            let base = mac.m.stand_for(*pid, *ask, Some(&ahead));
+                            assert_eq!(base, undone.stand_for(*pid, *ask, None), "{name}, arranged for window {id} ({then:?}), app {pid}, {ask:?}");
+                            if *then == Then::Stands {
+                                assert_eq!(base, before.stand_for(*pid, *ask, None), "{name}, arranged for window {id}, app {pid}, {ask:?}: not as before the arrangement");
+                            }
+                            moved += usize::from(base != mac.m.stand_for(*pid, *ask, None));
+                        }
+                    }
+                }
+            }
+        }
+        println!("{arrangements} arrangements, {moved} answers that differ between the base and the Desktops as they stood");
+        assert!(arrangements >= 40, "the worlds allow arrangements: {arrangements}");
+        // Not a property of nothing: an arrangement standing moves answers, under the Spaces
+        // engine by the windows macOS counts and under either by the stage used last.
+        assert!(moved > 0, "no answer differed between the base and the Desktops as they stood");
+    }
+
+    /// A window put home for one app changes no other app's answer: the model counts it
+    /// hidden all along, and what the platform reads for another app (a window of that app
+    /// on screen here) does not see it. The facts are read off the fake Mac as the platform
+    /// reads them off the window list. For the lend's own app that read does see the window
+    /// put home: it is on screen here, so macOS stays (the callers do not ask again for an
+    /// app while the switcher's lend stands for it, `switcher::plan`).
+    #[test]
+    fn a_window_put_home_for_another_app_changes_no_answer() {
+        /// An app's facts as the platform reads them: a window of it on screen here, out of
+        /// the park corner.
+        fn read(mac: &Mac, pid: Pid) -> AppFacts {
+            let visible_here = mac.wins.iter().any(|(id, (_, frame, meta))| meta.pid == pid && mac.on_screen(*id) && !parked_at(*frame));
+            AppFacts { visible_here, ..AppFacts::default() }
+        }
+        fn answers(mac: &Mac, pids: &[Pid]) -> Vec<Stand> {
+            let ids: Vec<u32> = mac.wins.keys().copied().collect();
+            let mut out = Vec::new();
+            for pid in pids {
+                for how in [How::Switcher, How::Dock] {
+                    for said in [Said::NotAsked, Said::Window(None)].into_iter().chain(ids.iter().map(|id| Said::Window(Some(w(*id))))) {
+                        for lend in [true, false] {
+                            out.push(mac.m.stand_for(*pid, Ask { how, facts: read(mac, *pid), said, lend }, None));
+                        }
+                    }
+                }
+            }
+            out
+        }
+        let mut mac = mail_on_both_and_chat_in_a_card_there();
+        // The editor too has a window in a card here and one on Desktop 2.
+        mac.put(1, 7, 10, "com.example.editor", "Home notes");
+        mac.go(1);
+        mac.open(8, 10, "com.example.editor");
+        let mail_there = mac.m.stage_of(w(6)).expect("Mail's stage on Desktop 2");
+        mac.click(mail_there);
+        mac.focused = Some(w(2));
+        mac.go(0);
+        mac.wins.get_mut(&8).expect("window").0 = Some(0);
+        mac.go(0);
+        let browser = mac.m.stage_of(w(2)).expect("browser stage");
+        mac.click(browser);
+        let others = [10, 20, 30, 99];
+        let before = answers(&mac, &others);
+        let mail_before = mac.m.stand_for(40, Ask { how: How::Dock, facts: read(&mac, 40), said: Said::NotAsked, lend: true }, None);
+        if mac.m.options().engine != EngineKind::Spaces {
+            // The Corner engine lends nothing: its hidden windows are on their Desktop.
+            assert!(!matches!(mail_before, Stand::Home(_)));
+            return;
+        }
+        assert_eq!(mail_before, Stand::Home(w(5)));
+        // Mail's window is put home, as the engine does it: on its Desktop, the model untouched.
+        assert!(mac.stage_space.remove(&5), "it waited in its stage Space");
+        assert!(mac.m.window(w(5)).is_some_and(|x| x.parked), "still counted hidden");
+        assert_eq!(answers(&mac, &others), before, "with Mail's window home: the other apps' answers as before");
+        assert_eq!(
+            mac.m.stand_for(40, Ask { how: How::Dock, facts: read(&mac, 40), said: Said::NotAsked, lend: true }, None),
+            Stand::Stay("the inactive app has a window on the Desktop shown: macOS activates it here"),
+            "Mail itself, read as the platform reads it: its window put home is on screen here"
+        );
+        // Taken back.
+        mac.stage_space.insert(5);
+        assert_eq!(answers(&mac, &others), before, "and after the take-back");
+        assert_eq!(mac.m.stand_for(40, Ask { how: How::Dock, facts: read(&mac, 40), said: Said::NotAsked, lend: true }, None), Stand::Home(w(5)));
     }
     }
 }

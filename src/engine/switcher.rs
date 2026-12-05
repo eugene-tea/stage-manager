@@ -6,7 +6,7 @@
 //! on, ⌘Tab to an app whose windows here all wait in stage Spaces, while it has a window on
 //! another Desktop, takes macOS to that Desktop; the switch then brings the stage here and
 //! macOS slides back (S3d gap 5). A Dock click has the same shape and is answered at its
-//! press ([`crate::engine::model::Model::dock_home`]: the stage's window put home before the
+//! press ([`crate::engine::model::Model::stand_for`]: the stage's window put home before the
 //! release). ⌘Tab has no press, but the switcher shows while ⌘ is held and the app selected
 //! is activated at ⌘'s release: while the switcher shows, the app it selects is known, and
 //! its stage's window can be put home the same way before the release.
@@ -36,7 +36,7 @@
 //! An app with no window on the Desktop shown and one on another makes macOS slide there at
 //! ⌘'s release, and Apple's Stage Manager slides that Desktop in with the app's stage in
 //! front. While the switcher shows the app is known, so that Desktop is arranged then, as at
-//! a Dock press ([`crate::engine::model::Model::dock_arrival`] says whether macOS will
+//! a Dock press ([`crate::engine::model::Model::stand_for`] says whether macOS will
 //! slide), under every engine: [`plan_ahead`] arranges for the app selected
 //! ([`AheadAct::Arrange`]), undoes it when the selection moves on, at Escape or when the
 //! keys lose the switcher ([`AheadAct::Undo`]), and lets it stand at ⌘'s release on that app
@@ -419,7 +419,7 @@ pub enum Act {
 /// The acts for `heard`, with `selected` the app the switcher selects now (the Dock's answer,
 /// else [`predict`]'s; `None`: not known), `lent` the app and window put home for the
 /// switcher so far, and `home` the window to put home for an app, if any
-/// ([`crate::engine::model::Model::dock_home`]: under the Corner engine never).
+/// ([`crate::engine::model::Stand::Home`]: under the Corner engine never).
 pub fn plan(heard: Heard, selected: Option<Pid>, lent: Option<(Pid, WindowId)>, home: impl FnOnce(Pid) -> Option<WindowId>) -> Vec<Act> {
     let back = |why| lent.map(|(_, window)| Act::TakeBack { window, why });
     match heard {
@@ -479,6 +479,9 @@ pub enum AheadAct {
 /// ⌘'s release). The caller carries this out, then asks both plans with nothing arranged;
 /// [`plan_ahead`]'s own undo on a selection is then never needed. `None` for every other
 /// `heard`: no question is asked there, and the undo keeps its place after the lend's acts.
+/// Since round switcher-rework the answers themselves no longer need it: the model answers
+/// for the Desktops with the switcher's arrangement undone, standing or not
+/// ([`crate::engine::model::Model::stand_for`]). It stays for the order of the acts.
 pub fn undo_first(heard: Heard, selected: Option<Pid>, arranged: Option<(Pid, WindowId)>) -> Option<AheadAct> {
     match (heard, arranged) {
         (Heard::Selected { .. }, Some((pid, _))) if selected != Some(pid) => Some(AheadAct::Undo { why: "the switcher's selection moved on" }),

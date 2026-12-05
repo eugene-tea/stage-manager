@@ -1,5 +1,5 @@
 //! ⌘Tab's switcher on the WM thread (round cmd-tab): the app it selects gets its stage's
-//! window put home before ⌘'s release, as a Dock press does ([`Model::dock_home`]); and,
+//! window put home before ⌘'s release, as a Dock press does ([`Model::stand_for`]); and,
 //! under every engine, the Desktop macOS will slide to for it arranged before the release,
 //! as a Dock press does too (round arranged-ahead, below).
 //!
@@ -53,8 +53,9 @@
 //! it counts as the release when ⌘'s own release is not heard within
 //! [`switcher::GONE_WAIT`]. Both waits run on the fast tick, armed only then. The
 //! tick asks the live modifiers only while the switcher is up (a release the monitor
-//! missed). The Corner engine: [`Model::dock_home`] answers nothing, nothing is put
-//! home; the switcher is followed all the same, for the Desktop arranged ahead.
+//! missed). The Corner engine: [`Model::stand_for`] never names a window to put home,
+//! nothing is put home; the switcher is followed all the same, for the Desktop arranged
+//! ahead.
 //!
 //! **The Desktop arranged ahead** (round arranged-ahead; audit engine-uniformity 11-25, H5;
 //! the rules are [`switcher::plan_ahead`]'s and its module's). An app selected whose windows
@@ -62,7 +63,7 @@
 //! Desktop was arranged when it arrived (the Corner engine: at the Space change's notice,
 //! the stage left in view through the slide; the Spaces engine: at the activation, the app
 //! asked its focused window first). Now the selection is asked what a Dock press is
-//! ([`Controller::app_asked`], [`Model::dock_arrival`]; never for the app in front, on which
+//! ([`Controller::app_asked`], [`Model::stand_for`]; never for the app in front, on which
 //! ⌘'s release changes nothing), and the Desktop it names is arranged at once
 //! ([`Controller::arrange_for_switcher`]): from the first Tab's guess, corrected by the
 //! Dock's list. It is undone when the selection moves on (before the app selected next is
@@ -100,7 +101,17 @@
 //! [`switcher::UNREAD_WAIT`]); a guess from the keys there took the window put home back as
 //! the click activated its app, and macOS slid to the other Desktop and back (live 11-18).
 //!
-//! [`Model::dock_home`]: crate::engine::model::Model::dock_home
+//! **One question** (round switcher-rework, 12-04). The window to put home and the Desktop
+//! to arrange are two arms of one answer ([`Model::stand_for`]: stay, put this window home,
+//! arrange for this window, or unknown), asked here in the two places it was asked in
+//! parts: [`Controller::switcher_home`] with what is read without the app's own word (a
+//! window list; the first Tab's lend must not wait for the app), then, with nothing put
+//! home, [`Controller::switcher_slides_to`] with the app asked. Both hand in the Desktop
+//! arranged for this switcher ([`Controller::ahead_for_switcher`]), and the model answers
+//! as if it were undone: the answer for an app does not depend on what the selection
+//! before left standing, nor on the undo having run first.
+//!
+//! [`Model::stand_for`]: crate::engine::model::Model::stand_for
 //! [`WindowEngine::lend_home`]: crate::platform::window_engine::WindowEngine::lend_home
 //! [`WindowEngine::parked_lend`]: crate::platform::window_engine::WindowEngine::parked_lend
 
@@ -114,7 +125,7 @@ use super::arrival::Lent;
 use super::slide_watch::LendNote;
 use crate::engine::corner;
 use crate::engine::lend_park::{ParkAsk, Zone};
-use crate::engine::model::{AppFacts, WindowId};
+use crate::engine::model::{AppFacts, Ask, How, Said, Stand, WindowId};
 use crate::engine::lend_wait::LendWait;
 use crate::engine::switcher::{self, Act, AheadAct, Choice, Heard, Key, List, Switcher};
 use crate::platform::ctl::CmdTabProbe;
@@ -342,11 +353,12 @@ impl Controller {
         let selected = self.switcher.selected.map(|(pid, _)| pid);
         // A Desktop arranged ahead for the app selected before is undone before the app
         // selected now is asked anything ([`switcher::undo_first`]; the owner's log of
-        // 12-04): its stage left in front may hold this app's window there. Both questions
-        // below then read the Desktop as it is: the lend's (`dock_home`) and the slide's
-        // (`dock_arrival`) deciding fact, whether macOS counts a window of the app on
-        // another Desktop, is the model's, which the undo changed at once; the window list
-        // they read (`visible_here`) is the Desktop shown, which the undo does not touch.
+        // 12-04): its stage left in front may hold this app's window there. Since round
+        // switcher-rework the answers below no longer depend on it (the model answers for
+        // the Desktops with that arrangement undone, `Model::stand_for`); the undo keeps
+        // its place, so the acts go out in the order they did. What decides, whether macOS
+        // counts a window of the app on another Desktop, is the model's; the window list
+        // read (`visible_here`) is the Desktop shown, which the undo does not touch.
         if let Some(act) = switcher::undo_first(heard, selected, self.ahead_of_switcher()) {
             self.switcher_ahead_act(ob, act, now);
         }
@@ -464,8 +476,12 @@ impl Controller {
     }
 
     /// The window to put home for app `pid` selected in the switcher
-    /// ([`crate::engine::model::Model::dock_home`]): `None` under the Corner engine (asked
-    /// before anything is read), for the probe's `nolend`, or while a Space change settles.
+    /// ([`Stand::Home`] of [`crate::engine::model::Model::stand_for`], asked with what is
+    /// read without the app's own word): `None` under the Corner engine (asked before
+    /// anything is read), for the probe's `nolend`, or while a Space change settles. The
+    /// answer leaves out the Desktop arranged for this switcher
+    /// ([`Self::ahead_for_switcher`]): the same with the arrangement for the app selected
+    /// before undone first or still standing.
     fn switcher_home(&self, ob: &Observer, pid: i32) -> Option<WindowId> {
         let m = self.model.as_ref()?;
         if self.switcher.lend_off || m.macos_counts_hidden() || self.frozen() {
@@ -482,17 +498,23 @@ impl Controller {
             active: apps::frontmost_pid() == Some(pid),
             visible_here,
         };
-        m.dock_home(pid, facts)
+        let ask = Ask { how: How::Switcher, facts, said: Said::NotAsked, lend: true };
+        match m.stand_for(pid, ask, self.ahead_for_switcher()) {
+            Stand::Home(window) => Some(window),
+            Stand::Stay(_) | Stand::Arrange(_) | Stand::Unknown(_) => None,
+        }
     }
 
     /// The window macOS will slide to another Desktop for when ⌘ is let go on app `pid`
-    /// selected in the switcher (round arranged-ahead): what a click on its Dock item would
-    /// go to ([`Model::dock_arrival`], the app asked as at a Dock press,
-    /// [`Controller::app_asked`]). `None`: macOS stays (a window of it here, or one put home
-    /// for the switcher); the app is the one in front (⌘'s release on it changes nothing,
-    /// where a Dock click goes to its other Desktop); a Space change settles; the probe's
-    /// `nolend`; or the key tap does not hear, so a cancel could not be told ([module
-    /// docs](self)).
+    /// selected in the switcher (round arranged-ahead): [`Stand::Arrange`] of
+    /// [`crate::engine::model::Model::stand_for`], the app asked as at a Dock press
+    /// ([`Controller::app_asked`]), with nothing to put home (that was asked first,
+    /// [`Self::switcher_home`]) and the Desktop arranged for this switcher left out, as
+    /// there. `None`: macOS stays (a window of it here, or one put home for the switcher);
+    /// the app is the one in front (⌘'s release on it changes nothing, where a Dock click
+    /// goes to its other Desktop); nothing says where macOS goes; a Space change settles;
+    /// the probe's `nolend`; or the key tap does not hear, so a cancel could not be told
+    /// ([module docs](self)).
     fn switcher_slides_to(&self, ob: &Observer, pid: i32) -> Option<WindowId> {
         let m = self.model.as_ref()?;
         if self.switcher.lend_off || self.frozen() || self.lent.is_some_and(|l| l.switcher && l.pid == pid) {
@@ -512,12 +534,12 @@ impl Controller {
                 return None;
             }
         };
-        if facts.active {
-            return None;
-        }
-        match m.dock_arrival(pid, facts, ax_window) {
-            Ok(window) => Some(window),
-            Err(why) => {
+        let ask = Ask { how: How::Switcher, facts, said: Said::Window(ax_window), lend: false };
+        match m.stand_for(pid, ask, self.ahead_for_switcher()) {
+            Stand::Arrange(window) => Some(window),
+            // Never with nothing to put home.
+            Stand::Home(_) => None,
+            Stand::Stay(why) | Stand::Unknown(why) => {
                 tracing::debug!(pid, why, "cmd-tab: ⌘'s release on the app selected stays on this Desktop (or nothing says where it goes)");
                 None
             }

@@ -445,6 +445,22 @@ thing about apps came from the logs for it: an activated app whose key window is
 as before and waits in a stage of a Desktop not shown, with none of its windows on one
 that shows, says nothing of that window (106 such activations, 11-23 to 12-04; none
 followed within a second by its focus notice).
+**One question, asked as if nothing were arranged** (12-04, round switcher-rework, its first
+stage; on the bench, nothing a person sees changes): the window to put on the Desktop and
+the Desktop to arrange are two answers of one function of the model, which answers as if
+no Desktop were arranged ahead (ARCHITECTURE). Every scenario reads as before. With the
+undo of the 12-04 fix taken out, the selection passed over and back still ends right; with
+the arrangement not handed to the function either, it fails as on 12-04. The long sweep on
+the seeds of the run above (20000 to 21499; the generator clicks cards since, so the cases
+are not that run's): 9000 cases, 16105 bursts, 25 cases failing in 9 groups before, and the
+same 25 after; bursts that ended wrong and were counted, 20, 30 and 152 picked while the
+app was behind and 16, 17 and 10 picked mid-slide at the three loads, before and after
+alike. Two of the groups are shapes no pinned case names (PLAN). What the first Tab's
+handler reads is counted on the bench (DEVELOPMENT, `bench/reads.rs`), the same before and
+after: with `engine = "spaces"`, two reads of the window list and two Accessibility
+messages (a read and the park's move) besides the put-home's own calls when a window goes
+on the Desktop; four reads of the window list and the app's round of three before another
+Desktop is arranged, where the Accessibility engine reads the list twice.
 Live 11-25 (fixture apps, both engines, `scripts/test-stages.sh spaces --auto`): the Desktop
 was arranged about 25 ms after the first Tab was heard. Let go 100 ms after ⌘'s press, or
 held 450 ms, the app's Desktop slid in with its stage in front and the stage left stayed

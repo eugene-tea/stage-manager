@@ -36,7 +36,7 @@
 //! layout ([`Known`]: which window is whose, on which Desktop, in which stage) and what the
 //! desk shows (the Desktop shown, the slides, each window's Spaces and frame, the app in
 //! front), in the order the inputs came ([`Expect`]). Never from the app's own predictions
-//! (`Model::dock_arrival`, `Model::dock_home`, `switcher_slides_to`): those are under test.
+//! (`Model::stand_for`, `switcher_home`, `switcher_slides_to`): those are under test.
 //!
 //! - **R1.** ⌘ let go, or a click, on an app with a stage on the Desktop shown: no slide, a
 //!   stage of that app here in front (the one in front already when it holds its window),

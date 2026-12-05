@@ -12,7 +12,7 @@
 //! - **At the Dock press** ([`crate::platform::dock`]): a press on an application item of
 //!   the Dock is the earliest sign of where the user goes (the Dock acts at the release,
 //!   ~100 ms later). When macOS will switch Desktops
-//!   for its click ([`crate::engine::model::Model::dock_arrival`]: "switch to a Space with open
+//!   for its click ([`crate::engine::model::Model::stand_for`]: "switch to a Space with open
 //!   windows for the application" on, the app with no window on the Desktop shown, its
 //!   windows all placed, not hidden), the window macOS will show (the app's focused window,
 //!   else its frontmost in the window server's order) has its Desktop arranged at once,
@@ -76,7 +76,7 @@ use crate::engine::lend_park;
 use crate::engine::margin::{self, End};
 use crate::engine::lend_wait::{Cap, LendWait, Outcome};
 use crate::engine::geometry::Rect;
-use crate::engine::model::{Action, Ahead, AheadMark, AppFacts, Display, DisplayId, Model, Observation, SpaceId, StageId, WindowId};
+use crate::engine::model::{Action, Ahead, AheadMark, AppFacts, Ask, Display, DisplayId, How, Model, Observation, Said, SpaceId, Stand, StageId, WindowId};
 use crate::platform::ax::{AxElement, AxError, AxResult, names};
 use crate::platform::dock::{self, DockItem, DockPress};
 use crate::platform::enhanced_ui;
@@ -616,7 +616,7 @@ pub(super) struct DockSeen {
 
 /// A window put on the Desktop shown at a Dock press, or while ⌘Tab's switcher selects its
 /// app, still counted hidden, so macOS activates its app here
-/// ([`crate::engine::model::Model::dock_home`]; the Spaces engine).
+/// ([`Stand::Home`] of [`crate::engine::model::Model::stand_for`]; the Spaces engine).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Lent {
     pub(super) window: WindowId,
@@ -1681,6 +1681,16 @@ impl Controller {
         self.ahead.as_ref().filter(|s| s.switcher_up).map(|s| (s.pid, s.ahead.window))
     }
 
+    /// The arrangement itself that stands for ⌘Tab's switcher while it is up
+    /// ([`Self::ahead_of_switcher`]): what the switcher's own next selection is answered
+    /// without ([`Model::stand_for`]'s `standing`), since the switcher undoes it for any
+    /// other app. Not one that stands for a ⌘ already let go, or for a Dock click: nothing
+    /// here undoes those before their Desktop comes, and macOS counts the windows where
+    /// they left them.
+    pub(super) fn ahead_for_switcher(&self) -> Option<&Ahead> {
+        self.ahead.as_ref().filter(|s| s.switcher_up).map(|s| &s.ahead)
+    }
+
     /// ⌘Tab's switcher selects app `pid`, and ⌘'s release on it will take macOS to the
     /// Desktop of its `window` ([`super::switcher`], `Controller::switcher_slides_to`): that
     /// Desktop is arranged now, as at a Dock press ([`Self::arrange_at_press`]), under every
@@ -2042,7 +2052,7 @@ impl Controller {
     }
 
     /// App `pid` (`bundle`) as a click on its Dock item, or ⌘'s release on it in the switcher,
-    /// would find it, for [`Model::dock_arrival`] and [`Model::dock_home`]: the model's gates
+    /// would find it, for [`Model::stand_for`]: the model's gates
     /// and the window list (`list`) first, then one bounded round with the app
     /// ([`press_round`]) only when they pass. Its facts, the window it names (its focused,
     /// else main one) and when the round began; or why nothing can be predicted. `what`: the
@@ -2112,7 +2122,12 @@ impl Controller {
 
     /// The app a Dock item is for and the window macOS will show for it on another
     /// Desktop, or why there is no prediction: the model's gates and the window list
-    /// (`list`) first, the app asked (bounded) only when they pass.
+    /// (`list`) first, the app asked (bounded) only when they pass, then the one question
+    /// ([`Model::stand_for`]): a window to put home is put home here, and macOS stays; put
+    /// home it could not be, the question is asked again with none to put home. Asked of the
+    /// Desktops as they stand: a press undoes nothing before it asks (an arrangement that
+    /// stands then is another input's, still waiting for its Desktop, and the release
+    /// arranges nothing over it, [`ReleaseStep::Another`]).
     fn dock_prediction(&mut self, ob: &Observer, list: &[CgWindow], item: &DockItem) -> Prediction {
         let m = self.model.as_ref().ok_or("not managing")?;
         let bundle = dock::bundle_id_at(&item.path).ok_or("the item's bundle has no id")?;
@@ -2124,7 +2139,12 @@ impl Controller {
         self.press_pid = Some(pid);
         let (facts, ax_window, started) = self.app_asked(ob, list, pid, &bundle, "dock: the app at the press")?;
         let active = facts.active;
-        let home = m.dock_home(pid, facts);
+        let ask = Ask { how: How::Dock, facts, said: Said::Window(ax_window), lend: true };
+        let mut stand = m.stand_for(pid, ask, None);
+        let home = match stand {
+            Stand::Home(window) => Some(window),
+            Stand::Stay(_) | Stand::Arrange(_) | Stand::Unknown(_) => None,
+        };
         if let Some(mut prev) = self.lent.take_if(|l| dock_takes_back(l.switcher, home.is_some())) {
             // A press after a press: the window put home for the first goes back (one put
             // home for ⌘Tab's switcher only when this press puts another home).
@@ -2160,8 +2180,15 @@ impl Controller {
                 return Err("the app's window here was put home at the press: macOS activates it here");
             }
             tracing::info!(bundle, pid, window = home.0, "dock: the app's window here could not be put home; macOS goes where it counts one");
+            // Where macOS goes with nothing put home.
+            stand = m.stand_for(pid, Ask { lend: false, ..ask }, None);
         }
-        let result = m.dock_arrival(pid, facts, ax_window);
+        let result = match stand {
+            Stand::Arrange(window) => Ok(window),
+            Stand::Stay(why) | Stand::Unknown(why) => Err(why),
+            // Never with nothing to put home.
+            Stand::Home(_) => Err("the app's window here could not be put home"),
+        };
         let predicted = result.ok().and_then(|w| m.space_of(w)).map(|s| s.0);
         self.dock_seen = Some(DockSeen { at: self.received_at(clock::now()), pid, active, predicted });
         self.slide_watch_press(&bundle, pid, noted, predicted);
