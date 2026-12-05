@@ -169,6 +169,7 @@ mod looks;
 mod mission_control;
 mod notices;
 mod raise_order;
+mod reconcile;
 mod server_notices;
 mod setup_frames;
 mod slide_watch;
@@ -1052,6 +1053,9 @@ pub struct Controller {
     asked_app: Option<(i32, Instant)>,
     /// The app of the Dock item pressed, until its release ([`Self::asked_app`]).
     press_pid: Option<i32>,
+    /// The Desktop macOS is on its way to for the input before, when nothing had to be
+    /// arranged there ([`reconcile::Bound`]).
+    bound: Option<reconcile::Bound>,
     /// ⌘Tab's switcher as the keys and the Dock show it ([`switcher`], round cmd-tab).
     switcher: switcher::SwitcherWatch,
     /// While set, a batch leaves the strip snapshot for later (`strip_dirty`): an arrival
@@ -1293,6 +1297,7 @@ impl Controller {
             lent: None,
             asked_app: None,
             press_pid: None,
+            bound: None,
             switcher: switcher::SwitcherWatch::default(),
             defer_present: false,
             absent: HashMap::new(),
@@ -4420,9 +4425,20 @@ impl Controller {
         self.received = outer;
     }
 
+    /// A Space change waiting to be handled ([`Self::settle_space_step`]); once it has
+    /// settled, an input still open (⌘Tab's switcher up, a Dock press down) is asked again
+    /// for the Desktops as they are now ([`Self::desktop_settled`]).
+    fn settle_space(&mut self, ob: &mut Observer) {
+        let changing = self.phase.changing();
+        self.settle_space_step(ob);
+        if changing && !self.frozen() {
+            self.desktop_settled(ob);
+        }
+    }
+
     /// A Space change waiting to be handled: a full-screen app's Space, a Desktop (arrive),
     /// or still a full-screen animation (looked at again on the next tick).
-    fn settle_space(&mut self, ob: &mut Observer) {
+    fn settle_space_step(&mut self, ob: &mut Observer) {
         let Some(m) = self.model.as_ref() else { return };
         let main = *m.main_display();
         let now = clock::now();

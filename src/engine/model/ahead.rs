@@ -330,6 +330,16 @@ impl Model {
         Ok((ahead, actions))
     }
 
+    /// The Desktop of window `id`, when no display shows it and the window's stage is the one
+    /// in front there already: a Desktop macOS slides to for the window as it is, with
+    /// nothing to arrange ([`Model::arrange_ahead`] refuses it: "its stage is already the
+    /// active one on its Desktop"). `None` for any other window.
+    pub fn ahead_as_it_is(&self, id: WindowId) -> Option<SpaceId> {
+        let w = self.windows.get(&self.resolve_standard(id)?)?;
+        let Home::Stage(stage) = w.home else { return None };
+        (!w.sticky && !self.is_shown_space(w.space) && self.active.get(&w.space) == Some(&stage)).then_some(w.space)
+    }
+
     /// The predicted Desktop arrived with the stage arranged ahead still active: raises its
     /// windows back to front and focuses the window the user went there for (on the Desktop
     /// shown now). When that window is no longer in the stage (closed or moved meanwhile), the

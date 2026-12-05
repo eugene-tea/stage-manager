@@ -131,6 +131,13 @@ front with a card there), under both engines. A change that adds a read to eithe
 fails there. Print them:
 `BENCH_PRINT=1 cargo test --lib reads::print_them -- --nocapture`.
 
+`src/platform/controller/bench/reconcile.rs` asks the reconciler itself
+(`controller/reconcile.rs`) for its second trigger, a Desktop arrived while ⌘Tab's switcher
+is up: a window put home stays home when its app is asked again (parked at the corner, and
+at its own frame when its park did not take: the cases where the window list shows it on
+screen), goes back when the Desktop arrived shows a window of the app, and a Desktop
+arranged for the switcher still up is not confirmed by an arrival.
+
 `src/platform/controller/bench/sweep.rs` is the sweep: where macOS goes at a ⌘Tab or a Dock
 click, tried on generated cases in place of the ones somebody thought of. A case is a layout
 (three to five apps over two Desktops, each with a window in the front stage or in a card,

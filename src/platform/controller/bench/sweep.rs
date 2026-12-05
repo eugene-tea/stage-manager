@@ -36,7 +36,7 @@
 //! layout ([`Known`]: which window is whose, on which Desktop, in which stage) and what the
 //! desk shows (the Desktop shown, the slides, each window's Spaces and frame, the app in
 //! front), in the order the inputs came ([`Expect`]). Never from the app's own predictions
-//! (`Model::stand_for`, `switcher_home`, `switcher_slides_to`): those are under test.
+//! (`Model::stand_for`, `switcher_home`, `switcher_slides`): those are under test.
 //!
 //! - **R1.** ⌘ let go, or a click, on an app with a stage on the Desktop shown: no slide, a
 //!   stage of that app here in front (the one in front already when it holds its window),
@@ -1318,8 +1318,10 @@ fn holds_under_both(case: Case) {
 
 // ----- pinned: what the sweep found, each as its shortest case ---------------------------------
 
-/// The pass-over of 12-04 (`ahead.rs`, `switcher::undo_first`) as the sweep found it with
-/// that undo taken out of `Controller::switcher_heard`: Delta has a window in a card here
+/// The pass-over of 12-04 (`ahead.rs`) as the sweep found it with the fix of that day (an
+/// undo moved ahead of the questions asked of the app selected) taken out; since round
+/// switcher-rework the app is answered as if the arrangement for the app before were undone
+/// (`Model::stand_for`), whenever its undo goes out. Delta has a window in a card here
 /// and one in front on the other Desktop; the Tabs pass over Alpha, whose only window waits
 /// in a card there, and the pointer comes to Delta. R1 broke under the Spaces engine: "the
 /// Desktop slid to [2], expected []".
@@ -1411,56 +1413,60 @@ fn to_an_app_back_and_to_it_again_within_the_echo_window() {
     });
 }
 
-// ----- pinned: known and open (PLAN, "A ⌘Tab begun while a Desktop slides") ----------------------
+// ----- pinned: a second input begun while a Desktop slides, or as it arrives --------------------
+//
+// Found by the sweep, 12-04, and open until round switcher-rework's reconciler
+// (`controller/reconcile.rs`): the app selected or pressed is asked again once the Desktop
+// arrived, and what the input still open put up is no arrival's to confirm.
 
-/// Open (found by the sweep, 12-04): ⌘Tab to Alpha, whose only window is on the other
-/// Desktop, and a second ⌘Tab begun at once, while that Desktop slides in, held 4.2 s and
-/// let go on Bravo, which has a window in a card there. At its Tab the app still showed the
-/// Desktop left, where Bravo's window is in front: nothing to put home. Nothing asks again
-/// once the Desktop arrived, so at ⌘'s release Bravo's window there waits on no Desktop and
-/// macOS slides back to the Desktop left ("the Desktop slid to [2, 1], expected [2]").
+/// ⌘Tab to Alpha, whose only window is on the other Desktop, and a second ⌘Tab begun at
+/// once, while that Desktop slides in, held 4.2 s and let go on Bravo, which has a window in
+/// a card there. At its Tab the app still showed the Desktop left, where Bravo's window is in
+/// front: nothing to put home. That answer was kept for the selection and nothing asked
+/// again once the Desktop arrived, so at ⌘'s release Bravo's window there waited on no
+/// Desktop and macOS slid back to the Desktop left ("the Desktop slid to [2, 1], expected
+/// [2]"; R1, the Spaces engine). Now the arrival asks again: Bravo's window in the card is
+/// put home then, and ⌘'s release finds it.
 #[test]
-fn open_a_second_cmd_tab_begun_while_the_desktop_slides_gets_nothing_put_home() {
-    still_breaks(
-        Case {
-            engine: EngineKind::Spaces,
-            load: 1.0,
-            layout: Layout { apps: vec![There(Card), Both(Card, Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
-            seq: vec![
-                Step { ep: Ep::Tab { keys: vec![], hold: 150, end: End::LetGo }, then: Then::Gap(0) },
-                Step { ep: Ep::Tab { keys: vec![], hold: 4200, end: End::LetGo }, then: Then::Settle },
-            ],
-        },
-        "R1",
-    );
+fn a_second_cmd_tab_begun_while_the_desktop_slides_is_asked_again_once_it_arrived() {
+    holds_under_both(Case {
+        engine: EngineKind::Spaces,
+        load: 1.0,
+        layout: Layout { apps: vec![There(Card), Both(Card, Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
+        seq: vec![
+            Step { ep: Ep::Tab { keys: vec![], hold: 150, end: End::LetGo }, then: Then::Gap(0) },
+            Step { ep: Ep::Tab { keys: vec![], hold: 4200, end: End::LetGo }, then: Then::Settle },
+        ],
+    });
 }
 
-/// Open (the same family, both engines): from the other Desktop, ⌘Tab let go on Charlie,
-/// whose window is here, and a second ⌘Tab begun at once whose selection moves to Delta, of
-/// this Desktop too. Delta's stage is arranged ahead here for the switcher still up; the
-/// first ⌘Tab's slide arrives, the arrival takes that arrangement for its own and focuses
-/// Delta's window: Delta is in front with ⌘ still held, and Escape 4.2 s later undoes
-/// nothing ("app Some(104) is in front, expected Some(103)").
+/// The same family, both engines: from the other Desktop, ⌘Tab let go on Charlie, whose
+/// window is here, and a second ⌘Tab begun at once whose selection moves to Delta, of this
+/// Desktop too. Delta's stage was arranged ahead here for the switcher still up; the first
+/// ⌘Tab's slide arrived, the arrival took that arrangement for its own and focused Delta's
+/// window: Delta in front with ⌘ still held, and Escape 4.2 s later undid nothing ("app
+/// Some(104) is in front, expected Some(103)"; R2). Now nothing is arranged on the Desktop
+/// macOS is on its way to for the ⌘Tab before (Charlie's stage was in front there already:
+/// no arrangement stood for it to be seen by); Delta is asked again once that Desktop
+/// shows, where its windows are here and nothing is needed. Charlie stays in front, and no
+/// window of Delta's shows on the way.
 #[test]
-fn open_a_second_cmd_tab_begun_while_the_desktop_slides_has_its_selection_confirmed_by_the_arrival() {
-    for engine in [EngineKind::Corner, EngineKind::Spaces] {
-        still_breaks(
-            Case {
-                engine,
-                load: 1.0,
-                layout: Layout { apps: vec![PairThere(Front), Both(Card, Card), Here(Card), TwoHere(Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
-                seq: vec![
-                    Step { ep: Ep::Tab { keys: vec![], hold: 300, end: End::LetGo }, then: Then::Settle },
-                    Step { ep: Ep::Tab { keys: vec![(40, Key::Tab)], hold: 20, end: End::LetGo }, then: Then::Settle },
-                    Step { ep: Ep::Dock { who: Who::App(0), how: Press::Click(40) }, then: Then::Settle },
-                    Step { ep: Ep::Tab { keys: vec![], hold: 60, end: End::LetGo }, then: Then::Gap(0) },
-                    Step { ep: Ep::Tab { keys: vec![(40, Key::Tab)], hold: 4200, end: End::Escape(300) }, then: Then::Settle },
-                ],
-            },
-            "R2",
-        );
-    }
+fn a_second_cmd_tab_begun_while_the_desktop_slides_arranges_nothing_on_the_desktop_arriving() {
+    holds_under_both(Case {
+        engine: EngineKind::Corner,
+        load: 1.0,
+        layout: Layout { apps: vec![PairThere(Front), Both(Card, Card), Here(Card), TwoHere(Card)], empty_there: false, finder: false, leads: false, quiet: 0, focus_first: 0 },
+        seq: vec![
+            Step { ep: Ep::Tab { keys: vec![], hold: 300, end: End::LetGo }, then: Then::Settle },
+            Step { ep: Ep::Tab { keys: vec![(40, Key::Tab)], hold: 20, end: End::LetGo }, then: Then::Settle },
+            Step { ep: Ep::Dock { who: Who::App(0), how: Press::Click(40) }, then: Then::Settle },
+            Step { ep: Ep::Tab { keys: vec![], hold: 60, end: End::LetGo }, then: Then::Gap(0) },
+            Step { ep: Ep::Tab { keys: vec![(40, Key::Tab)], hold: 4200, end: End::Escape(300) }, then: Then::Settle },
+        ],
+    });
 }
+
+// ----- pinned: known and open (PLAN, "Under the hood") -------------------------------------------
 
 /// Open (the same family, the Spaces engine; the most frequent in the long sweep): a Dock
 /// click on Alpha, whose window is on the other Desktop, and 350 ms later, as that slide
@@ -1483,6 +1489,8 @@ fn open_a_dock_press_as_the_desktop_arrives_gets_nothing_put_home() {
         "R1",
     );
 }
+
+// ----- pinned: known and open (PLAN, "Under the hood") -------------------------------------------
 
 /// Open (found by the sweep's last run, 12-04; the Spaces engine at three times the measured
 /// delays; PLAN, "A switch still landing"): on the other Desktop, ⌘ let go on Delta, which

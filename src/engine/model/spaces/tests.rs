@@ -9,6 +9,7 @@ use crate::engine::model::{NativeTarget, Observation, Pid, Target};
 use crate::engine::persist::{StateFile, rematch};
 use crate::engine::recovery::EngineKind;
 use crate::engine::rules::Decision;
+use crate::engine::reconcile;
 use crate::engine::switcher;
 use crate::engine::testkit::*;
 
@@ -1672,14 +1673,31 @@ mod arranged_ahead {
     /// activation at ⌘'s release, in the order a person makes them. Mail (40) waits in a stage
     /// here and shows on Desktop 2; the browser (20) is in front, chat (30) lives on Desktop 2;
     /// the apps were used browser, Mail, chat.
-    fn cmd_tab(mac: &Mac, keys: &mut switcher::Switcher, key: switcher::Key, lent: Option<(Pid, WindowId)>) -> Vec<switcher::Act> {
+    fn cmd_tab(mac: &Mac, keys: &mut switcher::Switcher, key: switcher::Key, lent: Option<(Pid, WindowId)>) -> Vec<reconcile::Act> {
+        use reconcile::{Input, Standing, Trigger, step};
         let heard = keys.hear(key);
         let steps = match heard {
             switcher::Heard::Selected { steps, .. } | switcher::Heard::Released { steps } => steps,
             _ => None,
         };
         let selected = steps.and_then(|s| switcher::predict(&[20, 40, 30], 3, s));
-        switcher::plan(heard, selected, lent, |pid| put_home(&mac.m, pid, AppFacts { active: pid == 20, ..AppFacts::default() }))
+        let standing = Standing { lent, arranged: None };
+        let (target, trigger) = match heard {
+            switcher::Heard::Nothing => return Vec::new(),
+            // The window put home for the app selected stands, and nothing is asked; else the
+            // model says the window to put home.
+            switcher::Heard::Selected { .. } => {
+                let ask = |pid| match lent {
+                    Some((for_pid, window)) if for_pid == pid => Stand::Home(window),
+                    _ => put_home(&mac.m, pid, AppFacts { active: pid == 20, ..AppFacts::default() }).map_or(Stand::Stay("nothing to put home"), Stand::Home),
+                };
+                (selected.map(ask), Trigger::Selected)
+            }
+            switcher::Heard::Cancelled => (None, Trigger::EndedOff("the switcher was cancelled")),
+            switcher::Heard::Lost => (None, Trigger::EndedOff("the switcher was acted on in a way the keys do not follow")),
+            switcher::Heard::Released { .. } => (None, Trigger::EndedOn { heard: true }),
+        };
+        step(Input::Switcher, standing, selected, target, trigger)
     }
 
     fn tab(shift: bool) -> switcher::Key {
@@ -1849,7 +1867,8 @@ mod arranged_ahead {
 
     #[test]
     fn cmd_tab_puts_the_selected_apps_window_home_and_its_activation_switches_here() {
-        use switcher::{Act, Key};
+        use reconcile::Act;
+        use switcher::Key;
         let mut mac = mail_waiting_here_and_shown_elsewhere();
         let mail_stage = mac.m.stage_of(w(5));
         let mut keys = switcher::Switcher::default();
@@ -1870,7 +1889,7 @@ mod arranged_ahead {
                 let acts = cmd_tab(&mac, &mut keys, tab(true), None);
                 assert_eq!(acts, vec![Act::Lend { pid: 40, window: w(5) }], "back on Mail");
                 let acts = cmd_tab(&mac, &mut keys, Key::Command(false), lent);
-                assert_eq!(acts, vec![Act::Release { window: w(5) }], "⌘ let go on Mail: kept for the activation");
+                assert_eq!(acts, vec![Act::Keep { window: w(5) }], "⌘ let go on Mail: kept for the activation");
                 assert!(mac.m.activation_stays_here(40, true), "window 5 home: macOS activates Mail here");
                 // The release order: ⌘ up, Mail's activation 10 ms later: kept for its switch.
                 let t0 = std::time::Instant::now();
@@ -1894,7 +1913,8 @@ mod arranged_ahead {
 
     #[test]
     fn cmd_tab_takes_the_window_back_when_the_selection_moves_on_or_is_cancelled() {
-        use switcher::{Act, Key};
+        use reconcile::Act;
+        use switcher::Key;
         let mac = mail_waiting_here_and_shown_elsewhere();
         let spaces = mac.m.options().engine == EngineKind::Spaces;
         let lent = spaces.then_some((40, w(5)));
@@ -1943,7 +1963,7 @@ mod arranged_ahead {
         go.begin(t0, switcher::activation_cap(false, false));
         let acts = cmd_tab(&mac, &mut keys, Key::Command(false), lent);
         if spaces {
-            assert_eq!(acts, vec![Act::Release { window: w(5) }], "the keys take it for a release");
+            assert_eq!(acts, vec![Act::Keep { window: w(5) }], "the keys take it for a release");
         }
         let up = t0 + std::time::Duration::from_millis(87);
         go.begin(up, switcher::activation_cap(false, false));
@@ -1976,7 +1996,8 @@ mod arranged_ahead {
         use crate::engine::corner::park::ParkRequest;
         use crate::engine::corner::park_frame_of;
         use crate::engine::lend_park::{self, LendSteps, Moves, ParkAsk};
-        use switcher::{Act, Key};
+        use reconcile::Act;
+        use switcher::Key;
 
         /// Window 5 of the fake Mac as the lend's calls see it; every call in order.
         struct Steps<'a> {
@@ -3084,7 +3105,8 @@ mod arranged_ahead {
     /// on screen here) does not see it. The facts are read off the fake Mac as the platform
     /// reads them off the window list. For the lend's own app that read does see the window
     /// put home: it is on screen here, so macOS stays (the callers do not ask again for an
-    /// app while the switcher's lend stands for it, `switcher::plan`).
+    /// app while the switcher's lend stands for it, and a Desktop's arrival asks with that
+    /// window left out: `Controller::reconcile_switcher`, `bench/reconcile.rs`).
     #[test]
     fn a_window_put_home_for_another_app_changes_no_answer() {
         /// An app's facts as the platform reads them: a window of it on screen here, out of

@@ -225,27 +225,28 @@ order of events, can still go wrong. The bench first, then the live suite
   arrange are asked one after the other, each with a list of its own). To try: one list
   for both, two reads of the window server off that path under the Spaces engine (every
   pin's times move with it).
-- **A ⌘Tab or a Dock press begun while a Desktop slides, or as it arrives (found by the
-  sweep, 12-04; open).** Three shapes, each pinned as it breaks (`sweep::open_…`); all need
-  a second input within about 0.4 s of a ⌘ release or a click that slides. (1) Spaces
-  engine: a second ⌘Tab begun during the slide, whose app has a window in a card of the
-  Desktop arriving. At its Tab the Desktop left still showed, where the app has a window in
-  front, so nothing was put home and the answer was kept (`switcher.stays`); nothing asks
-  again once the Desktop arrived, and at ⌘'s release, however much later, macOS slides back
-  to the Desktop left. (2) Both engines: the second switcher's selection has its stage
-  arranged ahead on the Desktop the first ⌘Tab is sliding to; that arrival takes the
-  arrangement for its own (`Controller::settle_ahead`) and focuses its window, so the app
-  selected is in front with ⌘ still held, and Escape undoes nothing; a Dock press made
-  during the slide and held past a click does the same. (3) Spaces engine, the most
-  frequent in the sweep: a Dock press made as the slide ends, while the app still settles
-  the Desktop's change (`frozen`), is not kept at all; its click, 90 to 180 ms later, finds
-  nothing put home and macOS slides back for the app's window on the Desktop left. To do:
-  at a Desktop's arrival with the switcher up or a Dock press down, forget the kept answer
-  and ask again (a press made while a change settles kept for that); an arrangement whose
-  switcher is still up, or whose press is still down, is never confirmed by an arrival
-  (undone before the Desktop is recognized, then asked again). Then the pins move to
-  `holds`. Not measured on a Mac: how long after a slide's notice the app counts the
-  change settled (the window a press must fall in).
+- **A Dock press made as a Desktop arrives (found by the sweep, 12-04; Spaces engine, the
+  most frequent of its second-input group; open, pinned as it breaks).** A Dock press made
+  as a slide ends, while the app still settles the Desktop's change (`frozen`), is not kept
+  at all; its click, 90 to 180 ms later, finds nothing put home and macOS slides back for
+  the app's window on the Desktop left. To do: keep where and when such a press was made,
+  and read it once the Desktop is recognized, if the button is still down. Not measured on
+  a Mac: how long after a slide's notice the Desktop is recognized (the time a press must
+  fall in).
+- **A ⌘Tab begun while a Desktop slides (found by the sweep, 12-04; fixed 12-04, round
+  switcher-rework): what is not checked.** Bench and unit tests only: no live step has a
+  second input inside the first one's slide. Not known
+  to the app: a slide no input of its own began (the person's own way to another Desktop
+  with ⌘ held and the switcher up, another app's doing). A Desktop arranged for the
+  switcher's selection is then undone at the slide's notice, having shown through the
+  slide; under the Spaces engine macOS activates the app arranged for as it arrives there
+  (its window being the only one it counts on that Desktop), and that app's stage comes
+  (`bench/reconcile.rs`). The undo at the notice (`Controller::open_ahead_goes`) and the
+  arrival's own refusal to confirm (`arrival_confirms`) are tested as a pair only: with
+  either taken out the bench's case still ends right (the other, and the focus replayed at
+  the arrival, cover for it), with both out it fails. What the undo alone keeps (the
+  Desktop's cards, its stages' recency and key windows as before the arrangement) is
+  asserted nowhere.
 - **A switch still landing when the next app is on another Desktop (found by the sweep,
   12-04; Spaces engine, seen at three times the measured delays; open, pinned as it
   breaks).** ⌘ let go on an app with a card here (its stage comes in front), and 130 ms
@@ -285,9 +286,11 @@ order of events, can still go wrong. The bench first, then the live suite
   Spaces engine, fixed 12-04): what is not checked.** Bench and unit tests only. No live
   step: `spaces --auto` has no app with a window in a card on one Desktop and one in front
   on the other, nor a selection moved back (`ctl debug-cmd-tab` posts Tabs only; the
-  owner's route was the pointer). Not seen on a real Mac: that the window list read after
-  the undo still shows nothing of the app on the Desktop shown (the questions read the
-  model for what decides, the list only for a window on screen here).
+  owner's route was the pointer). Not seen on a real Mac: that the window list shows
+  nothing of the app on the Desktop shown while the other Desktop stands arranged (the
+  questions read the model for what decides, the list only for a window on screen here;
+  since round switcher-rework the app is asked before that arrangement's undo goes out,
+  and answered as if it were undone).
 - **A Dock click or ⌘Tab to an app in a card of a Desktop that shows nothing (Spaces engine,
   fixed 12-02): what is not checked.** The live step empties the Desktop by quitting a fixture
   app; the move by hand in Mission Control, the owner's route, is on the bench only (no

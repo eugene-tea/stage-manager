@@ -57,6 +57,7 @@ mod guessed;
 mod kept_out;
 mod looks;
 mod reads;
+mod reconcile;
 mod rest;
 mod screens;
 mod scenarios;
