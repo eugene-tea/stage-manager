@@ -1346,6 +1346,20 @@ app at once (it adopts those windows, or takes the rest of the watch, as after a
 every window is back with no cancel yet, the guardian waits as after a clean quit, the ten
 minutes counted from the quit. The guardian is no app: `loginwindow` never waits for it.
 
+A copy running the Spaces engine that takes over from a Corner copy which crashed with a window
+parked on a Desktop not shown takes that window from the old guardian. When the Desktop shows,
+the window goes to its stage's card with its own frame (its saved one) in either of two
+orders, which timing decides (the live drill `safety`, "handoff to Spaces", 12-04: about every
+second run each way): the watch of the windows taken, looking once a second, brings it out of
+the corner to its own frame, where it shows for under a second before it goes to its card; or
+the model meets it first, still in the corner (a sliver 1 pt wide there for about 0.6 s), and
+takes it into its card from there. Either way a click on its card shows it at its own frame
+(unit test; the drill checks it live). With no confident saved entry for the window only the
+first order keeps that frame (PLAN). Live 12-04, the phase alone, eight runs (fixture windows,
+a 5K display): the watch first in six, the model first in two, every check passing in each;
+with the model first the window waited in its stage Space at the park frame, and the click on
+its card showed it at its own frame.
+
 An app that quits keeps its windows' places in the saved stages for two minutes (no card
 meanwhile), so stages whose apps quit before macOS announced the logout still come back after
 the restart. A window reopened squeezed into the park corner, or showing only a piece at it,
