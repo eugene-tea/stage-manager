@@ -300,6 +300,15 @@ def probe(bundle=FIX_ID):
     return json.loads(r.stdout)
 
 
+def staged_ids(ids, bundle=FIX_ID):
+    """The windows of `ids` the window server lists in a stage Space, whichever engine the
+    suite runs: the probe says it only under the Spaces engine's test switch, so it is run
+    with it (a Corner suite's drill that starts a Spaces run)."""
+    r = subprocess.run([BIN, "probe-windows", bundle], env={**ENV, "STAGE_MANAGER_ENGINE": "spaces"},
+                       capture_output=True, text=True, timeout=10)
+    return {w["id"] for w in json.loads(r.stdout)["windows"] if w["id"] in set(ids) and w.get("staged")}
+
+
 def wait_until(fn, timeout, what):
     end = time.time() + timeout
     last = None
@@ -1461,7 +1470,16 @@ def drill_handoff_to_spaces():
     hidden under Spaces): when its Desktop shows with the window still in the corner it is
     brought back, never let go as "read back" there; and a window the Spaces model meets in the
     corner is not counted shown at the park frame. Run in the Corner suite (A is a Corner copy,
-    B is started with STAGE_MANAGER_ENGINE=spaces)."""
+    B is started with STAGE_MANAGER_ENGINE=spaces).
+
+    Which meets the window first once its Desktop shows is timing (12-04: about every second
+    run each way): the taken watch's look, once a second, brings it to its own frame, and B's
+    model then takes it into its card; or B's model meets it still in the corner and takes it
+    into its card there, and the watch lets go of it (in the model). Both end the same: the
+    window in B's model, in its card (hidden in a stage Space), its own frame kept, and a
+    click on its card brings it to that frame; only where it waits in its stage Space differs
+    (unit test: spaces::a_handed_over_window_ends_in_its_card_at_its_own_frame_in_either_order).
+    The drill asserts that, and says which order it saw."""
     say("-- drill: a Corner copy's guardian hands its watch to a Spaces run (review 1.9, C-2/C-3)")
     if corner_only("a Corner copy's window parked in the corner, handed to a Spaces run"):
         return
@@ -1469,7 +1487,10 @@ def drill_handoff_to_spaces():
     ensure_something_parked()
     time.sleep(1.0)
     fixture = pids_of(FIX_EXE)
-    parked_ids = [w["id"] for w in state()["windows"] if w["parked"] and w["role"] == "standard"]
+    s = state()
+    parked_ids = [w["id"] for w in s["windows"] if w["parked"] and w["role"] == "standard"]
+    # Its own frame, as A's model has it (A's guardian hands this frame over with it).
+    own = {w["id"]: w["restore"] for w in s["windows"] if w["id"] in parked_ids}
     if not check(bool(fixture) and bool(parked_ids), "handoff to Spaces setup: a parked fixture window"):
         return
     a = app_pid()
@@ -1499,21 +1520,67 @@ def drill_handoff_to_spaces():
     # Its Desktop shows: the window is ordered in where it was, in the park corner.
     os.kill(fixture[0], signal.SIGINFO)
     _, d = fixture_windows([FIX_ID])
-    back = wait_until(lambda: (lambda ws: ws if ws and all(w["onscreen"] and not is_parked(w["bounds"], d) for w in ws) else None)(listed(parked_ids)),
-                      6, "the window to come out of the corner")
-    check(back is not None, f"handoff to Spaces: the window comes out of the park corner once its Desktop shows ({[w['bounds'] for w in listed(parked_ids)]})")
-    time.sleep(1.5)
-    ws = listed(parked_ids)
-    check(bool(ws) and not any(is_parked(w["bounds"], d) for w in ws), "handoff to Spaces: it stays out of the corner")
+
+    def held(x):
+        ids = {w["id"] for w in x["windows"]}
+        return x if set(parked_ids) <= ids and not set(parked_ids) & set(x.get("taken") or []) else None
+
+    s = wait_until(lambda: held(state()), 6, "B's model to hold the window and its taken watch to let go of it")
+    time.sleep(1.5)  # its card's hide (or its show) lands, and the log has the watch's lines
     after = log_text()[mark:]
     for line in [line for line in after.splitlines() if "taken watch" in line or "brought back" in line][-6:]:
         say(f"    log: {line[-200:]}")
+    order = ("the taken watch first (brought back to its frame, then into its card)" if "taken watch: its Desktop shows; window brought back" in after
+             else "the model first (into its card from the corner)" if "Stage Manager manages it now (in its model)" in after
+             else "neither said")
+    say(f"    order: {order}")
+    if check(s is not None, "handoff to Spaces: once its Desktop shows, B's model holds the window and the taken watch lets go of it"):
+        handed_window_checks(parked_ids, own, listed, d)
     guards_b = guardian_pids(b)
     ctl("quit")
     wait_gone(b)
     for g in guards_b:
         wait_gone(g, 15)
     all_onscreen("handoff to Spaces drill")
+
+
+def handed_window_checks(parked_ids, own, listed, d):
+    """drill_handoff_to_spaces, once B's model holds the window: what holds in either order."""
+    s = state()
+    mine = [w for w in s["windows"] if w["id"] in parked_ids]
+    check(all(close(w["restore"], own[w["id"]]) for w in mine),
+          f"handoff to Spaces: its own frame is kept ({[fmt(w['restore']) for w in mine]}, A's {[fmt(own[i]) for i in parked_ids]})")
+    staged = staged_ids(parked_ids)
+    ws = listed(parked_ids)
+    where = {w["id"]: w for w in ws}
+
+    def as_said(w):
+        live = where.get(w["id"])
+        if live is None:
+            return False
+        if w["parked"]:
+            return not live["onscreen"] and live["id"] in staged
+        return live["onscreen"] and not is_parked(live["bounds"], d) and close(live["bounds"], w["restore"], 2.0)
+
+    check(bool(mine) and all(as_said(w) for w in mine),
+          "handoff to Spaces: the window is where B's model says (in its card: in a stage Space; shown: at its frame, out of the corner) "
+          f"({[('card' if w['parked'] else 'shown', fmt(where[w['id']]['bounds']) if w['id'] in where else None, w['id'] in staged) for w in mine]})")
+    # A click on its card brings it to its own frame, whichever order came first.
+    cards = [w for w in mine if w["parked"]]
+    if cards and click_card(s, cards[0]["title"], "handoff to Spaces: its card"):
+        def at_own(x):
+            w = next((w for w in x["windows"] if w["id"] == cards[0]["id"]), None)
+            if w is None or w["parked"] or w["home"] != x["active"]:
+                return None
+            live = next((v for v in listed([w["id"]]) if v["onscreen"]), None)
+            return live if live and not is_parked(live["bounds"], d) and close(live["bounds"], own[w["id"]], 2.0) else None
+        shown_at = wait_until(lambda: at_own(state()), 4, "the window shown at its own frame")
+        check(shown_at is not None,
+              f"handoff to Spaces: a click on its card brings it to its own frame ({[fmt(w['bounds']) for w in listed(parked_ids)]}, its own {fmt(own[cards[0]['id']])})")
+    time.sleep(1.5)
+    ws = listed(parked_ids)
+    check(bool(ws) and all(w["onscreen"] and not is_parked(w["bounds"], d) for w in ws),
+          f"handoff to Spaces: it stays there, out of the corner ({[fmt(w['bounds']) for w in ws]})")
 
 
 CONFIG_M4 = f"""

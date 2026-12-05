@@ -289,14 +289,30 @@ order of events, can still go wrong. The bench first, then the live suite
   stage of its own, not the empty front). After an undo the next snapshot of that Desktop
   logs a "stage switch" and counts one, though nothing switched (`seen_active` holds the
   stage that went).
-- **Two live checks that depend on timing (12-02: each failed once in four runs, in code
-  neither fix touches).** `safety`, "handoff to Spaces": when the model takes the handed-over
-  window in before the taken watch's next look (once a second), the window goes to its card
-  with its frame still the park's, and the watch lets go of it; the check wants it out of the
-  corner by then. It came back at the quit; to check: a click on its card brings it to its own
-  frame, then either order passes. `mission` under the Spaces engine, "every hidden window put
-  home at once": 64 ms once (the limit is 20; 0.06 to 0.13 ms in the other runs), the windows
-  parked at the key first.
+- **A live check that depends on timing (12-02: failed once in four runs, in code neither fix
+  touches).** `mission` under the Spaces engine, "every hidden window put home at once": 64 ms
+  once (the limit is 20; 0.06 to 0.13 ms in the other runs), the windows parked at the key
+  first.
+- **`safety`, "handoff to Spaces": the drill's new checks not run live yet (12-04).** It wanted
+  the window out of the corner once its Desktop showed, which held only when the taken watch's
+  look (once a second) came before the model's; the model first (about every second run)
+  takes it into its card from the corner with its saved frame, the same end (unit test
+  `a_handed_over_window_ends_in_its_card_at_its_own_frame_in_either_order`). The drill now
+  checks in either order that the model holds it, its own frame kept, where the model says,
+  and that a click on its card brings it there, and prints the order seen. To check: the phase
+  alone, both orders among the runs, every check passing in each.
+- **A handed-over window with no confident saved entry loses its own frame when the model
+  meets it first (Spaces engine).** The frame an old guardian hands over stays with the taken
+  watch; the model, meeting the window in the park corner before the watch's look, takes its
+  frame from its saved entry, and with none (or saved frames of another screen size, or a
+  match below medium) centers it (`add_window`: `found_parked`, `safe_restore`); in the other
+  order the watch has brought it to the handed-over frame first, and the model keeps that.
+  Narrow: the same window in the same session
+  matches its entry by id once the Corner copy saved it. A fix would give the model the
+  handed-over frame as the frame a window born in the corner takes (as `take_quit_frame`
+  does), or the watch would hand it over at its let-go; measure first how often a handed-over
+  window has no confident entry (the `restore: back in its saved stage` line against `new
+  window` for a taken id).
 - **An activated app left with no window when its slide hold ends with no Space change
   (Spaces engine).** Any refusal of the arrangement for its window hidden on another Desktop
   (a Space change settling, another arrangement standing) still ends there: `decided now`
