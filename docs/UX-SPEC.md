@@ -286,8 +286,11 @@ finding behind it (the owner's logs, 11-24 to 12-07): two apps joined in one sta
 seven times in two weeks, each time within seconds of one of them quitting and opening
 again: six times a chat app that restarts itself for an update (back 1 to 3 s later with a
 new window, another title, its frame the same or about 50 pt off), once an app that crashed
-and was opened again 6 s later at a quite different frame. Not measured: what Apple's Stage
-Manager does with a relaunched app that was in a group.
+and was opened again 6 s later at a quite different frame. Live 12-07 (fixture windows, a
+5K display, both engines, the phase `relaunch` six times): an app quit and opened again 2 s
+later is back in the stage it shared, no stage made, with that stage in front and with it in
+the strip (it comes in front once); with the key off it gets a stage of its own. Not
+measured: what Apple's Stage Manager does with a relaunched app that was in a group.
 An app that saved a hidden window's corner place when it quit, and reopens the window there
 within a day, has the window put back where it was before the quit (else centered).
 

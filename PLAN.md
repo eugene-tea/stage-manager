@@ -45,9 +45,6 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 **An app opened again within two minutes of its quit (`[stages] restore_after_relaunch`,
 12-07):**
 
-- **The live step, not run yet.** `scripts/test-stages.sh relaunch` under both engines: the
-  quit fixture's window back in the group, no stage made; with the key off a stage of its
-  own. Unit tests and the bench only so far.
 - **On another Desktop the group is lost.** macOS opens a relaunched app where the user is;
   its window then gets a stage made on that Desktop (named as its stage was, as the restore
   after a restart makes a part), and the group's other windows stay in their stage on the
