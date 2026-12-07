@@ -8072,7 +8072,7 @@ def restore_after_logout(run_id):
     kept = quit_entries(f)
     check(len(kept) == 4 and all(q is not None for _, q in kept), f"each quit app's windows stay in state.json with quit_at ({kept})")
     check(sum(1 for sp in f["spaces"] for st in sp["stages"] if st["windows"]) == 3, "and their three stages")
-    check("an app quit: its windows' saved entries stay in state.json" in log_text(), "the log says so")
+    check("an app quit: its windows' saved entries are kept for two minutes" in log_text(), "the log says so")
     stop_app()
 
     say("-- session G (a restart): the stages come back from the quit entries")
