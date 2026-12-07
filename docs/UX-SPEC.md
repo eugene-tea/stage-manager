@@ -273,8 +273,8 @@ would slow them all, so they stay managed (decided 11-09). One that shows on a c
 switches a stage is a bug. An app that quits takes its windows out of their
 stages and an emptied stage leaves the strip, also when the app quits without macOS's notice.
 An app that opens again within two minutes of its quit (or crash) gets its windows back in
-the stages they were in (an extra, on: `[stages] restore_after_relaunch`; Apple's would give
-it a stage of its own, the plain rule for a newly opened app). Its new process's first
+the stages they were in (an extra, on: `[stages] restore_after_relaunch`; off, it gets a
+stage of its own, the plain rule for a newly opened app). Its new process's first
 window takes the app's only kept place whatever its title and frame; with several, title
 and frame decide as at a restore, and where they cannot tell, nothing is guessed. The stage
 it was in takes it (in front, nothing switches; else that stage comes in front, as an

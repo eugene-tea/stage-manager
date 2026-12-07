@@ -2647,6 +2647,8 @@ def phase_relaunch():
     group seven times). Alpha's and Bravo's windows joined in one stage, in front, Charlie's
     in its own. Alpha quits (SIGTERM: its app's own quit) and opens again 2 s later, a new
     process: its new window is in the stage with Bravo's, no stage is made, nothing switches.
+    The same with Charlie's stage in front and the group in the strip (an app that crashed
+    while another stage was shown): the group comes in front, both windows in it.
     With the key off (a live reload) the same quit and launch give Alpha a stage of its own,
     in front (Apple's). Past the two minutes is the unit tests' (`quit/rejoin_tests.rs`)."""
     say("\n== relaunch: an app quit and opened again within two minutes goes back to its stage ==")
@@ -2695,6 +2697,26 @@ def phase_relaunch():
                   f"key on: its new window in the stage with Bravo's, no stage made, the group in front ({stage_titles(s)})")
             check("its window back in the stage it was in" in log_text()[before:], "the rejoin's log line")
             consistent("relaunch, key on")
+
+        say("-- the group in the strip, Charlie's stage in front: Alpha quits and opens again, the group comes in front")
+        activate("c")
+        s = wait_state(lambda x: active_titles(x) == {"Charlie 1"}, "Charlie's stage in front")
+        if check(s is not None, f"Charlie's stage in front, the group in the strip ({stage_titles(state())})"):
+            time.sleep(0.8)  # past the activation echo window
+            stop_extra("a")
+            wait_state(lambda x: "Alpha 1" not in by_title(x), "Alpha 1 to go")
+            s = state()
+            check(active_titles(s) == {"Charlie 1"} and len(s["stages"]) == n,
+                  f"Alpha gone: Bravo's stage stays in the strip, Charlie's in front ({stage_titles(s)})")
+            time.sleep(2.0)
+            start_extra("a", 1)
+            s = wait_state(lambda x: "Alpha 1" in by_title(x), "Alpha 1 managed again", timeout=8)
+            if check(s is not None, "Alpha opened again"):
+                time.sleep(1.5)  # the switch to its stage has landed
+                s = state()
+                check(group(s) and len(s["stages"]) == n,
+                      f"key on, from the strip: its new window in the stage with Bravo's, no stage made, the group in front ({stage_titles(s)})")
+                consistent("relaunch from the strip, key on")
 
         say("-- the key off: the same quit and launch give Alpha a stage of its own (Apple's)")
         check(set_config_live("[stages]\nrestore_after_relaunch = false\n"), "the key turned off")
