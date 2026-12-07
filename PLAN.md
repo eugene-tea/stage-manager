@@ -42,6 +42,24 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   after every switch; if the window server's own capture leaves the indicator off, read the
   looks that way and keep ScreenCaptureKit for the windows it misses.
 
+**An app opened again within two minutes of its quit (`[stages] restore_after_relaunch`,
+12-07):**
+
+- **On another Desktop the group is lost.** macOS opens a relaunched app where the user is;
+  its window then gets a stage made on that Desktop (named as its stage was, as the restore
+  after a restart makes a part), and the group's other windows stay in their stage on the
+  Desktop left. Bringing the window to its group's Desktop would move a window across
+  Desktops, which nothing does yet.
+- **A relaunch of ours inside the two minutes forgets the entries.** A load in the same
+  session drops every quit entry (`StateFile::settle_quit`), so an app that opens again
+  after Stage Manager restarted (its own update) gets a stage of its own. Keeping them means
+  routing the file's entries with `quit_at` into `Model::quit` at the arrival's build
+  (`launch_with`), with a stage id for a saved stage not built (one that held only them) and
+  the saved Desktops not visited yet: more than a small change, left.
+- **A window first met at a Desktop's arrival** (the relaunched app opened it on a Desktop
+  not shown, and the user went there) goes by the arrival's rules as before, and its app's
+  entries go then (`launch_with`). Not seen in the logs.
+
 ## 1.9: closer to Apple's feel
 
 - **A card click's window active as it lands, for an app with a window on another Desktop**
@@ -324,8 +342,9 @@ order of events, can still go wrong. The bench first, then the live suite
   sweep), after an undo from a stage with windows and from an empty one; a desktop reveal's
   undo was said to have the same weakness and is not in the sweep (no reveal there): not
   checked. What the empty stage carried goes with it: its kin and pool rank, a name no longer declared, and for
-  120 s after a quit the stage a quit app's window is saved under (reopened then, it gets a
-  stage of its own, not the empty front). After an undo the next snapshot of that Desktop
+  120 s after a quit the stage a quit app's window is saved under (reopened then, its window
+  goes back to a stage made again with that stage's name and recency, `[stages]
+  restore_after_relaunch`, not to the empty front). After an undo the next snapshot of that Desktop
   logs a "stage switch" and counts one, though nothing switched (`seen_active` holds the
   stage that went).
 - **A live check that depends on timing (12-02: failed once in four runs, in code neither fix

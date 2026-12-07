@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- An app that quits and opens again within two minutes, such as one that restarts itself
+  for an update or one opened again after a crash, gets its windows back in the stages they
+  were in. Before, it got a stage of its own and left the stage it shared with other apps.
+  It is on by default; `[stages] restore_after_relaunch = false` turns it off.
+
 ## 1.10.2 — 2026-12-04
 
 - Spaces mode: a window brought in by a card click is active as it lands: its shadow no

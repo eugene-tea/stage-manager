@@ -128,8 +128,11 @@ impl Model {
             return actions;
         }
 
-        // Its app is back in this session: the entries kept from its quit go (round 8H).
-        self.forget_quit_of(&meta.bundle_id);
+        // Its app is back in this session: the entries kept from its quit go (round 8H),
+        // unless they bring its windows back to their stages ([`Model::rejoin`]).
+        if !self.rejoins_after_relaunch() {
+            self.forget_quit_of(&meta.bundle_id);
+        }
         if decision.action == RuleAction::Native {
             if self.place_from_pending(&meta, space, obs, &mut actions) {
                 // Its app is reopening its saved windows: one of them by Apple's rule may be
@@ -145,16 +148,22 @@ impl Model {
         } else {
             self.forget_pending_match(&meta, space, &mut actions);
         }
-        if decision.action == RuleAction::Native && self.restore.restoring {
-            // Matched no saved window: Apple's rule (counted for the restore's line).
-            self.note_by_apple([&meta]);
-        } else if decision.action == RuleAction::Native {
-            // After the restore window, its title may still name a saved one.
-            self.note_rescore(&meta);
-        }
         // Adoption may have renamed the Space.
         let space = self.current_space(display);
         let active = self.ensure_active(space);
+        // Its app quit a moment ago: back in the stage its window was in, before Apple's rule
+        // for a newly opened app (`[stages] restore_after_relaunch`). Shift held as the app
+        // opened keeps its meaning, as a rule's own action does (not `native`).
+        let rejoin = if decision.action == RuleAction::Native && !decision.own_stage { self.rejoin(&meta, space) } else { None };
+        if decision.action == RuleAction::Native && rejoin.is_none() {
+            if self.restore.restoring {
+                // Matched no saved window: Apple's rule (counted for the restore's line).
+                self.note_by_apple([&meta]);
+            } else {
+                // After the restore window, its title may still name a saved one.
+                self.note_rescore(&meta);
+            }
+        }
         // (home, a stage was created for it, switch to its stage when that is inactive)
         let (home, created, follow) = match &decision.action {
             RuleAction::Float => (Home::Pinned, false, false),
@@ -171,15 +180,16 @@ impl Model {
                     ),
                 }
             }
-            RuleAction::Native => match self.native_target(meta.pid, display) {
-                NativeTarget::Join(s) => (Home::Stage(s), false, true),
-                NativeTarget::Fresh if self.stage_is_empty(active) => {
-                    (Home::Stage(active), false, false)
-                }
-                NativeTarget::Fresh if self.new_app_joins(&meta, decision) => {
-                    (Home::Stage(active), false, false)
-                }
-                NativeTarget::Fresh => (Home::Stage(self.create_stage(space, None)), true, true),
+            RuleAction::Native => match rejoin {
+                // Back in the stage it was in before its app quit: its stage comes in front as
+                // an app's does (`Join`), no second switch.
+                Some(r) => (Home::Stage(r.stage), r.made, true),
+                None => match self.native_target(meta.pid, display) {
+                    NativeTarget::Join(s) => (Home::Stage(s), false, true),
+                    NativeTarget::Fresh if self.stage_is_empty(active) => (Home::Stage(active), false, false),
+                    NativeTarget::Fresh if self.new_app_joins(&meta, decision) => (Home::Stage(active), false, false),
+                    NativeTarget::Fresh => (Home::Stage(self.create_stage(space, None)), true, true),
+                },
             },
         };
         let front_stage = match home {
@@ -252,6 +262,9 @@ impl Model {
             }
             self.park_window(id, &mut actions);
             self.strip_enter(space, s);
+            if let Some(slot) = rejoin.and_then(|r| r.slot) {
+                self.back_in_slot(space, s, slot);
+            }
         }
         self.normalize_slots();
         actions.push(Action::StateChanged);

@@ -1702,6 +1702,7 @@ impl Controller {
             }
             m.set_park_request(ParkRequest { inside: config.windows.park_inside, drop: config.windows.park_drop });
             m.set_saved_size(config.restore.saved_size);
+            m.set_restore_after_relaunch(config.stages.restore_after_relaunch);
         }
     }
 
@@ -2735,7 +2736,11 @@ impl Controller {
         let n = mine.len();
         let stages: BTreeSet<StageId> = mine.iter().map(|(_, c)| c.stage).collect();
         m.keep_quit(mine.into_iter().map(|(_, c)| c).collect(), unix_now());
-        tracing::info!(pid, windows = n, stages = stages.len(), "an app quit: its windows' saved entries stay in state.json for two minutes (a login after a restart puts them back)");
+        if m.rejoins_after_relaunch() {
+            tracing::info!(pid, windows = n, stages = stages.len(), "an app quit: its windows' saved entries are kept for two minutes (opened again within them, its windows go back to their stages; a login after a restart puts them back)");
+        } else {
+            tracing::info!(pid, windows = n, stages = stages.len(), "an app quit: its windows' saved entries stay in state.json for two minutes (a login after a restart puts them back)");
+        }
         self.mark_dirty();
     }
 
@@ -5797,6 +5802,10 @@ impl Controller {
         let obs = self.observe(ob);
         let transitions_before = self.next_transition;
         if let Some(m) = self.model.as_mut() {
+            if m.rejoins_after_relaunch() {
+                // How long ago an app quit, for a window of it opened again (`Model::rejoin`).
+                m.prune_quit(unix_now());
+            }
             let actions = m.add_window(meta, &decision, &obs);
             let back = m.last_pending().filter(|n| n.window.0 == id);
             if let Some(note) = back {

@@ -1030,6 +1030,14 @@ guardian runs or the screen is locked.
 - **Logout head start:** at the first logout signal every window comes back and the stages
   are saved; the app idles until macOS's quit. A cancel resumes; with no cancel signal, two
   minutes after the latest signal or app quit. An app's quit keeps its entries two minutes.
+- **An app opened again within those two minutes** (`[stages] restore_after_relaunch`, on):
+  its new process's standard windows take its kept entries before Apple's rule gives it a
+  stage of its own (`Model::rejoin`, in `Model::add_window` after the restore's pending
+  match): the app's only entry for its first window whatever its title and frame, else the
+  scored matcher (confident takes the entry, low only into the stage shown). The stage still
+  there takes the window, else it is made again (name, recency, place among the stages) on
+  the Desktop where the window showed; its frame is the app's, and its stage comes in front
+  as an app's does. Off, or past the two minutes, the app's entries go at its first window.
 - **One pool after a restart:** Electron apps reopen on the Desktop shown; a confident match
   of another Desktop's entry recreates its stage there. Two Desktops' same-named stages feed
   one stage (`find_named`). Nothing tells the user: macOS moves no window between Desktops.

@@ -27,7 +27,9 @@
 //! wait in their stages as any saved window not on screen does; older ones, and every one at
 //! a load in the same session, are dropped ([`StateFile::settle_quit`]). A logout whose early
 //! signal never came (the apps quit first, the strip losing their stages one by one) still
-//! leaves the stages it had for the next login.
+//! leaves the stages it had for the next login. Within the session the model keeps the same
+//! entries for the app's next launch (`[stages] restore_after_relaunch`,
+//! [`crate::engine::model::quit`]); a relaunch of ours in that gap loses them (PLAN).
 //!
 //! Version 1 files (one Space) are read as a single Space.
 

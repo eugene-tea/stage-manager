@@ -206,6 +206,7 @@ fn a_window_closed_by_the_user_is_not_kept() {
 #[test]
 fn a_stage_that_left_goes_back_before_the_first_stage_made_after_it() {
     let q = |stage: u64, title: &str, z: usize, slot: Option<usize>| QuitWindow {
+        pid: 7,
         space: SpaceId(1),
         stage: StageId(stage),
         name: None,
@@ -294,14 +295,15 @@ fn an_app_found_gone_quits_as_with_a_notice_and_its_next_launch_joins_the_curren
     let entry = m.to_state().spaces[0].stages.iter().flat_map(|s| &s.windows).find(|x| x.bundle_id == HOME_APP).cloned();
     assert_eq!(entry.and_then(|x| x.quit_at), Some(T), "its entry has its quit_at");
 
-    // Launched again later in this session (any time: the entries kept for the file are never
-    // matched in the session): the key's rule, the current stage.
+    // Launched again later in this session, two minutes and more after its quit (within
+    // them it goes back to its stage, `rejoin_tests`): the key's rule, the current stage.
+    m.prune_quit(T + QUIT_KEEP.as_secs() + 1);
     let editor = m.stage_of(w(11));
     add_joining(&mut m, win(92, 95, HOME_APP, "Home", F_HOME));
     assert_eq!(m.stage_of(w(92)), editor, "joins the current stage");
     assert_eq!(m.main_active_stage(), editor, "no switch");
     assert!(m.restored_grade(w(92)).is_none(), "nothing restored");
-    assert!(m.quit_windows().is_empty(), "its app is back: the entry from its quit goes");
+    assert!(m.quit_windows().is_empty(), "the entry from its quit went with its two minutes");
 }
 
 #[test]

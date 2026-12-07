@@ -43,7 +43,7 @@ impl Followed {
 
 /// A window first seen joins the stage in front; its stage is Apple's, set right after.
 fn joins_in_front() -> Decision {
-    Decision { action: RuleAction::Current, placement: Placement::AsIs, new_app_joins_current: false }
+    Decision { action: RuleAction::Current, placement: Placement::AsIs, new_app_joins_current: false, own_stage: false }
 }
 
 /// The model `m` brought in line with arrangement `a`: `metas` are the standard windows the

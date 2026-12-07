@@ -112,6 +112,10 @@ pub struct Decision {
     /// The model still sends a window matching a saved one back to its saved stage, and
     /// ignores this while the restore window is open (`Model::add_window`).
     pub new_app_joins_current: bool,
+    /// With `native`: Shift held as the app opened, with `[stages] new_apps_join_current` on
+    /// ([`ShiftEffect::OwnStage`]): a stage of its own, whatever the stages it had before a
+    /// quit just now (`[stages] restore_after_relaunch`, `Model::add_window`).
+    pub own_stage: bool,
 }
 
 /// What Shift did to a new standard window's decision ([`Decision::for_new_window`]).
@@ -139,6 +143,7 @@ impl Decision {
     pub fn for_new_window(mut self, new_app: bool, join_current: bool, shift: bool) -> (Self, ShiftEffect) {
         if join_current && new_app && self.action == RuleAction::Native {
             if shift {
+                self.own_stage = true;
                 return (self, ShiftEffect::OwnStage);
             }
             self.new_app_joins_current = true;
@@ -250,6 +255,7 @@ impl RuleSet {
                     .unwrap_or_else(|| self.defaults.action.clone()),
                 placement: rule.placement.unwrap_or(self.defaults.placement),
                 new_app_joins_current: false,
+                own_stage: false,
             },
             None => self.defaults.clone(),
         }
@@ -301,7 +307,8 @@ mod tests {
         assert_eq!(native.clone().for_new_window(true, false, true), (with(RuleAction::Current), ShiftEffect::BringsHere));
         // On: a newly opened app joins the current stage; Shift gives it a stage of its own.
         assert_eq!(native.clone().for_new_window(true, true, false), (joined, ShiftEffect::None));
-        assert_eq!(native.clone().for_new_window(true, true, true), (native.clone(), ShiftEffect::OwnStage));
+        let own = Decision { own_stage: true, ..Decision::default() };
+        assert_eq!(native.clone().for_new_window(true, true, true), (own, ShiftEffect::OwnStage));
         // An app already in a stage: the key changes nothing; Shift still brings it here.
         assert_eq!(native.clone().for_new_window(false, true, false), (native.clone(), ShiftEffect::None));
         assert_eq!(native.clone().for_new_window(false, true, true), (with(RuleAction::Current), ShiftEffect::BringsHere));

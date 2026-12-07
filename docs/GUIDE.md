@@ -216,6 +216,12 @@ gives it.
 Settings → Stages) turns it off: after a restart every app starts in a stage of its own, as
 with Apple's.
 
+An app that quits and opens again within two minutes (one that restarts itself for an
+update, or one you reopen after a crash) gets its windows back in the stages they were in,
+so a stage it shared with other apps stays together. Its windows keep the size and place
+the app gives them. `[stages] restore_after_relaunch = false` gives it a stage of its own
+instead, as with Apple's; the two settings are separate.
+
 ### Drag and drop
 
 - **Drag a card into the middle** to bring its windows into the stage you are in. As with
@@ -249,8 +255,9 @@ As with Apple's, a newly opened app gets a stage of its own. Turn on **Open new 
 current stage** (Settings → Stages, or `[stages] new_apps_join_current = true`) and a new
 app's first windows join the stage you are in instead. Shift then does the opposite: hold it
 while you open an app to give it a stage of its own after all. An app already in a stage still opens its new windows
-there, rules in the config file come first, and while your stages come back after a
-restart the apps macOS reopens go back to their own stages.
+there, rules in the config file come first, while your stages come back after a restart
+the apps macOS reopens go back to their own stages, and an app opened again within two
+minutes of its quit goes back to the stages it was in.
 
 ### ⌘M and the wallpaper
 

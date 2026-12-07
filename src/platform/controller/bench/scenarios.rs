@@ -1048,6 +1048,65 @@ fn a_new_app() {
     expect(new_app_plain, [own, own, own]);
 }
 
+/// Alpha's process after its relaunch.
+const A_AGAIN: i32 = 104;
+
+/// `engine/model/quit.rs` (`[stages] restore_after_relaunch`; the owner's logs, 11-24 to
+/// 12-07: a chat app restarting itself for an update left its group seven times): Alpha's
+/// and Bravo's windows share the stage in front, Charlie's has its own; Alpha quits and is
+/// launched again 2 s later, a new process opening a new window with another title, its
+/// frame moved 50 pt. With the key on its window goes back into the group, in front of
+/// Bravo's: no stage made, no switch; off (`relaunch_fresh`), a stage of its own and a switch
+/// to it (Apple's).
+fn relaunch_in_a_group(engine: EngineKind, load: f64, config: &str) -> Run {
+    let config = format!("{DEFAULTS}{config}");
+    let mut b = Bench::new(engine, &config, 1.0, 1, |d| {
+        two_apps(d);
+        d.add_app(C, "com.example.charlie", "Charlie");
+        d.add_window(14, C, frame(4), D1);
+    });
+    let (alpha, bravo) = (b.stage_of(11), b.stage_of(12));
+    b.desk(|d| d.post(0.0, Notice::Strip(StripEvent::CardMerged { stage: alpha, into: bravo })));
+    b.advance(4000);
+    assert_eq!(b.stages(), vec![vec![11, 12], vec![14]], "the group:\n{}", b.story());
+    // Bravo in front last, so macOS activates it at Alpha's quit (the app of the front window
+    // left), not Charlie: the quit itself switches nothing.
+    b.activate(B);
+    b.advance(2000);
+    b.desk(|d| {
+        d.strip.transitions = 0;
+        d.load = load;
+    });
+    b.quit(A);
+    b.advance(2000);
+    let moved = Rect { x: frame(1).x + 50.0, ..frame(1) };
+    b.desk(|d| d.launch(A_AGAIN, "com.example.alpha", "Alpha", 400.0, &[(21, moved, Some("Alpha — starting"))]));
+    b.advance(15_000);
+    let out = format!("stages {:?}; {}", b.stages(), seen(&mut b));
+    Run::of(&b, out)
+}
+
+fn relaunch_in_a_group_corner(load: f64) -> Run {
+    relaunch_in_a_group(EngineKind::Corner, load, "")
+}
+
+fn relaunch_in_a_group_spaces(load: f64) -> Run {
+    relaunch_in_a_group(EngineKind::Spaces, load, "")
+}
+
+fn relaunch_in_a_group_key_off(load: f64) -> Run {
+    relaunch_in_a_group(EngineKind::Corner, load, "[stages]\nrestore_after_relaunch = false\n")
+}
+
+#[test]
+fn an_app_relaunched_in_a_group() {
+    let back = "stages [[12, 21], [14]]; front [12, 21] shows [12, 21] desktop 1 app 104 switches 0 slides 0";
+    expect(relaunch_in_a_group_corner, [back, back, back]);
+    expect(relaunch_in_a_group_spaces, [back, back, back]);
+    let own = "stages [[12], [14], [21]]; front [21] shows [21] desktop 1 app 104 switches 1 slides 0";
+    expect(relaunch_in_a_group_key_off, [own, own, own]);
+}
+
 // ----- 13. the restore after a restart --------------------------------------------------------
 
 /// `engine/restore.rs` (the restore window: `SETTLE_QUIET`, `QUIET`, `WINDOW`): Alpha's and
@@ -1268,6 +1327,9 @@ pub(super) const ALL: &[Scenario] = &[
     ("a screen comes and goes, a Dock click 36 s later (Spaces)", "engine/spill.rs home_for, 11-21", dock_click_after_a_screen_came_and_went),
     ("a new app opened with Shift held", "controller.rs, Shift sugar", new_app_with_shift),
     ("a new app opened", "controller.rs, new-window intake", new_app_plain),
+    ("an app quit and opened again in a group (Corner)", "engine/model/quit.rs, restore_after_relaunch", relaunch_in_a_group_corner),
+    ("an app quit and opened again in a group (Spaces)", "engine/model/quit.rs, restore_after_relaunch", relaunch_in_a_group_spaces),
+    ("the same, restore_after_relaunch off (Corner)", "engine/model/quit.rs, relaunch_fresh", relaunch_in_a_group_key_off),
     ("the restore after a restart", "engine/restore.rs", restore_after_a_restart),
     ("a hidden window taken out of its stage Space, notices on (Spaces)", "controller/server_notices.rs, r5-notices", window_taken_out_noticed),
     ("a hidden window taken out of its stage Space, no notices (Spaces)", "controller/spaces.rs STRAY_LOOK", window_taken_out_unnoticed),

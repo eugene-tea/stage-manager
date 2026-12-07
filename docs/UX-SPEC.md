@@ -272,6 +272,25 @@ does: nothing changes on screen, and holding every new window back to see whethe
 would slow them all, so they stay managed (decided 11-09). One that shows on a card or
 switches a stage is a bug. An app that quits takes its windows out of their
 stages and an emptied stage leaves the strip, also when the app quits without macOS's notice.
+An app that opens again within two minutes of its quit (or crash) gets its windows back in
+the stages they were in (an extra, on: `[stages] restore_after_relaunch`; off, it gets a
+stage of its own, the plain rule for a newly opened app). Its new process's first
+window takes the app's only kept place whatever its title and frame; with several, title
+and frame decide as at a restore, and where they cannot tell, nothing is guessed. The stage
+it was in takes it (in front, nothing switches; else that stage comes in front, as an
+activated app's stage does, once); a stage that went with the app's last window is made
+again with its name and number, on the Desktop where the window showed. The window keeps
+the frame its app gives it. Shift held as the app opens and a rule that places its windows
+come first; `[stages] new_apps_join_current` does not (the app is back, not new). The
+finding behind it (the owner's logs, 11-24 to 12-07): two apps joined in one stage parted
+seven times in two weeks, each time within seconds of one of them quitting and opening
+again: six times a chat app that restarts itself for an update (back 1 to 3 s later with a
+new window, another title, its frame the same or about 50 pt off), once an app that crashed
+and was opened again 6 s later at a quite different frame. Live 12-07 (fixture windows, a
+5K display, both engines, the phase `relaunch` six times): an app quit and opened again 2 s
+later is back in the stage it shared, no stage made, with that stage in front and with it in
+the strip (it comes in front once); with the key off it gets a stage of its own. Not
+measured: what Apple's Stage Manager does with a relaunched app that was in a group.
 An app that saved a hidden window's corner place when it quit, and reopens the window there
 within a day, has the window put back where it was before the quit (else centered).
 
@@ -1251,6 +1270,7 @@ until used; the rest are off.
 | Keep windows clear of the strip, by moving or narrowing them | off |
 | Card numbers, stage names, an edge tab, a strip above windows | off |
 | Stages come back after a restart or a new login (`[stages] restore_after_restart`) | on |
+| An app that quits and opens again within two minutes goes back to the stages it was in (`[stages] restore_after_relaunch`) | on |
 | A window an app reopens after a restart at under half its saved size gets its saved frame back, once (`[restore] saved_size`) | on |
 | Windows keep their size and place for each set of screens: a screen plugged in or out puts them back where they were the last time the same screens were connected (`[displays] frames_per_setup`) | on |
 | A newly opened app joins the current stage; Shift then gives it a stage of its own (`[stages] new_apps_join_current`) | off |
@@ -1362,7 +1382,9 @@ its card showed it at its own frame.
 
 An app that quits keeps its windows' places in the saved stages for two minutes (no card
 meanwhile), so stages whose apps quit before macOS announced the logout still come back after
-the restart. A window reopened squeezed into the park corner, or showing only a piece at it,
+the restart; the same places bring the app's windows back to their stages when it opens
+again within the two minutes (see "Windows" above). A relaunch of Stage Manager in those two
+minutes forgets them (PLAN). A window reopened squeezed into the park corner, or showing only a piece at it,
 goes to its saved frame (brought on screen) when it is matched, and is left where it is (and
 counted) when it is not.
 
