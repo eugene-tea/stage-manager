@@ -39,7 +39,10 @@ whether macOS carries out a move of a window on a Desktop not shown; and a Dock 
 is no click, then a click that goes nowhere: Desktop 1 arranged at the press and put back as
 it was, at the release or at the 3 s cap, with nothing of it in view; a posted ⌘Tab to the
 same app: Desktop 1 arranged while the switcher shows, put back at Escape or when the
-selection moves on, and sliding in arranged when ⌘ is let go on it, quick or held); going back shows
+selection moves on, and sliding in arranged when ⌘ is let go on it, quick or held; hands-free, a
+Dock click on Charlie, whose one window waits in a card of Desktop 2 while Desktop 2's active
+stage is empty, Bravo's window there having quit: Desktop 2 arranged ahead, macOS slides there,
+Charlie 1 shown, the owner's log of 12-02); going back shows
 Desktop 1's stages; quit with a window parked on the other
 Desktop brings it back (Accessibility reaching another Space); a relaunch rebuilds both
 Desktops' stages; kill -9 with a window parked on the other Desktop: the guardian waits,
@@ -677,6 +680,11 @@ planned steps (hands-free):
               a held one (400 ms) let go on Alpha: Desktop 1 comes up with Alpha 1's stage and the stage left
               never shows once Desktop 1 is on screen (strict, as a Dock arrival); the key tap's and the
               Dock's notices' counts printed
+  empty       (every engine; 12-02) Charlie started on Desktop 2, Bravo's stage made active there (Charlie 1 and
+  Desktop     Fixture 3 in cards), ctl debug-space <back>, Bravo quit: Desktop 2's active stage left empty;
+              ctl debug-dock-click on Charlie: the log says Desktop 2 was arranged ahead, macOS slides there and
+              Charlie 1 shows in its stage in front, still 1.5 s later; then Bravo started again on Desktop 2
+              and Charlie quit (SM_EMPTY_DESKTOP_ONLY=1: this step alone, right after Desktop 2's setup)
   back        (already on Desktop 1 after the activation, else ctl debug-space <back>); checks as guided
               (Desktop 2's pane stays there)
   edge tab    on Desktop 1: [reveal] edge_tab on (a live reload); ctl debug-frame <a shown Desktop 1 window> to
@@ -853,6 +861,10 @@ def run():
     else:
         check(yes("Does the strip on Desktop 2 show only Bravo or Fixture 3 (no Fixture 1, 2 or Alpha)?"), "strip on Desktop 2 (by eye)")
 
+    if os.environ.get("SM_EMPTY_DESKTOP_ONLY"):
+        # The Desktop left showing nothing alone (12-02): SM_EMPTY_DESKTOP_ONLY=1.
+        dock_to_a_desktop_showing_nothing(d1, d2)
+        return
     if os.environ.get("SM_CMDTAB_ONLY"):
         # The ⌘Tab steps alone, N times (round cmdtab-park): SM_CMDTAB_ONLY=N.
         for i in range(int(os.environ.get("SM_CMDTAB_ONLY") or 1)):
@@ -918,6 +930,9 @@ def run():
 
     say("\n== ⌘Tab to an app on another Desktop: that Desktop arranged while the switcher shows ==")
     cmd_tab_arrival_cases(d1, d2)
+
+    say("\n== a Dock click to an app in a card of a Desktop that shows nothing ==")
+    dock_to_a_desktop_showing_nothing(d1, d2)
 
     say("\n== back on Desktop 1 ==")
     if current_space() != d1:
@@ -2465,6 +2480,111 @@ def owners_arrivals(d1, d2, clean):
 # How many Dock arrivals a hands-free run makes (the window server applied an arrangement made
 # ahead only when its Desktop showed in one run of three, 10-13).
 DOCK_REPEATS = max(1, int(os.environ.get("SM_DOCK_REPEATS") or 3))
+
+
+def dock_to_a_desktop_showing_nothing(d1, d2):
+    """The owner's log of 12-02 (`Model::arrange_ahead`): from Desktop 1, a Dock click on an
+    app whose only window waits in a card of Desktop 2 while Desktop 2's active stage is
+    empty (no reveal's). Under the Spaces engine the window waits on no Desktop: with
+    nothing arranged macOS had none to go to, the app became active and nothing showed.
+    Expected under every engine: Desktop 2 arranged for the window, macOS slides there, the
+    window shown in its stage in front.
+
+    Fixtures only. On Desktop 2 Charlie (one window) is started beside Fixture 3 and Bravo 1,
+    Bravo's stage made active (Charlie 1 and Fixture 3 hidden in cards), back to Desktop 1,
+    then Bravo quits: its stage, active on Desktop 2, is left empty. `ctl debug-dock-click`
+    on Charlie (the Dock's hit-test at its item, then AXPress). Afterwards, on Desktop 2,
+    Bravo is started again and Charlie quit, so the later steps find Desktop 2 as before.
+    Hands-free only. Ends on Desktop 2 (or wherever the click left it)."""
+    if not AUTO:
+        ts.skip("a Dock click to an app in a card of a Desktop that shows nothing", "hands-free only (--auto)")
+        return
+    if current_space() != d2:
+        go("d2", "Switch to Desktop 2")
+    if not check(current_space() == d2, "on Desktop 2 to set it up"):
+        return
+    ts.start_extra("c", 1)
+    x = ts.wait_state(lambda y: any(w["title"] == "Charlie 1" and w["space"] == d2 for w in y["windows"]),
+                      "Charlie 1 managed on Desktop 2", timeout=8)
+    if not check(x is not None, "Charlie 1 opened on Desktop 2 and is managed there"):
+        ts.stop_extra("c")
+        return
+    charlie = next(w for w in x["windows"] if w["title"] == "Charlie 1")
+    WATCH.markers("d2", WATCH.ids["d2"] | {charlie["id"]})
+    try:
+        bravo = stage_holding(x, "Bravo 1")
+        if not check(bravo is not None, f"Bravo 1 has a stage on Desktop 2 ({ts.stage_titles(x)})"):
+            return
+        ctl("switch", bravo)
+        hidden = ("Charlie 1", "Fixture 3")
+        x = ts.wait_state(lambda y: y["active"] == bravo and all(any(w["title"] == t and w["parked"] for w in y["windows"]) for t in hidden),
+                          "Bravo's stage in front, Charlie 1 and Fixture 3 hidden", timeout=4)
+        if not check(x is not None, "Desktop 2: Bravo's stage in front, Charlie 1 and Fixture 3 in cards"):
+            return
+        time.sleep(1.0)  # past the echo window of the switch's own activation
+        go("d1", "Switch to Desktop 1")
+        if not check(current_space() == d1, "on Desktop 1"):
+            return
+        bravo_ids = {w["id"] for w in state()["windows"] if w["title"].startswith("Bravo ")}
+        ts.stop_extra("b")
+        WATCH.markers("d2", WATCH.ids["d2"] - bravo_ids)
+
+        def left_empty(y):
+            on_d2 = [st for st in y["stages"] if st["space"] == d2]
+            front = [st for st in on_d2 if st["active"]]
+            gone = not any(w["title"].startswith("Bravo ") for w in y["windows"])
+            return gone and len(front) == 1 and not front[0]["windows"] and not front[0]["pending"]
+
+        x = ts.wait_state(left_empty, "Desktop 2's active stage left empty", timeout=8)
+        if not check(x is not None, "Bravo quit: Desktop 2's active stage is empty, nothing waiting for it"
+                     + ("" if x else f" (stages {[(st['space'], st['active'], st['windows']) for st in state()['stages']]})")):
+            return
+        check(any(w["id"] == charlie["id"] and w["parked"] for w in x["windows"]), "Charlie 1 still waits in its card on Desktop 2")
+        time.sleep(1.0)
+        WATCH.pause()
+        t0 = time.time()
+        say(f"    clicking {os.path.basename(ts.EXTRA['c'][1])}'s Dock item (ctl debug-dock-click, then AXPress)")
+        r = ctl("debug-dock-click", ts.EXTRA["c"][0])
+        check(r.get("ok"), f"the Dock item was pressed ({r.get('error') or 'ok'})")
+        check(r.get("predicted") == charlie["id"], f"the click predicted Charlie 1 ({r.get('predicted')})")
+
+        def arrived():
+            y = state()
+            if y.get("space") != d2:
+                return None
+            w = next((w for w in y["windows"] if w["id"] == charlie["id"]), None)
+            return y if w and not w["parked"] and y["active"] == stage_holding(y, "Charlie 1") else None
+
+        x = ts.wait_until(arrived, 6, "Desktop 2 with Charlie 1's stage in front")
+        WATCH.desk("d2" if current_space() == d2 else "d1")
+        lines = [line for _, line in log_events(t0)]
+        arranged = [line for line in lines if "arrival: the Desktop arranged ahead for the window it is shown for" in line]
+        refused = [line for line in lines if "nothing to arrange ahead for the window" in line or "dock: no prediction" in line]
+        say(f"    the log since the click: {len(arranged)} arrangement(s), {len(refused)} refusal(s)"
+            + (f"; first refusal: {refused[0][-160:]}" if refused else ""))
+        check(bool(arranged), "Desktop 2 was arranged ahead for Charlie 1 (the log)")
+        check(x is not None, "macOS slid to Desktop 2 and Charlie 1 shows in its stage in front"
+              + ("" if x else f" (now: space {state().get('space')}, active {state().get('active')}, "
+                              f"front app {ts.frontmost_bundle()})"))
+        if x:
+            time.sleep(1.5)  # past the once-a-second checks: it stays
+            y = state()
+            check(y["space"] == d2 and y["active"] == stage_holding(y, "Charlie 1"), "Charlie 1's stage stays in front on Desktop 2")
+    finally:
+        # Desktop 2 as the later steps expect it: Bravo 1 there again, Charlie gone.
+        if current_space() != d2:
+            go("d2", "Switch to Desktop 2")
+        if current_space() == d2:
+            ts.start_extra("b", 1)
+        ts.stop_extra("c")
+        y = ts.wait_state(lambda z: any(w["title"] == "Bravo 1" and w["space"] == d2 for w in z["windows"])
+                          and not any(w["title"].startswith("Charlie ") for w in z["windows"]),
+                          "Bravo 1 back on Desktop 2, Charlie gone", timeout=10)
+        check(y is not None, "Desktop 2 set back: Bravo 1 there again, Charlie quit")
+        if y:
+            ids = {w["id"] for w in y["windows"] if w["title"].startswith("Bravo ")}
+            WATCH.markers("d2", (WATCH.ids["d2"] - {charlie["id"]}) | ids)
+        WATCH.desk("d2" if current_space() == d2 else "d1")
 
 
 def back_to_desktop_2(d1, d2):

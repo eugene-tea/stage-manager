@@ -300,6 +300,15 @@ def probe(bundle=FIX_ID):
     return json.loads(r.stdout)
 
 
+def staged_ids(ids, bundle=FIX_ID):
+    """The windows of `ids` the window server lists in a stage Space, whichever engine the
+    suite runs: the probe says it only under the Spaces engine's test switch, so it is run
+    with it (a Corner suite's drill that starts a Spaces run)."""
+    r = subprocess.run([BIN, "probe-windows", bundle], env={**ENV, "STAGE_MANAGER_ENGINE": "spaces"},
+                       capture_output=True, text=True, timeout=10)
+    return {w["id"] for w in json.loads(r.stdout)["windows"] if w["id"] in set(ids) and w.get("staged")}
+
+
 def wait_until(fn, timeout, what):
     end = time.time() + timeout
     last = None
@@ -447,6 +456,9 @@ def phase_launch():
     say("\n== launch: a newly opened app's window never shows over the stage being left ==")
     stop_app()
     stop_all_fixtures()
+    # Charlie opens again seconds after each quit: as a newly opened app, not one going back
+    # to the stage it was in (`[stages] restore_after_relaunch`, the relaunch phase's).
+    write_config("[stages]\nrestore_after_relaunch = false\n")
     start_extra("a", 1)
     s = start_app(1)
     if not check(s is not None, "app up with Alpha"):
@@ -1461,7 +1473,16 @@ def drill_handoff_to_spaces():
     hidden under Spaces): when its Desktop shows with the window still in the corner it is
     brought back, never let go as "read back" there; and a window the Spaces model meets in the
     corner is not counted shown at the park frame. Run in the Corner suite (A is a Corner copy,
-    B is started with STAGE_MANAGER_ENGINE=spaces)."""
+    B is started with STAGE_MANAGER_ENGINE=spaces).
+
+    Which meets the window first once its Desktop shows is timing (12-04: about every second
+    run each way): the taken watch's look, once a second, brings it to its own frame, and B's
+    model then takes it into its card; or B's model meets it still in the corner and takes it
+    into its card there, and the watch lets go of it (in the model). Both end the same: the
+    window in B's model, in its card (hidden in a stage Space), its own frame kept, and a
+    click on its card brings it to that frame; only where it waits in its stage Space differs
+    (unit test: spaces::a_handed_over_window_ends_in_its_card_at_its_own_frame_in_either_order).
+    The drill asserts that, and says which order it saw."""
     say("-- drill: a Corner copy's guardian hands its watch to a Spaces run (review 1.9, C-2/C-3)")
     if corner_only("a Corner copy's window parked in the corner, handed to a Spaces run"):
         return
@@ -1469,7 +1490,10 @@ def drill_handoff_to_spaces():
     ensure_something_parked()
     time.sleep(1.0)
     fixture = pids_of(FIX_EXE)
-    parked_ids = [w["id"] for w in state()["windows"] if w["parked"] and w["role"] == "standard"]
+    s = state()
+    parked_ids = [w["id"] for w in s["windows"] if w["parked"] and w["role"] == "standard"]
+    # Its own frame, as A's model has it (A's guardian hands this frame over with it).
+    own = {w["id"]: w["restore"] for w in s["windows"] if w["id"] in parked_ids}
     if not check(bool(fixture) and bool(parked_ids), "handoff to Spaces setup: a parked fixture window"):
         return
     a = app_pid()
@@ -1499,21 +1523,67 @@ def drill_handoff_to_spaces():
     # Its Desktop shows: the window is ordered in where it was, in the park corner.
     os.kill(fixture[0], signal.SIGINFO)
     _, d = fixture_windows([FIX_ID])
-    back = wait_until(lambda: (lambda ws: ws if ws and all(w["onscreen"] and not is_parked(w["bounds"], d) for w in ws) else None)(listed(parked_ids)),
-                      6, "the window to come out of the corner")
-    check(back is not None, f"handoff to Spaces: the window comes out of the park corner once its Desktop shows ({[w['bounds'] for w in listed(parked_ids)]})")
-    time.sleep(1.5)
-    ws = listed(parked_ids)
-    check(bool(ws) and not any(is_parked(w["bounds"], d) for w in ws), "handoff to Spaces: it stays out of the corner")
+
+    def held(x):
+        ids = {w["id"] for w in x["windows"]}
+        return x if set(parked_ids) <= ids and not set(parked_ids) & set(x.get("taken") or []) else None
+
+    s = wait_until(lambda: held(state()), 6, "B's model to hold the window and its taken watch to let go of it")
+    time.sleep(1.5)  # its card's hide (or its show) lands, and the log has the watch's lines
     after = log_text()[mark:]
     for line in [line for line in after.splitlines() if "taken watch" in line or "brought back" in line][-6:]:
         say(f"    log: {line[-200:]}")
+    order = ("the taken watch first (brought back to its frame, then into its card)" if "taken watch: its Desktop shows; window brought back" in after
+             else "the model first (into its card from the corner)" if "Stage Manager manages it now (in its model)" in after
+             else "neither said")
+    say(f"    order: {order}")
+    if check(s is not None, "handoff to Spaces: once its Desktop shows, B's model holds the window and the taken watch lets go of it"):
+        handed_window_checks(parked_ids, own, listed, d)
     guards_b = guardian_pids(b)
     ctl("quit")
     wait_gone(b)
     for g in guards_b:
         wait_gone(g, 15)
     all_onscreen("handoff to Spaces drill")
+
+
+def handed_window_checks(parked_ids, own, listed, d):
+    """drill_handoff_to_spaces, once B's model holds the window: what holds in either order."""
+    s = state()
+    mine = [w for w in s["windows"] if w["id"] in parked_ids]
+    check(all(close(w["restore"], own[w["id"]]) for w in mine),
+          f"handoff to Spaces: its own frame is kept ({[fmt(w['restore']) for w in mine]}, A's {[fmt(own[i]) for i in parked_ids]})")
+    staged = staged_ids(parked_ids)
+    ws = listed(parked_ids)
+    where = {w["id"]: w for w in ws}
+
+    def as_said(w):
+        live = where.get(w["id"])
+        if live is None:
+            return False
+        if w["parked"]:
+            return not live["onscreen"] and live["id"] in staged
+        return live["onscreen"] and not is_parked(live["bounds"], d) and close(live["bounds"], w["restore"], 2.0)
+
+    check(bool(mine) and all(as_said(w) for w in mine),
+          "handoff to Spaces: the window is where B's model says (in its card: in a stage Space; shown: at its frame, out of the corner) "
+          f"({[('card' if w['parked'] else 'shown', fmt(where[w['id']]['bounds']) if w['id'] in where else None, w['id'] in staged) for w in mine]})")
+    # A click on its card brings it to its own frame, whichever order came first.
+    cards = [w for w in mine if w["parked"]]
+    if cards and click_card(s, cards[0]["title"], "handoff to Spaces: its card"):
+        def at_own(x):
+            w = next((w for w in x["windows"] if w["id"] == cards[0]["id"]), None)
+            if w is None or w["parked"] or w["home"] != x["active"]:
+                return None
+            live = next((v for v in listed([w["id"]]) if v["onscreen"]), None)
+            return live if live and not is_parked(live["bounds"], d) and close(live["bounds"], own[w["id"]], 2.0) else None
+        shown_at = wait_until(lambda: at_own(state()), 4, "the window shown at its own frame")
+        check(shown_at is not None,
+              f"handoff to Spaces: a click on its card brings it to its own frame ({[fmt(w['bounds']) for w in listed(parked_ids)]}, its own {fmt(own[cards[0]['id']])})")
+    time.sleep(1.5)
+    ws = listed(parked_ids)
+    check(bool(ws) and all(w["onscreen"] and not is_parked(w["bounds"], d) for w in ws),
+          f"handoff to Spaces: it stays there, out of the corner ({[fmt(w['bounds']) for w in ws]})")
 
 
 CONFIG_M4 = f"""
@@ -2523,7 +2593,10 @@ def apps_here_check():
     joins the active stage, no stage of its own; Shift held while opening it gives it a stage of
     its own, in front (Apple's rule once). Starts and ends as the Shift launch left the stages:
     Charlie beside Alpha in the active stage, Bravo in a stage of its own; the key off again."""
-    if not check(set_config_live("[stages]\nnew_apps_join_current = true\n"), "the key turned on"):
+    # Charlie quits and opens again within two minutes below: `[stages] restore_after_relaunch`
+    # off, or Charlie would go back to the stage it was in (the relaunch phase's check) and the
+    # key would not be what places it.
+    if not check(set_config_live("[stages]\nnew_apps_join_current = true\nrestore_after_relaunch = false\n"), "the key turned on"):
         return
     stop_extra("c")
     wait_state(lambda x: "Charlie 1" not in by_title(x), "Charlie to go")
@@ -2562,6 +2635,105 @@ def apps_here_check():
     check(s is not None and len(s["stages"]) == 2, f"key on: Charlie joins Alpha's stage again ({stage_titles(s) if s else None})")
     check(set_config_live(""), "the key turned off")
     consistent("key off again")
+
+
+# ----- relaunch: an app quit and opened again goes back to its stage (round relaunch-rejoin) ---
+
+
+def phase_relaunch():
+    """`[stages] restore_after_relaunch` (on by default, round relaunch-rejoin): an app that
+    quits and opens again within two minutes gets its windows back into the stages they were
+    in (the owner's logs, 11-24 to 12-07: a chat app restarting itself for an update left its
+    group seven times). Alpha's and Bravo's windows joined in one stage, in front, Charlie's
+    in its own. Alpha quits (SIGTERM: its app's own quit) and opens again 2 s later, a new
+    process: its new window is in the stage with Bravo's, no stage is made, nothing switches.
+    The same with Charlie's stage in front and the group in the strip (an app that crashed
+    while another stage was shown): the group comes in front, both windows in it.
+    With the key off (a live reload) the same quit and launch give Alpha a stage of its own,
+    in front (Apple's). Past the two minutes is the unit tests' (`quit/rejoin_tests.rs`)."""
+    say("\n== relaunch: an app quit and opened again within two minutes goes back to its stage ==")
+    stop_app()
+    stop_all_fixtures()
+    write_config(None)
+    start_extra("a", 1)
+    start_extra("b", 1)
+    start_extra("c", 1)
+    activate("b")
+    time.sleep(1.0)
+    s = start_app(3, extra_env={"STAGE_MANAGER_TEST": "1"})
+    if not check(s is not None, "app up with three fixture apps"):
+        return
+    try:
+        bravo = number_of(s, "Bravo 1")
+        alpha = by_title(s).get("Alpha 1")
+        if not check(bravo is not None and alpha is not None, f"Alpha 1 and Bravo 1 managed ({stage_titles(s)})"):
+            return
+        do("send", bravo, alpha["id"])
+        activate("b")
+
+        def group(x):
+            return {"Alpha 1", "Bravo 1"} <= active_titles(x)
+
+        s = wait_state(group, "Alpha 1 and Bravo 1 in one stage, in front")
+        if not check(s is not None, f"the group in front ({stage_titles(state())})"):
+            return
+        n = len(s["stages"])
+        check(n == 2, f"two stages: the group and Charlie's ({stage_titles(s)})")
+        time.sleep(0.8)  # past the activation echo window
+        consistent("the group")
+
+        say("-- Alpha quits and opens again 2 s later: back in the group")
+        before = len(log_text())
+        stop_extra("a")
+        wait_state(lambda x: "Alpha 1" not in by_title(x), "Alpha 1 to go")
+        check("its windows go back to their stages" in log_text()[before:], "the quit keeps Alpha's entry for its relaunch (its log line)")
+        time.sleep(2.0)
+        start_extra("a", 1)
+        s = wait_state(lambda x: "Alpha 1" in by_title(x), "Alpha 1 managed again", timeout=8)
+        if check(s is not None, "Alpha opened again"):
+            time.sleep(1.5)  # a switch it would start has landed
+            s = state()
+            check(group(s) and len(s["stages"]) == n,
+                  f"key on: its new window in the stage with Bravo's, no stage made, the group in front ({stage_titles(s)})")
+            check("its window back in the stage it was in" in log_text()[before:], "the rejoin's log line")
+            consistent("relaunch, key on")
+
+        say("-- the group in the strip, Charlie's stage in front: Alpha quits and opens again, the group comes in front")
+        activate("c")
+        s = wait_state(lambda x: active_titles(x) == {"Charlie 1"}, "Charlie's stage in front")
+        if check(s is not None, f"Charlie's stage in front, the group in the strip ({stage_titles(state())})"):
+            time.sleep(0.8)  # past the activation echo window
+            stop_extra("a")
+            wait_state(lambda x: "Alpha 1" not in by_title(x), "Alpha 1 to go")
+            s = state()
+            check(active_titles(s) == {"Charlie 1"} and len(s["stages"]) == n,
+                  f"Alpha gone: Bravo's stage stays in the strip, Charlie's in front ({stage_titles(s)})")
+            time.sleep(2.0)
+            start_extra("a", 1)
+            s = wait_state(lambda x: "Alpha 1" in by_title(x), "Alpha 1 managed again", timeout=8)
+            if check(s is not None, "Alpha opened again"):
+                time.sleep(1.5)  # the switch to its stage has landed
+                s = state()
+                check(group(s) and len(s["stages"]) == n,
+                      f"key on, from the strip: its new window in the stage with Bravo's, no stage made, the group in front ({stage_titles(s)})")
+                consistent("relaunch from the strip, key on")
+
+        say("-- the key off: the same quit and launch give Alpha a stage of its own (Apple's)")
+        check(set_config_live("[stages]\nrestore_after_relaunch = false\n"), "the key turned off")
+        time.sleep(0.8)
+        stop_extra("a")
+        wait_state(lambda x: "Alpha 1" not in by_title(x), "Alpha 1 to go")
+        time.sleep(2.0)
+        start_extra("a", 1)
+        s = wait_state(lambda x: active_titles(x) == {"Alpha 1"}, "Alpha's own stage in front", timeout=8)
+        check(s is not None and len(s["stages"]) == n + 1,
+              f"key off: a stage of its own, in front ({stage_titles(state())})")
+        consistent("relaunch, key off")
+    finally:
+        stop_app()
+        all_onscreen("relaunch phase quit")
+        stop_all_fixtures()
+        write_config(None)
 
 
 # ----- native: wallpaper clicks and Finder ----------------------------------------------
@@ -7900,7 +8072,7 @@ def restore_after_logout(run_id):
     kept = quit_entries(f)
     check(len(kept) == 4 and all(q is not None for _, q in kept), f"each quit app's windows stay in state.json with quit_at ({kept})")
     check(sum(1 for sp in f["spaces"] for st in sp["stages"] if st["windows"]) == 3, "and their three stages")
-    check("an app quit: its windows' saved entries stay in state.json" in log_text(), "the log says so")
+    check("an app quit: its windows' saved entries are kept for two minutes" in log_text(), "the log says so")
     stop_app()
 
     say("-- session G (a restart): the stages come back from the quit entries")
@@ -11707,7 +11879,7 @@ def phase_looks():
 
 
 def main():
-    phases = sys.argv[1:] or ["m3", "safety", "m4", "m6", "restore", "strip", "native", "visible", "parity", "motion", "slots", "expose", "mission", "looks", "capture", "raise", "park", "kept", "offscreen", "enhanced", "stale", "handles", "tabs", "displays", "screens", "engine", "reads"]
+    phases = sys.argv[1:] or ["m3", "safety", "m4", "m6", "restore", "strip", "native", "relaunch", "visible", "parity", "motion", "slots", "expose", "mission", "looks", "capture", "raise", "park", "kept", "offscreen", "enhanced", "stale", "handles", "tabs", "displays", "screens", "engine", "reads"]
     if not os.path.exists(BIN) or not all(os.path.exists(p) for p in [FIX_APP] + [e[1] for e in EXTRA.values()]):
         say("build first: scripts/test-stages.sh builds the app and the fixture")
         return 2
@@ -11723,7 +11895,7 @@ def main():
                 failed.append("the owner's app is running")
                 break
             {"visible": phase_visible, "m3": phase_m3, "safety": phase_safety, "m4": phase_m4, "m6": phase_m6, "strip": phase_strip,
-             "native": phase_native, "parity": phase_parity, "motion": phase_motion, "slots": phase_slots,
+             "native": phase_native, "relaunch": phase_relaunch, "parity": phase_parity, "motion": phase_motion, "slots": phase_slots,
              "expose": phase_expose, "capture": phase_capture, "restore": phase_restore, "raise": phase_raise,
              "park": phase_park, "kept": phase_kept, "offscreen": phase_offscreen, "enhanced": phase_enhanced, "stale": phase_stale, "handles": phase_handles, "tabs": phase_tabs, "still": phase_still, "away": phase_away,
              "glass": phase_glass, "cards": phase_cards, "displays": phase_displays, "screens": phase_screens, "crop": phase_crop, "behave": phase_behave, "engine": phase_engine, "reads": phase_reads, "rest": phase_rest,

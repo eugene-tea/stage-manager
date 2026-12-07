@@ -4,7 +4,7 @@
 # Stages A/B/C.app" with IDs <id>.a/.b/.c for the native phase; SM_FIXTURE_ID picks another
 # base ID so no other fixture run is disturbed), then runs the phases.
 #
-#   scripts/test-stages.sh                 # every phase: m3 safety m4 m6 restore strip native visible
+#   scripts/test-stages.sh                 # every phase: m3 safety m4 m6 restore strip native relaunch visible
 #                                          # parity motion slots expose mission looks capture raise park kept
 #                                          # offscreen enhanced stale handles displays screens engine
 #   scripts/test-stages.sh engine          # which window engine runs: each launch's probe and choice,
@@ -15,6 +15,8 @@
 #   scripts/test-stages.sh restore m6      # restore after a restart (simulated new sessions), and
 #                                          # the same-session relaunch
 #   scripts/test-stages.sh m3 safety       # some phases
+#   scripts/test-stages.sh relaunch        # an app quit and opened again within two minutes goes back to
+#                                          # its stage; with [stages] restore_after_relaunch off, its own
 #   scripts/test-stages.sh launch          # a newly opened app's window never over the stage left:
 #                                          # 20 launches sampled every ms (SM_LAUNCHES=n)
 #   scripts/test-stages.sh landing         # under CPU load, no incoming window in place while its
@@ -68,10 +70,19 @@
 #                                          # when Current Space flips in a slide, the window server's
 #                                          # screen and Space names, which capture lights the purple
 #                                          # indicator (indicator by name only, the owner at the Mac)
+#   scripts/test-stages.sh key-landing [--rounds N] [--same-app]
+#                                          # a switch's incoming window is key, its app active,
+#                                          # before it shows: N switches (default 6) by `ctl
+#                                          # debug-switch`, the fixtures' own events (captures off;
+#                                          # round key-before-landing; either engine, SM_ENGINE).
+#                                          # --same-app: one app with windows in two stages comes in
+#                                          # front from behind for the window it did not have key
 #   scripts/test-stages.sh spaces          # guided two-Desktop check (asks you to switch Desktops)
 #   scripts/test-stages.sh spaces --auto   # the same hands-free (SM_AUTO=1 too): the app switches
 #                                          # Desktops and toggles full screen; nobody at the Mac
 #   scripts/test-stages.sh spaces --auto --dry-run   # preflight and planned steps only
+#   SM_EMPTY_DESKTOP_ONLY=1 scripts/test-stages.sh spaces --auto   # Desktop 2's setup, then a Dock click to an
+#                                          # app in a card there with Desktop 2's active stage empty (12-02)
 #   SKIP_BUILD=1 TEST_HOME=/tmp/sm scripts/test-stages.sh
 #
 # Every app run uses STAGE_MANAGER_HOME=$TEST_HOME (default: a new /tmp/sm-test.* dir) and
@@ -129,6 +140,11 @@ fi
 if [ "${1:-}" = "display-gone" ]; then
   scripts/dev-app.sh >/dev/null || exit 1
   exec python3 scripts/test_display_gone.py "${@:2}"
+fi
+# `key-landing` (scripts/probe_key_landing.py): a switch's window key before it shows, run alone.
+if [ "${1:-}" = "key-landing" ]; then
+  scripts/dev-app.sh >/dev/null || exit 1
+  exec python3 scripts/probe_key_landing.py "${@:2}"
 fi
 # The app runs from the fixed dev copy (one screen-access approval for every worktree);
 # dev-app.sh refuses to replace a copy running from there, whichever home it uses.

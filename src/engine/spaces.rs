@@ -281,4 +281,46 @@ mod tests {
         assert!(!d.parks(restore), "a restore frame out of the zone: {restore}");
         assert!(acts.contains(&Action::SetFrame { id: w(3), frame: restore }), "shown out of the corner: {acts:?}");
     }
+
+    /// The safety drill "handoff to Spaces" (12-04): a Corner copy died with B's window
+    /// parked on a Desktop not shown; a Spaces run took the guardian's watch, and the
+    /// window's Desktop shows a second later. Which comes first is timing: the taken watch's
+    /// once-a-second look brings it to its own frame, or the model meets it still in the
+    /// corner. Either way it goes to its card with its own frame kept (its saved entry, the
+    /// same window in the same session), and its stage brings it there; only the frame it
+    /// waits at in its stage Space differs, which no one sees.
+    #[test]
+    fn a_handed_over_window_ends_in_its_card_at_its_own_frame_in_either_order() {
+        let obs = Observation::default();
+        let a = meta(1, 10, "com.example.a");
+        let b = meta(2, 20, "com.example.b");
+        let mut m = spaces_model();
+        m.add_window(a.clone(), &Decision::default(), &obs);
+        m.add_window(b.clone(), &Decision { action: RuleAction::New, ..Decision::default() }, &obs);
+        m.switch_to(m.stage_of(w(1)).expect("staged"), &obs);
+        let mut file = m.to_state();
+        file.session = Some("A".into());
+        let d = display();
+        let park = corner::park_frame_of(b.frame, &d, m.options().park);
+        assert!(d.parks(park), "the Corner copy's park: {park}");
+        // The watch first (B listed at its own frame), or the model first (in the corner).
+        for found_at in [b.frame, park] {
+            let (saved, _) = file.clone().for_session(Some("A"));
+            let mut back = spaces_model();
+            back.set_restore(crate::engine::restore::Restore::same_session("A"));
+            back.restore_spaces(saved.spaces);
+            // The Desktop shown at the launch: A's window only.
+            back.arrive(d.id, std::slice::from_ref(&a), &[],&crate::engine::persist::LaunchHints::default());
+            // B's Desktop shows: the window server orders B's window in where it is.
+            let acts = back.add_window(crate::engine::model::WindowMeta { frame: found_at, ..b.clone() }, &Decision::default(), &obs);
+            assert!(back.restored_grade(w(2)).is_some_and(|g| g.confident()), "found at {found_at}: back in its saved stage");
+            let x = back.window(w(2)).expect("in the model");
+            assert_eq!(x.restore, b.frame, "found at {found_at}: its own frame kept");
+            assert!(x.parked && acts.contains(&Action::Hide { id: w(2) }), "found at {found_at}: into its card: {acts:?}");
+            assert_eq!(back.frame_left(w(2)), Some(found_at), "found at {found_at}: it waits where it was found");
+            // A click on its card.
+            let shown = back.switch_to(back.stage_of(w(2)).expect("staged"), &obs);
+            assert!(shown.contains(&Action::SetFrame { id: w(2), frame: b.frame }), "found at {found_at}: shown at its own frame: {shown:?}");
+        }
+    }
 }

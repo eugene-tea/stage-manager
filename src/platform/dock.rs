@@ -84,9 +84,14 @@ pub fn dock_under(list: &[CgWindow], p: Point, dock: i32, bar: &DockBar, through
 
 /// True when app `pid` has a window on screen (layer 0) out of the park zone (`parks`), on
 /// any display: macOS activates it there and switches no Desktop, whatever the model knows
-/// (a window ignored by a rule, one not tracked, a placement not caught up yet).
-pub fn visible_window_of(list: &[CgWindow], pid: i32, parks: impl Fn(Rect) -> bool) -> bool {
-    list.iter().any(|w| w.pid == pid && w.layer == 0 && w.onscreen && w.alpha > 0.0 && !parks(w.bounds))
+/// (a window ignored by a rule, one not tracked, a placement not caught up yet). `lent` is
+/// left out: the window put home for the input still open, when the app is asked again
+/// while it stands (a Desktop arrived). Put home it is on screen (a sliver at the park
+/// corner, where the Spaces engine reads no window as hidden by its frame; at its own frame
+/// when its park did not take), and counted it would say "macOS stays" for the very window
+/// that keeps macOS here: taken back for that answer, and put home again at the next.
+pub fn visible_window_of(list: &[CgWindow], pid: i32, lent: Option<u32>, parks: impl Fn(Rect) -> bool) -> bool {
+    list.iter().any(|w| w.pid == pid && Some(w.id) != lent && w.layer == 0 && w.onscreen && w.alpha > 0.0 && !parks(w.bounds))
 }
 
 /// True when a press on a Dock item let go at `up` (when `up_at`) is a click on it: over
@@ -624,14 +629,16 @@ mod tests {
         let shown = CgWindow { id: 2, ..win(9, 0, Rect::new(100.0, 100.0, 600.0, 400.0)) };
         let parked = CgWindow { id: 3, ..win(9, 0, Rect::new(1780.0, 1150.0, 600.0, 400.0)) };
         let away = CgWindow { onscreen: false, ..shown.clone() };
-        assert!(visible_window_of(std::slice::from_ref(&shown), 9, parks), "a window here (any display)");
-        assert!(!visible_window_of(&[parked], 9, parks), "a parked sliver: the model's gate decides");
-        assert!(!visible_window_of(&[away], 9, parks), "a window of another Desktop");
-        assert!(!visible_window_of(std::slice::from_ref(&shown), 8, parks), "another app's");
+        assert!(visible_window_of(std::slice::from_ref(&shown), 9, None, parks), "a window here (any display)");
+        assert!(!visible_window_of(std::slice::from_ref(&shown), 9, Some(2), parks), "put home for the input still open, its park not taken: left out");
+        assert!(visible_window_of(std::slice::from_ref(&shown), 9, Some(3), parks), "another window put home: this one counts");
+        assert!(!visible_window_of(&[parked], 9, None, parks), "a parked sliver: the model's gate decides");
+        assert!(!visible_window_of(&[away], 9, None, parks), "a window of another Desktop");
+        assert!(!visible_window_of(std::slice::from_ref(&shown), 8, None, parks), "another app's");
         let clear = CgWindow { alpha: 0.0, ..shown.clone() };
-        assert!(!visible_window_of(&[clear], 9, parks), "a fully transparent window");
+        assert!(!visible_window_of(&[clear], 9, None, parks), "a fully transparent window");
         let panel = CgWindow { layer: 3, ..shown };
-        assert!(!visible_window_of(&[panel], 9, parks), "not a window's layer");
+        assert!(!visible_window_of(&[panel], 9, None, parks), "not a window's layer");
     }
 
     /// K6: a walk up from the hit element stops at the first unanswered call; another error

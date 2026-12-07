@@ -42,7 +42,37 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   after every switch; if the window server's own capture leaves the indicator off, read the
   looks that way and keep ScreenCaptureKit for the windows it misses.
 
+**An app opened again within two minutes of its quit (`[stages] restore_after_relaunch`,
+12-07):**
+
+- **On another Desktop the group is lost.** macOS opens a relaunched app where the user is;
+  its window then gets a stage made on that Desktop (named as its stage was, as the restore
+  after a restart makes a part), and the group's other windows stay in their stage on the
+  Desktop left. Bringing the window to its group's Desktop would move a window across
+  Desktops, which nothing does yet.
+- **A relaunch of ours inside the two minutes forgets the entries.** A load in the same
+  session drops every quit entry (`StateFile::settle_quit`), so an app that opens again
+  after Stage Manager restarted (its own update) gets a stage of its own. Keeping them means
+  routing the file's entries with `quit_at` into `Model::quit` at the arrival's build
+  (`launch_with`), with a stage id for a saved stage not built (one that held only them) and
+  the saved Desktops not visited yet: more than a small change, left.
+- **A window first met at a Desktop's arrival** (the relaunched app opened it on a Desktop
+  not shown, and the user went there) goes by the arrival's rules as before, and its app's
+  entries go then (`launch_with`). Not seen in the logs.
+
 ## 1.9: closer to Apple's feel
+
+- **A card click's window active as it lands, for an app with a window on another Desktop**
+  (Spaces engine). A card click now asks macOS to activate the app as the Dock does, so the
+  window is key before it shows, but not for such an app: macOS would follow it to its other
+  Desktop, so its focus still waits for the show and the window turns key a few frames after
+  it lands (UX-SPEC, Known gaps). One way: a lend at the click, as a Dock press's (the window
+  put on its own Desktop for a while, still hidden), then the activation.
+- **A card click's window key before it lands (Spaces engine, 12-01): what is not checked.**
+  A 60 fps recording of card clicks on real apps, to confirm the window's shadow no longer
+  goes light at the landing (measured on fixture windows only, from their own events:
+  `scripts/test-stages.sh key-landing`). An app that answers Accessibility late, with windows
+  in two stages (`key-landing --same-app` ran on fixtures, which answer at once).
 
 - **The park corner gets a little lighter for the length of a switch** (Corner engine; seen
   11-24 on a smooth dark-red wallpaper). The patch at rest reaches 22 pt left of the slivers,
@@ -191,6 +221,158 @@ order of events, can still go wrong. The bench first, then the live suite
   later; a scenario needs that notice held back. The same quick ⌘Tab made macOS slide to
   the app's other Desktop and back once (09:28:16), with the window's frame already wrong:
   to be looked at again with the fix in.
+- **A quick ⌘Tab's put-home comes after macOS picked the Desktop (Spaces engine, 12-04
+  10:50:46; UX-SPEC).** ⌘ let go 16 ms after the Tab was handled, the activation about 9 ms
+  later, the window put home 58 ms after the Tab (about 23 ms of reads, then a park that hit
+  `PARK_READ_BACK`). Only a put-home within about 25 ms of the Tab keeps macOS here. To
+  try, measured first (what the 23 ms are, on the bench's costs and in a log at debug):
+  the first Tab's app and its window worked out at ⌘'s press, so the Tab only moves the
+  window; or the put-home before the park for the first Tab, the park after (the window
+  then shows at its frame for the park's time, which the park was made to avoid).
+  The bench plays the race since 12-04 (the sweep, `bench/sweep.rs`: macOS activates on its
+  own clock, and a Desktop picked while the app was behind is counted, not failed), but not
+  its odds: on the desk that Tab's handler takes 3.75 ms at load 1, 11 ms at load 3 and
+  37.5 ms at load 10 (0.5 ms an Accessibility answer, 1 ms a window list, a park taken at
+  once), where the Mac took 58. Before a fix is judged there, the desk's costs for this
+  handler are to be set from a debug log's breakdown, and its park made to wait
+  (`Desk::lists_moves_ms`); then the sweep's count of races lost is the measure.
+  What the Tab's handler reads is counted on the bench since 12-04 (`bench/reads.rs`): a
+  window list (two reads of the window server) and two Accessibility messages when a
+  window is put home; with none to put home, a second window list and the app's round of
+  three reads before the Desktop is arranged (the window to put home and the Desktop to
+  arrange are asked one after the other, each with a list of its own). To try: one list
+  for both, two reads of the window server off that path under the Spaces engine (every
+  pin's times move with it).
+- **A ⌘Tab or a Dock press begun while a Desktop slides, or as it arrives (found by the
+  sweep, 12-04; fixed 12-04, round switcher-rework): what is not checked.** Bench and unit
+  tests only: no live step has a second input inside the first one's slide. Not measured on
+  a Mac: how long after a slide's notice the Desktop is recognized (8 to 28 ms on the
+  bench). A press made in that time is kept and read at the end of it; let go before the
+  end, its click still finds nothing put home and macOS slides back, as before. Not known
+  to the app: a slide no input of its own began (the person's own way to another Desktop
+  with ⌘ held and the switcher up, another app's doing). A Desktop arranged for the
+  switcher's selection is then undone at the slide's notice, having shown through the
+  slide; under the Spaces engine macOS activates the app arranged for as it arrives there
+  (its window being the only one it counts on that Desktop), and that app's stage comes
+  (`bench/reconcile.rs`). The undo at the notice (`Controller::open_ahead_goes`) and the
+  arrival's own refusal to confirm (`arrival_confirms`) are tested as a pair only: with
+  either taken out the bench's case still ends right (the other, and the focus replayed at
+  the arrival, cover for it), with both out it fails. What the undo alone keeps (the
+  Desktop's cards, its stages' recency and key windows as before the arrangement) is
+  asserted nowhere. Nor is there a test for two things that follow from the rework: a
+  Dock press that is no click leaves what an earlier click left waiting (its Desktop
+  arranged, its window put home once its app is activated; told apart by the press's
+  time); and the Desktop macOS is taken to be on its way to stays noted for 3 s when no
+  slide comes (a first Tab's guess macOS did not follow): an app of that Desktop asked for
+  in that time has nothing arranged ahead, and its Desktop is arranged at its activation.
+- **A switch still landing when the next app is on another Desktop (found by the sweep,
+  12-04; both engines; open, pinned as it breaks).** A switch here (a click on a card, or ⌘
+  let go on an app with a card here) and, before its window lands, ⌘ let go on an app whose
+  window is on the other Desktop. macOS slides there; that app's activation is told only at
+  the slide's end, so nothing ends the switch in flight, and at its landing (`strip Unveil`,
+  235 ms after the release in the traced case) its held batch goes out with its focus: the
+  first app's window raised and made main, the first app frontmost again. The app in front
+  is then the one left, on the Desktop gone to for the other (seed 21055: a card click and
+  at once ⌘Tab, let go 0.3 s later; 4 of 18000 cases, both engines at the measured delays
+  and at three times them); under the Spaces engine at three times the delays macOS also
+  slides back (the round's first find, 130 ms between two ⌘Tabs). A person has to ask for
+  the second app within the first switch's flight, about 0.6 s; they then see the wrong app
+  in front, or the Desktop come and go. To do: at ⌘'s release on another app, or a click
+  on another app's Dock item (where `ask_for` notes the ask), end the switch in flight
+  without its focus, as a press does (`flush_superseded`); then both pins move to `holds`.
+- **An app asked for while its card's switch still flies (found by the sweep with a card
+  click among its inputs, 12-04; Spaces engine; open, pinned as it breaks).** A click on
+  the card of an app that also has a window on another Desktop, then ⌘Tab (or a Dock click)
+  to that same app before its window lands: the window is on no Desktop until the landing
+  and the app not active yet (its focus waits for the show), so macOS slides to the app's
+  other Desktop and the switch brings it back. 2 of 1800 cases; a person would have to ask
+  for the app whose card they just clicked, within the flight. To do with the card click's
+  window key before it lands (above): the window on its Desktop from the click on. Two
+  more shapes of the same time, traced 12-04 from the long sweep and pinned as they break
+  (one case each of 18000): the app left is still the app in front until the card's window
+  lands, for macOS and for the app alike. A click on its Dock item right after the card
+  click is then a click on the app in front, and with a window of it on another Desktop
+  macOS slides there, where the person asked for its stage back here (seed 20805; at the
+  measured delays). And ⌘Tab begun while the card click is still handled is counted from
+  the app left by macOS and from the card's app by the first Tab's guess: let go before the
+  Dock's list shows, the guess stands, nothing is put home for the app macOS activates,
+  and it slides to that app's other Desktop (seed 22350; at ten times the delays, where
+  the click's handler takes 0.4 s). To do with the same: the card's app active at the
+  click.
+- **A press that activates nothing ends a card's switch without its app (the long sweep's
+  seed 21106, traced 12-04; Spaces engine; open, pinned as it breaks).** A click on a card,
+  and before its window lands a press on a Dock item that is no click (held for its menu,
+  dragged off). Any press
+  ends the switch in flight without its focus (`flush_superseded`: the click decides where
+  the keyboard goes), which is right for a press on a window; this one activates nothing,
+  so the card's stage is in front and the app left, its windows in the strip, stays the
+  app in front, with the keyboard. 2 of 18000 cases; a person would notice the menu bar and
+  the keyboard staying with the app left, if they press the Dock within about 0.6 s of
+  the card. Under the Accessibility engine the same input ends right. To do: a press that
+  lands on the Dock's bar keeps the switch's focus until the press proves a click on
+  another app (its release), or the focus is given at the release that was no click.
+- **The sweep: what it does not try yet.** A third Desktop and a second screen; a pinned
+  window and one on every Desktop; a stage with two apps' windows; apps slow to answer or
+  to take an activation; the key tap refused; a pick with the mouse in the switcher; a
+  Desktop key, Mission Control, a quit or a launch inside a sequence; a Dock press whose
+  release is never heard. Where macOS picks a Desktop while a slide is under way the desk
+  was never measured against a Mac (it counts the Desktop slid to as shown and starts no
+  slide back): those bursts are counted, not judged.
+- **The undo before the app selected is asked (⌘Tab past an app on another Desktop and back,
+  Spaces engine, fixed 12-04): what is not checked.** Bench and unit tests only. No live
+  step: `spaces --auto` has no app with a window in a card on one Desktop and one in front
+  on the other, nor a selection moved back (`ctl debug-cmd-tab` posts Tabs only; the
+  owner's route was the pointer). Not seen on a real Mac: that the window list shows
+  nothing of the app on the Desktop shown while the other Desktop stands arranged (the
+  questions read the model for what decides, the list only for a window on screen here;
+  since round switcher-rework the app is asked before that arrangement's undo goes out,
+  and answered as if it were undone).
+- **A Dock click or ⌘Tab to an app in a card of a Desktop that shows nothing (Spaces engine,
+  fixed 12-02): what is not checked.** The live step empties the Desktop by quitting a fixture
+  app; the move by hand in Mission Control, the owner's route, is on the bench only (no
+  fixture way to drag a window to another Desktop), and so is ⌘Tab to it. A Desktop with no
+  active stage at all (its front left for another display, the lid closed) is arranged in the
+  model on a made-up state only: not through a display change, on the bench or live
+  (`display-gone`). No test yet: a declared empty stage through the arrangement, its undo,
+  the arrival and `switch_undo`; the refusal for child windows in the empty stage; an undo at
+  the controller on such a Desktop (a ⌘Tab that passes over, a press that is no click, the
+  3 s cap, `switch_back_after_arrival`): the bench only lands.
+- **Arranging ahead from an empty stage: what an undo does not put back (a review, 12-02).**
+  On a full strip the cards are put back since 12-04 (`Model::restore_slots`, found by the
+  sweep), after an undo from a stage with windows and from an empty one; a desktop reveal's
+  undo was said to have the same weakness and is not in the sweep (no reveal there): not
+  checked. What the empty stage carried goes with it: its kin and pool rank, a name no longer declared, and for
+  120 s after a quit the stage a quit app's window is saved under (reopened then, its window
+  goes back to a stage made again with that stage's name and recency, `[stages]
+  restore_after_relaunch`, not to the empty front). After an undo the next snapshot of that Desktop
+  logs a "stage switch" and counts one, though nothing switched (`seen_active` holds the
+  stage that went).
+- **A live check that depends on timing (12-02: failed once in four runs, in code neither fix
+  touches).** `mission` under the Spaces engine, "every hidden window put home at once": 64 ms
+  once (the limit is 20; 0.06 to 0.13 ms in the other runs), the windows parked at the key
+  first.
+- **A handed-over window with no confident saved entry loses its own frame when the model
+  meets it first (Spaces engine).** The frame an old guardian hands over stays with the taken
+  watch; the model, meeting the window in the park corner before the watch's look, takes its
+  frame from its saved entry, and with none (or saved frames of another screen size, or a
+  match below medium) centers it (`add_window`: `found_parked`, `safe_restore`); in the other
+  order the watch has brought it to the handed-over frame first, and the model keeps that.
+  Narrow: the same window in the same session
+  matches its entry by id once the Corner copy saved it. A fix would give the model the
+  handed-over frame as the frame a window born in the corner takes (as `take_quit_frame`
+  does), or the watch would hand it over at its let-go; measure first how often a handed-over
+  window has no confident entry (the `restore: back in its saved stage` line against `new
+  window` for a taken id).
+- **An activated app left with no window when its slide hold ends with no Space change
+  (Spaces engine).** Any refusal of the arrangement for its window hidden on another Desktop
+  (a Space change settling, another arrangement standing) still ends there: `decided now`
+  decides the activation with no slide watch, the app has no stage on the Desktop shown, its
+  focus is held and nothing else is tried. A safety net could arrange the window's Desktop
+  then and focus the window, as `arrange_for_hidden_focus` does at the activation. Measure
+  first: how often the hold ends so and with which refusal (the `why=` of `nothing to
+  arrange ahead`), how long after the click (504 ms on 12-02: a slide that late is seen as
+  slow), whether a raise and focus at that point still takes macOS there, and that a click
+  or key since the activation stops it.
 - **Frames per screen setup, on by default since 1.10.0: what is not checked.** Live under
   the Spaces engine with the default on (`display-gone`; its `frames` phase ran there 11-19).
   The bench runs with it off (`bench.rs`, `DEFAULTS`): a scenario under each engine with it

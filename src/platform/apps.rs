@@ -387,6 +387,21 @@ pub fn is_active(pid: i32) -> Option<bool> {
     running(pid).map(|a| a.isActive())
 }
 
+/// Asks macOS to make app `pid` the active app, as the Dock and ⌘Tab do
+/// (`NSRunningApplication.activate`). It works for an app whose windows are all in stage
+/// Spaces, on no Desktop, where the app's own `AXFrontmost` does nothing until one of them
+/// shows (round key-before-landing, 12-01: under the Spaces engine no card click's app was
+/// active before its window showed). False when the app is not running or macOS did not
+/// accept the request; true says only that it was accepted, the activation itself comes with
+/// its notice.
+/// A unit test never asks: its pids are made up and may be a running app's.
+pub fn activate(pid: i32) -> bool {
+    if cfg!(test) {
+        return false;
+    }
+    running(pid).is_some_and(|a| a.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty()))
+}
+
 /// The frontmost app's pid now (`NSWorkspace.frontmostApplication`): the main thread's view,
 /// updated before the activation notice is posted, so never older than the latest notice it
 /// stamped. `None` when there is none.

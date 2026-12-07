@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.10.2 — 2026-12-07
+
+- An app that quits and opens again within two minutes, such as one that restarts itself
+  for an update or one opened again after a crash, gets its windows back in the stages they
+  were in. Before, it got a stage of its own and left the stage it shared with other apps.
+  It is on by default; `[stages] restore_after_relaunch = false` turns it off.
+- Spaces mode: a window brought in by a card click is active as it lands: its shadow no
+  longer goes light for a moment, and typing goes to it at once. An app with a window on
+  another Desktop still turns active a moment after its window shows.
+- Spaces mode: a Dock click or ⌘Tab to an app whose windows are all in cards on another
+  Desktop goes to that Desktop when it shows no window (its last window closed, its app
+  quit, or moved to another Desktop in Mission Control). Before, the app became active and
+  nothing showed. In Accessibility mode that Desktop now slides in with the app's stage
+  already in front.
+- Spaces mode: ⌘Tab to an app with a window in a card here and one on another Desktop no
+  longer slides to that other Desktop (and at times back) when the switcher's selection
+  passed over an app on that Desktop on the way. The app's stage here comes in front, as
+  when nothing was passed over.
+- ⌘Tab to an app, back, and to it again in quick succession ends on that app, and so does
+  a click on its Dock item right after a click on another's. Before, the last switch was at
+  times dropped: the app left stayed in front, or the app came in front with the other
+  app's windows still shown.
+- The cards of another Desktop stay as they were when ⌘Tab's selection passes over an app
+  of that Desktop, or its Dock item is pressed and not clicked. Before, with more stages
+  there than the strip has room for, the card of that app took the place of another's.
+- Spaces mode: a second ⌘Tab begun while a Desktop is still sliding in, or a Dock click
+  made just as it arrives, stays on that Desktop when the app has a window in a card
+  there. Before, macOS slid back to the Desktop just left.
+- A second ⌘Tab begun while a Desktop is still sliding in leaves the first app in front
+  while ⌘ is held, and at Escape. Before, the app selected next came in front as the
+  Desktop arrived, with ⌘ still held, and Escape did not take it back.
+
 ## 1.10.1 — 2026-11-28
 
 - Spaces mode: a window no longer comes back at the corner of the screen after a quick ⌘Tab

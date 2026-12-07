@@ -178,7 +178,7 @@ impl Model {
     /// True when macOS counts a window the engine hides on its Desktop when it picks a
     /// Desktop for an app's activation: the Corner engine's parked window is on its Desktop
     /// (in the corner); the Spaces engine's is in a stage Space, on no Desktop
-    /// ([`Model::dock_arrival`], [`Model::dock_home`]).
+    /// ([`Model::stand_for`]).
     pub(crate) fn macos_counts_hidden(&self) -> bool {
         match self.options.engine {
             EngineKind::Corner => corner::macos_counts_hidden(),

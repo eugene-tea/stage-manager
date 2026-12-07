@@ -1,5 +1,6 @@
 //! Windows of apps that quit, kept for `state.json` (round 8H): the fallback when a logout's
-//! early signal never comes.
+//! early signal never comes; and for the app itself if it opens again within two minutes
+//! (round relaunch-rejoin).
 //!
 //! The owner's restart of 10-16 had every app quit before any logout signal: each quit took
 //! the app's windows out of the model, its stage went with them, and the save that followed
@@ -15,9 +16,24 @@
 //!   entry when it is destroyed, before the model forgets it, and hands those of an app that
 //!   quits a moment later to [`Model::keep_quit`] (a window the user closed on its own stays
 //!   closed). Its frame is its last real one (the restore frame), never a park frame.
-//! - **Kept for a while** ([`Model::prune_quit`]): an entry older than `QUIT_KEEP` at a save is
-//!   dropped, and so are an app's entries when the app shows a window again in this session
-//!   ([`Model::forget_quit_of`]): it is back, its windows go by the usual rules.
+//! - **Kept for a while** ([`Model::prune_quit`]): an entry older than `QUIT_KEEP` at a save,
+//!   or when a window shows, is dropped.
+//! - **Back in its stage after a relaunch** ([`Model::rejoin`], `[stages]
+//!   restore_after_relaunch`, on by default): an app that quits (or crashes) and opens again
+//!   within `QUIT_KEEP` gets its windows back into the stages they were in, before Apple's rule
+//!   for a newly opened app gives it a stage of its own (the owner's logs, 11-24 to 12-07: a
+//!   chat app that restarts itself for an update, and an app that crashed, each left the group
+//!   it was in, seven times in two weeks). A standard window of the app's new process is
+//!   matched to the app's kept entries: the app's only entry for its first window whatever
+//!   its title and frame say (neither held in those cases), else by the restore's scored
+//!   matcher (a confident match takes its entry; a low one, into the stage shown only, leaves
+//!   it; nothing else is guessed). The stage still there takes it; a stage that went with the
+//!   app's last window is made again (its name, its recency, its place among the stages and,
+//!   when not in front, in the strip), on the Desktop where the window showed (the restore's
+//!   part after a restart: a stage of another Desktop is not crossed to). The window keeps the
+//!   frame its app gives it, and its stage comes in front as an app's stage does. Off, or
+//!   after `QUIT_KEEP`, an app's entries go as soon as it shows a window
+//!   ([`Model::forget_quit_of`]), and it gets a stage of its own (Apple's).
 //! - **Frames kept a day** ([`QuitFrame`], W2 of the review of 10-29): an app that saves
 //!   its own window frames (Chrome, Terminal, an Electron app) writes the park frame for a
 //!   window parked at its quit and reopens it in the corner. The window's real frame is kept
@@ -27,12 +43,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Action, DisplayId, Home, Model, Observation, Pid, SpaceId, StageId, WindowId, WindowRole};
+use super::{Action, DisplayId, Home, Model, Observation, Pid, SpaceId, StageId, WindowId, WindowMeta, WindowRole};
 use crate::engine::corner::park::clamp_to_visible;
-use crate::engine::persist::{SavedRole, SavedStage, SavedWindow};
+use crate::engine::persist::{SavedRole, SavedStage, SavedWindow, live_key};
 use crate::engine::geometry::Rect;
 use crate::engine::restore::{QUIT_FRAMES_KEEP, QUIT_KEEP};
-use crate::engine::window_match::{Key, fingerprint, match_windows};
+use crate::engine::window_match::{Grade, Key, LowRule, Saved, assign, fingerprint, match_windows};
 
 /// The most quit frames kept (the oldest go first): an app opening and quitting windows all
 /// day keeps no more.
@@ -76,9 +92,12 @@ pub struct Closing {
     pub window: SavedWindow,
 }
 
-/// The saved entry of a window whose app quit, kept for the file only.
+/// The saved entry of a window whose app quit, kept for the file and for the app's next
+/// launch ([`Model::rejoin`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct QuitWindow {
+    /// Its app's process then: a window of that very process is no relaunch.
+    pub pid: Pid,
     /// Its Space.
     pub space: SpaceId,
     /// Its stage (may be gone from the model by now).
@@ -161,7 +180,7 @@ impl Model {
             window.quit_at = Some(now);
             self.quit_frames.push(QuitFrame { bundle_id: window.bundle_id.clone(), title: window.title.clone(), frame: window.frame, quit_at: now });
             self.quit.retain(|q| q.window.window != window.window || q.window.bundle_id != window.bundle_id);
-            self.quit.push(QuitWindow { space: c.space, stage: c.stage, name: c.name, last_active: c.last_active, slot: c.slot, window });
+            self.quit.push(QuitWindow { pid: c.pid, space: c.space, stage: c.stage, name: c.name, last_active: c.last_active, slot: c.slot, window });
         }
         self.prune_quit(now);
     }
@@ -197,8 +216,11 @@ impl Model {
     }
 
     /// Drops the entries of apps that quit longer than [`QUIT_KEEP`] before `now` (Unix
-    /// seconds): a login does not reopen them.
+    /// seconds): a login does not reopen them, nor does the app opening again
+    /// ([`Model::rejoin`]). The platform calls it at each save and before a new window is
+    /// placed; `now` is the clock the rejoin counts by.
     pub fn prune_quit(&mut self, now: u64) {
+        self.quit_clock = self.quit_clock.max(now);
         let keep = QUIT_KEEP.as_secs();
         self.quit.retain(|q| q.window.quit_at.is_some_and(|t| t.saturating_add(keep) >= now));
         let day = QUIT_FRAMES_KEEP.as_secs();
@@ -217,12 +239,116 @@ impl Model {
         Some(self.quit_frames.remove(mine[found.0]).frame)
     }
 
-    /// App `bundle` shows a window again in this session: its entries from its quit go (its
-    /// windows go by the usual rules now).
+    /// App `bundle` shows a window again in this session, `[stages] restore_after_relaunch`
+    /// off: its entries from its quit go (its windows go by the usual rules now).
     pub(crate) fn forget_quit_of(&mut self, bundle: &str) {
         if !bundle.is_empty() {
             self.quit.retain(|q| q.window.bundle_id != bundle);
         }
+    }
+
+    /// `[stages] restore_after_relaunch` as config says now
+    /// ([`super::ModelOptions::relaunch_fresh`]).
+    pub fn set_restore_after_relaunch(&mut self, on: bool) {
+        self.options.relaunch_fresh = !on;
+    }
+
+    /// True when an app opened again within [`QUIT_KEEP`] of its quit gets its windows back
+    /// in their stages (`[stages] restore_after_relaunch`).
+    pub fn rejoins_after_relaunch(&self) -> bool {
+        !self.options.relaunch_fresh
+    }
+
+    /// Standard window `meta`, new on `space` and left to Apple's rule (no rule, no Shift, no
+    /// saved entry of the restore took it), of an app that quit within [`QUIT_KEEP`]: the
+    /// stage it goes back to, from its app's kept entries ([`Model::quit`]), or `None` (the
+    /// usual rules). See the module docs.
+    ///
+    /// - Only a window of another process than the one that quit, of the same app (bundle
+    ///   id), counts.
+    /// - The app's only entry is the app's first window's (its new process has no standard
+    ///   window yet), whatever its title and frame. With several, the restore's scored matcher
+    ///   decides ([`assign`]): a confident match takes its entry; a low one goes only into
+    ///   the stage shown, when that is the entry's, and leaves the entry (as the restore
+    ///   leaves a pending one); nothing else.
+    /// - A taken entry is used once. The stage it names, when still on `space`, takes the
+    ///   window; else the stage of its name on `space`, else it is made again there with its
+    ///   name and recency, among the stages where it was ([`Model::place_among_stages`]).
+    pub(crate) fn rejoin(&mut self, meta: &WindowMeta, space: SpaceId) -> Option<Rejoin> {
+        if !self.rejoins_after_relaunch() || meta.role != WindowRole::Standard || meta.bundle_id.is_empty() {
+            return None;
+        }
+        let keep = QUIT_KEEP.as_secs();
+        let now = self.quit_clock;
+        let mine: Vec<usize> = (0..self.quit.len())
+            .filter(|&i| {
+                let q = &self.quit[i];
+                q.window.bundle_id == meta.bundle_id && q.pid != meta.pid && q.window.quit_at.is_some_and(|t| t.saturating_add(keep) >= now)
+            })
+            .collect();
+        if mine.is_empty() {
+            return None;
+        }
+        let (at, how) = if let [only] = mine[..]
+            && self.app_is_new(meta.pid)
+        {
+            (only, RejoinHow::OnlyWindow)
+        } else {
+            let keys: Vec<Saved> = mine.iter().map(|&i| self.quit[i].window.scorer_key(self.quit[i].stage.0)).collect();
+            let shown = self.active_stage_in(space).map(|s| s.0);
+            let live = live_key(meta, self.seen_hidden(meta));
+            let pick = assign(&keys, std::slice::from_ref(&live), LowRule { shown }).into_iter().next().flatten()?;
+            (mine[pick.saved], RejoinHow::Matched(pick.grade, pick.points))
+        };
+        let taken = how.takes_entry();
+        let q = if taken { self.quit.remove(at) } else { self.quit[at].clone() };
+        let seconds = q.window.quit_at.map_or(0, |t| now.saturating_sub(t));
+        let alive = self.stage(q.stage).is_some_and(|s| s.space == space);
+        let named = q.name.as_deref().and_then(|n| self.find_named(space, n));
+        let (stage, made) = match (alive, named) {
+            (true, _) => (q.stage, false),
+            (false, Some(s)) => (s, false),
+            (false, None) => {
+                let s = self.create_stage(space, q.name.clone());
+                self.place_among_stages(s, q.stage);
+                if let Some(st) = self.stage_mut(s) {
+                    st.last_active = q.last_active;
+                }
+                (s, true)
+            }
+        };
+        tracing::info!(
+            id = meta.id.0,
+            pid = meta.pid,
+            stage = stage.0,
+            how = how.text(),
+            grade = how.grade().map_or("", Grade::name),
+            points = how.points(),
+            made_again = made,
+            seconds,
+            other_desktop = q.space != space,
+            "an app opened again within two minutes of its quit: its window back in the stage it was in"
+        );
+        Some(Rejoin { stage, made, slot: if made { q.slot } else { None } })
+    }
+
+    /// Stage `stage`, just made again for an entry of stage `was` (gone), goes back among its
+    /// Desktop's stages where `was` stood: before the first stage made after it (stage ids
+    /// grow with creation), as [`merge_quit`] writes it, so its number is the one it had.
+    fn place_among_stages(&mut self, stage: StageId, was: StageId) {
+        let Some(from) = self.stages.iter().position(|s| s.id == stage) else { return };
+        let moved = self.stages.remove(from);
+        let at = self.stages.iter().position(|s| s.id > was).unwrap_or(self.stages.len());
+        self.stages.insert(at, moved);
+    }
+
+    /// A stage made again for a relaunched app's window ([`Model::rejoin`]) that does not
+    /// come in front: its card back at the strip slot it had, as far as the strip holds.
+    pub(crate) fn back_in_slot(&mut self, space: SpaceId, stage: StageId, slot: usize) {
+        let Some(slots) = self.slots.get_mut(&space) else { return };
+        let Some(at) = slots.iter().position(|&s| s == stage) else { return };
+        slots.remove(at);
+        slots.insert(slot.min(slots.len()), stage);
     }
 
     /// The entries of windows whose app quit, kept for the file.
@@ -241,6 +367,57 @@ impl Model {
         let quit: Vec<&QuitWindow> = self.quit.iter().filter(|q| q.space == space).collect();
         merge_quit(live, stages, active, slots, &quit)
     }
+}
+
+/// How a relaunched app's window was matched to its kept entry ([`Model::rejoin`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RejoinHow {
+    /// The app's only entry, its first window: whatever its title and frame.
+    OnlyWindow,
+    /// By the restore's scored matcher (title, frame, fingerprint): its grade and points.
+    Matched(Grade, u32),
+}
+
+impl RejoinHow {
+    /// For the log.
+    fn text(self) -> &'static str {
+        match self {
+            RejoinHow::OnlyWindow => "the app's only window",
+            RejoinHow::Matched(..) => "by title and frame",
+        }
+    }
+
+    /// The scored match's grade.
+    fn grade(self) -> Option<Grade> {
+        match self {
+            RejoinHow::OnlyWindow => None,
+            RejoinHow::Matched(g, _) => Some(g),
+        }
+    }
+
+    /// The scored match's points (none for the app's only window).
+    fn points(self) -> u32 {
+        match self {
+            RejoinHow::OnlyWindow => 0,
+            RejoinHow::Matched(_, p) => p,
+        }
+    }
+
+    /// True when the entry is used (a low match into the stage shown leaves it).
+    fn takes_entry(self) -> bool {
+        self.grade().is_none_or(Grade::confident)
+    }
+}
+
+/// Where [`Model::rejoin`] sends a relaunched app's window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Rejoin {
+    /// Its stage.
+    pub stage: StageId,
+    /// The stage was made again (it went with the app's last window).
+    pub made: bool,
+    /// Its card's slot when it was made again (and had one).
+    pub slot: Option<usize>,
 }
 
 /// One Space's saved stages (`stages`, their ids `live`, the active index and strip slots as
@@ -302,3 +479,6 @@ pub(crate) fn merge_quit(live: &[StageId], stages: Vec<SavedStage>, active: Opti
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod rejoin_tests;

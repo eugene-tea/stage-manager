@@ -48,6 +48,7 @@ pub(crate) mod perspective;
 pub(crate) mod phase;
 pub(crate) mod placement;
 pub(crate) mod raise_order;
+pub(crate) mod reconcile;
 pub(crate) mod recovery;
 pub(crate) mod reopen_list;
 pub(crate) mod rescan;

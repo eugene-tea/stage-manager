@@ -155,6 +155,7 @@ use crate::logbook::counters::{self, Count};
 use crate::ui::strip_model::{self, CardSnapshot, CardWindow, Minimized, StripDrop, StripEvent, StripSnapshot, Transition};
 use crate::ui::{assistive, motion_math, transition_plan};
 
+mod activate_off_desktop;
 mod arrival;
 mod ax_blind;
 #[cfg(test)]
@@ -168,6 +169,7 @@ mod looks;
 mod mission_control;
 mod notices;
 mod raise_order;
+mod reconcile;
 mod server_notices;
 mod setup_frames;
 mod slide_watch;
@@ -1045,6 +1047,18 @@ pub struct Controller {
     /// A window put on the Desktop shown at a Dock press, still counted hidden, until its
     /// stage comes in front or it goes back ([`arrival::Lent`]).
     lent: Option<arrival::Lent>,
+    /// The app the user just asked macOS for, and when: ⌘ let go on it in the switcher, or a
+    /// click on its Dock item. Its first activation since is the user's, whatever the echo
+    /// window says ([`Self::asked_for`]).
+    asked_app: Option<(i32, Instant)>,
+    /// The app of the Dock item pressed, until its release ([`Self::asked_app`]).
+    press_pid: Option<i32>,
+    /// A left press made while a Space change settled, where and when: read once the
+    /// Desktop is recognized, if the button is still down ([`Self::desktop_settled`]).
+    press_waits: Option<(Point, Instant)>,
+    /// The Desktop macOS is on its way to for the input before, when nothing had to be
+    /// arranged there ([`reconcile::Bound`]).
+    bound: Option<reconcile::Bound>,
     /// ⌘Tab's switcher as the keys and the Dock show it ([`switcher`], round cmd-tab).
     switcher: switcher::SwitcherWatch,
     /// While set, a batch leaves the strip snapshot for later (`strip_dirty`): an arrival
@@ -1284,6 +1298,10 @@ impl Controller {
             dock_seen: None,
             slide_watch: slide_watch::SlideWatch::default(),
             lent: None,
+            asked_app: None,
+            press_pid: None,
+            press_waits: None,
+            bound: None,
             switcher: switcher::SwitcherWatch::default(),
             defer_present: false,
             absent: HashMap::new(),
@@ -1684,6 +1702,7 @@ impl Controller {
             }
             m.set_park_request(ParkRequest { inside: config.windows.park_inside, drop: config.windows.park_drop });
             m.set_saved_size(config.restore.saved_size);
+            m.set_restore_after_relaunch(config.stages.restore_after_relaunch);
         }
     }
 
@@ -1722,6 +1741,8 @@ impl Controller {
         safety::registry_add(parked.clone());
         let now = clock::now();
         let mut failed = 0;
+        // The windows whose show failed in this batch: a focus after it asks macOS nothing.
+        let mut shows_failed: Vec<u32> = Vec::new();
         let mut changed = false;
         let mut interrupted = false;
         let total = actions.len();
@@ -1776,6 +1797,7 @@ impl Controller {
                         failed += 1;
                         tracing::warn!(id, ?action, "action through the registry's element failed: {e}");
                         if let (Action::SetFrame { frame, .. }, Some(kept)) = (action, kept) {
+                            shows_failed.push(id);
                             self.show_failed(id, ParkedEntry { restore: frame, fitted: None, ..kept });
                         } else if matches!(action, Action::Hide { .. }) {
                             self.hide_failed(id, now);
@@ -1820,12 +1842,20 @@ impl Controller {
                 Action::Focus { .. } => ax_focus(e, pid),
                 Action::StateChanged => Ok(()),
             });
+            // A focus on a window still on no Desktop (the Spaces engine's early focus of a
+            // card click) also asks macOS to activate its app, as the Dock asks: the app's own
+            // `AXFrontmost` does nothing until a window of it is on a Desktop. Only after a
+            // focus that was written, and never for a window whose show just failed.
+            if matches!(action, Action::Focus { .. }) {
+                activate_off_desktop::after_focus(&*engine, id, pid, result.is_ok(), shows_failed.contains(&id));
+            }
             if let Err(e) = result {
                 failed += 1;
                 tracing::warn!(id, ?action, "action failed: {e}");
                 // Its app may have quit with no notice (round missed-quit): tested next tick.
                 ob.suspect(w.pid);
                 if let Action::SetFrame { frame, .. } = action {
+                    shows_failed.push(id);
                     let child = w.kind == WindowKind::Child;
                     let element = ob.element(id).unwrap_or_else(|| w.element.clone());
                     self.show_failed(id, ParkedEntry { element, restore: frame, child, fitted: None });
@@ -2475,7 +2505,9 @@ impl Controller {
     /// Window `window` of transition `id` ended its last stretch (on its Desktop when
     /// `landed`): once the switch's last flying window has, and one landed, the switch's
     /// focus runs again, now that the window is on a Desktop (round S7b: a focus while it
-    /// flies in its landing Space never activates its app), when its stage is still in front.
+    /// flies in its landing Space does not activate its app through Accessibility; since 12-01
+    /// macOS is asked at the click for an app with no window on another Desktop,
+    /// `activate_off_desktop`), when its stage is still in front.
     fn stretch_ended(&mut self, ob: &Observer, id: u64, window: u32, landed: bool) {
         let Some(f) = self.landing_focus.as_mut() else { return };
         let after = f.ended(id, window, landed);
@@ -2704,7 +2736,11 @@ impl Controller {
         let n = mine.len();
         let stages: BTreeSet<StageId> = mine.iter().map(|(_, c)| c.stage).collect();
         m.keep_quit(mine.into_iter().map(|(_, c)| c).collect(), unix_now());
-        tracing::info!(pid, windows = n, stages = stages.len(), "an app quit: its windows' saved entries stay in state.json for two minutes (a login after a restart puts them back)");
+        if m.rejoins_after_relaunch() {
+            tracing::info!(pid, windows = n, stages = stages.len(), "an app quit: its windows' saved entries are kept for two minutes (opened again within them, its windows go back to their stages; a login after a restart puts them back)");
+        } else {
+            tracing::info!(pid, windows = n, stages = stages.len(), "an app quit: its windows' saved entries stay in state.json for two minutes (a login after a restart puts them back)");
+        }
         self.mark_dirty();
     }
 
@@ -4398,9 +4434,20 @@ impl Controller {
         self.received = outer;
     }
 
+    /// A Space change waiting to be handled ([`Self::settle_space_step`]); once it has
+    /// settled, an input still open (⌘Tab's switcher up, a Dock press down) is asked again
+    /// for the Desktops as they are now ([`Self::desktop_settled`]).
+    fn settle_space(&mut self, ob: &mut Observer) {
+        let changing = self.phase.changing();
+        self.settle_space_step(ob);
+        if changing && !self.frozen() {
+            self.desktop_settled(ob);
+        }
+    }
+
     /// A Space change waiting to be handled: a full-screen app's Space, a Desktop (arrive),
     /// or still a full-screen animation (looked at again on the next tick).
-    fn settle_space(&mut self, ob: &mut Observer) {
+    fn settle_space_step(&mut self, ob: &mut Observer) {
         let Some(m) = self.model.as_ref() else { return };
         let main = *m.main_display();
         let now = clock::now();
@@ -5755,6 +5802,10 @@ impl Controller {
         let obs = self.observe(ob);
         let transitions_before = self.next_transition;
         if let Some(m) = self.model.as_mut() {
+            if m.rejoins_after_relaunch() {
+                // How long ago an app quit, for a window of it opened again (`Model::rejoin`).
+                m.prune_quit(unix_now());
+            }
             let actions = m.add_window(meta, &decision, &obs);
             let back = m.last_pending().filter(|n| n.window.0 == id);
             if let Some(note) = back {
@@ -6137,6 +6188,10 @@ impl Controller {
     fn handle_strip_event(&mut self, ob: &mut Observer, event: StripEvent) {
         if !matches!(event, StripEvent::Unveil { .. } | StripEvent::StretchEnded { .. }) {
             self.end_restore(ob, "a card click", End::User);
+        }
+        if matches!(event, StripEvent::CardPressed { .. } | StripEvent::CardClicked { .. } | StripEvent::IconClicked { .. }) {
+            // The user's word, here: what was asked of macOS before is no longer waited for.
+            self.ask_over();
         }
         if let StripEvent::CardPressed { stage } = event {
             // Read the windows now, while the button is down (~100 ms before the release),
@@ -6796,12 +6851,16 @@ impl Controller {
             Ok(actions) => json!({ "ok": true, "actions": actions }),
             Err(e) => json!({ "ok": false, "error": e }),
         };
+        // Refused before anything lands or ends: a test run's command only.
+        if matches!(cmd, Command::DebugSwitch(_)) && std::env::var_os("STAGE_MANAGER_TEST").is_none() {
+            return json!({ "ok": false, "error": "debug-switch needs STAGE_MANAGER_TEST=1" });
+        }
         if ctl_lands_switch(&cmd) {
             self.flush_pending(ob);
         }
         let acts = matches!(
             cmd,
-            Command::Switch(_) | Command::Send(..) | Command::New(_) | Command::Pin(_) | Command::Merge(_) | Command::Reveal
+            Command::Switch(_) | Command::DebugSwitch(_) | Command::Send(..) | Command::New(_) | Command::Pin(_) | Command::Merge(_) | Command::Reveal
         );
         if acts || matches!(cmd, Command::DebugDockClick { .. }) {
             self.end_restore(ob, "a ctl command", End::User);
@@ -6895,6 +6954,10 @@ impl Controller {
                 dump
             }
             Command::Switch(n) => done(self.switch(ob, n, false)),
+            // A test run's switch played with its motion, as a card click or a hotkey plays
+            // it (the live check of a window key before it lands, scripts/probe_key_landing.py).
+            // Test only, refused above outside a test run.
+            Command::DebugSwitch(n) => done(self.switch(ob, n, true)),
             Command::Send(n, id) => done(self.send(ob, id, Target::Number(n), false)),
             Command::New(id) => done(self.send(ob, id, Target::New, false)),
             Command::Pin(id) => done(self.pin(ob, id)),
@@ -7420,8 +7483,9 @@ fn supersedes(actions: &[Action]) -> bool {
 /// Desktop first, where every raise reaches them, and the pictures go once the focus has
 /// run. One app's windows come in front together with its activation: they fly.
 /// A window of another app in place lands them behind pictures whether the key's focus waits
-/// or not: the focus reaching a window on no Desktop never activates its app, so the app
-/// comes in front only with the focus after the landing (10:16:38, Terminal's window
+/// or not: the focus reaching a window on no Desktop does not activate its app through
+/// Accessibility (an app with a window on another Desktop is never asked otherwise:
+/// `activate_off_desktop`), so such an app comes in front only with the focus after the landing (10:16:38, Terminal's window
 /// shift-clicked into VS Code's stage, the focus again 7 ms after the landing).
 fn pictures_land(key_waits: bool, incoming: impl IntoIterator<Item = i32>, in_place: impl IntoIterator<Item = i32>) -> bool {
     let incoming: HashSet<i32> = incoming.into_iter().collect();
