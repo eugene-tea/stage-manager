@@ -333,6 +333,11 @@ pub struct ModelOptions {
     /// Windows keep the frames their apps give them at a restore even when much smaller than
     /// saved (`[restore] saved_size = false`, Apple's plain behaviour; `saved_size.rs`).
     pub keep_app_frames: bool,
+    /// An app that quits and opens again within [`crate::engine::restore::QUIT_KEEP`] gets a
+    /// stage of its own, as any newly opened app (`[stages] restore_after_relaunch = false`,
+    /// Apple's plain behaviour); by default its windows go back to the stages they were in
+    /// ([`quit`]).
+    pub relaunch_fresh: bool,
 }
 
 /// State of a desktop reveal, so a second reveal brings the stage back.
@@ -481,9 +486,12 @@ pub struct Model {
     /// (`pool.rs`), with that window: a card click or a number pressed for one follows it
     /// ([`Model::follow_stage`]).
     pub(crate) followed: HashMap<StageId, WindowId>,
-    /// Saved entries of windows whose app quit, kept for `state.json` a while (round 8H,
-    /// [`quit`]).
+    /// Saved entries of windows whose app quit, kept a while for `state.json` and for the
+    /// app's windows if it opens again (round 8H, [`quit`]).
     pub(crate) quit: Vec<QuitWindow>,
+    /// The wall clock (Unix seconds) as the platform last gave it to [`Model::prune_quit`]:
+    /// how old the entries of [`Model::quit`] are when a relaunched app's window shows.
+    pub(crate) quit_clock: u64,
     /// The frames of windows whose app quit, kept a day for a window it opens again in the
     /// park zone (W2, [`quit`]).
     pub(crate) quit_frames: Vec<quit::QuitFrame>,
@@ -577,6 +585,7 @@ impl Model {
             touched: HashSet::new(),
             followed: HashMap::new(),
             quit: Vec::new(),
+            quit_clock: 0,
             quit_frames: Vec::new(),
             restore: super::restore::Restore::default(),
             owed: HashMap::new(),

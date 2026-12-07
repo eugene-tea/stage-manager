@@ -501,6 +501,10 @@ pub struct StagesConfig {
     /// own (off by default, Apple's rule); Shift held then gives the app a stage of its own.
     /// Restored windows and the restore window keep Apple's rule.
     pub new_apps_join_current: bool,
+    /// An app that quits and opens again within two minutes gets its windows back in the
+    /// stages they were in (on by default); off, a stage of its own, as any newly opened app
+    /// (Apple's).
+    pub restore_after_relaunch: bool,
     /// With `[windows] apple_stage_manager_on = "integrate"`, after a restart or a new login Apple's stages
     /// are put back as saved once their windows have reopened (on by default).
     pub restore_apple_stages: bool,
@@ -508,7 +512,7 @@ pub struct StagesConfig {
 
 impl Default for StagesConfig {
     fn default() -> Self {
-        Self { names: Vec::new(), restore_after_restart: true, new_apps_join_current: false, restore_apple_stages: true }
+        Self { names: Vec::new(), restore_after_restart: true, new_apps_join_current: false, restore_after_relaunch: true, restore_apple_stages: true }
     }
 }
 
@@ -1168,6 +1172,7 @@ impl Config {
                 names,
                 restore_after_restart: v.flag("stages.restore_after_restart"),
                 new_apps_join_current: v.flag("stages.new_apps_join_current"),
+                restore_after_relaunch: v.flag("stages.restore_after_relaunch"),
                 restore_apple_stages: v.flag("stages.restore_apple_stages"),
             },
             restore: RestoreConfig { saved_size: v.flag("restore.saved_size") },
@@ -1206,6 +1211,7 @@ impl Config {
             park: crate::engine::corner::park::ParkRequest { inside: self.windows.park_inside, drop: self.windows.park_drop },
             main_only: self.displays.main_only,
             keep_app_frames: !self.restore.saved_size,
+            relaunch_fresh: !self.stages.restore_after_relaunch,
         }
     }
 }
@@ -1470,6 +1476,19 @@ mod tests {
         let p = parse("[stages]\nrestore_after_restart = false\n");
         assert!(!p.config.stages.restore_after_restart && p.warnings.is_empty(), "{:?}", p.warnings);
         assert!(parse("[stages]\nnames = [\"Mail\"]\n").config.stages.restore_after_restart);
+    }
+
+    #[test]
+    fn restore_after_relaunch_is_on_by_default_apart_from_restore_after_restart() {
+        // The owner's word, 12-07: it fills a gap Apple left, so it ships on.
+        let d = Config::default();
+        assert!(d.stages.restore_after_relaunch && !d.model_options(NativeSettings::default(), 5).relaunch_fresh);
+        let p = parse("[stages]\nrestore_after_relaunch = false\n");
+        assert!(!p.config.stages.restore_after_relaunch && p.warnings.is_empty(), "{:?}", p.warnings);
+        assert!(p.config.model_options(NativeSettings::default(), 5).relaunch_fresh, "off: a stage of its own (Apple's)");
+        // Each key alone: one off leaves the other on.
+        assert!(p.config.stages.restore_after_restart);
+        assert!(parse("[stages]\nrestore_after_restart = false\n").config.stages.restore_after_relaunch);
     }
 
     #[test]
