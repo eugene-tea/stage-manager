@@ -4,7 +4,7 @@
 # Stages A/B/C.app" with IDs <id>.a/.b/.c for the native phase; SM_FIXTURE_ID picks another
 # base ID so no other fixture run is disturbed), then runs the phases.
 #
-#   scripts/test-stages.sh                 # every phase: m3 safety m4 m6 restore strip native visible
+#   scripts/test-stages.sh                 # every phase: m3 safety m4 m6 restore strip native relaunch visible
 #                                          # parity motion slots expose mission looks capture raise park kept
 #                                          # offscreen enhanced stale handles displays screens engine
 #   scripts/test-stages.sh engine          # which window engine runs: each launch's probe and choice,
@@ -15,6 +15,8 @@
 #   scripts/test-stages.sh restore m6      # restore after a restart (simulated new sessions), and
 #                                          # the same-session relaunch
 #   scripts/test-stages.sh m3 safety       # some phases
+#   scripts/test-stages.sh relaunch        # an app quit and opened again within two minutes goes back to
+#                                          # its stage; with [stages] restore_after_relaunch off, its own
 #   scripts/test-stages.sh launch          # a newly opened app's window never over the stage left:
 #                                          # 20 launches sampled every ms (SM_LAUNCHES=n)
 #   scripts/test-stages.sh landing         # under CPU load, no incoming window in place while its

@@ -456,6 +456,9 @@ def phase_launch():
     say("\n== launch: a newly opened app's window never shows over the stage being left ==")
     stop_app()
     stop_all_fixtures()
+    # Charlie opens again seconds after each quit: as a newly opened app, not one going back
+    # to the stage it was in (`[stages] restore_after_relaunch`, the relaunch phase's).
+    write_config("[stages]\nrestore_after_relaunch = false\n")
     start_extra("a", 1)
     s = start_app(1)
     if not check(s is not None, "app up with Alpha"):
@@ -2590,7 +2593,10 @@ def apps_here_check():
     joins the active stage, no stage of its own; Shift held while opening it gives it a stage of
     its own, in front (Apple's rule once). Starts and ends as the Shift launch left the stages:
     Charlie beside Alpha in the active stage, Bravo in a stage of its own; the key off again."""
-    if not check(set_config_live("[stages]\nnew_apps_join_current = true\n"), "the key turned on"):
+    # Charlie quits and opens again within two minutes below: `[stages] restore_after_relaunch`
+    # off, or Charlie would go back to the stage it was in (the relaunch phase's check) and the
+    # key would not be what places it.
+    if not check(set_config_live("[stages]\nnew_apps_join_current = true\nrestore_after_relaunch = false\n"), "the key turned on"):
         return
     stop_extra("c")
     wait_state(lambda x: "Charlie 1" not in by_title(x), "Charlie to go")
@@ -2629,6 +2635,83 @@ def apps_here_check():
     check(s is not None and len(s["stages"]) == 2, f"key on: Charlie joins Alpha's stage again ({stage_titles(s) if s else None})")
     check(set_config_live(""), "the key turned off")
     consistent("key off again")
+
+
+# ----- relaunch: an app quit and opened again goes back to its stage (round relaunch-rejoin) ---
+
+
+def phase_relaunch():
+    """`[stages] restore_after_relaunch` (on by default, round relaunch-rejoin): an app that
+    quits and opens again within two minutes gets its windows back into the stages they were
+    in (the owner's logs, 11-24 to 12-07: a chat app restarting itself for an update left its
+    group seven times). Alpha's and Bravo's windows joined in one stage, in front, Charlie's
+    in its own. Alpha quits (SIGTERM: its app's own quit) and opens again 2 s later, a new
+    process: its new window is in the stage with Bravo's, no stage is made, nothing switches.
+    With the key off (a live reload) the same quit and launch give Alpha a stage of its own,
+    in front (Apple's). Past the two minutes is the unit tests' (`quit/rejoin_tests.rs`)."""
+    say("\n== relaunch: an app quit and opened again within two minutes goes back to its stage ==")
+    stop_app()
+    stop_all_fixtures()
+    write_config(None)
+    start_extra("a", 1)
+    start_extra("b", 1)
+    start_extra("c", 1)
+    activate("b")
+    time.sleep(1.0)
+    s = start_app(3, extra_env={"STAGE_MANAGER_TEST": "1"})
+    if not check(s is not None, "app up with three fixture apps"):
+        return
+    try:
+        bravo = number_of(s, "Bravo 1")
+        alpha = by_title(s).get("Alpha 1")
+        if not check(bravo is not None and alpha is not None, f"Alpha 1 and Bravo 1 managed ({stage_titles(s)})"):
+            return
+        do("send", bravo, alpha["id"])
+        activate("b")
+
+        def group(x):
+            return {"Alpha 1", "Bravo 1"} <= active_titles(x)
+
+        s = wait_state(group, "Alpha 1 and Bravo 1 in one stage, in front")
+        if not check(s is not None, f"the group in front ({stage_titles(state())})"):
+            return
+        n = len(s["stages"])
+        check(n == 2, f"two stages: the group and Charlie's ({stage_titles(s)})")
+        time.sleep(0.8)  # past the activation echo window
+        consistent("the group")
+
+        say("-- Alpha quits and opens again 2 s later: back in the group")
+        before = len(log_text())
+        stop_extra("a")
+        wait_state(lambda x: "Alpha 1" not in by_title(x), "Alpha 1 to go")
+        check("its windows go back to their stages" in log_text()[before:], "the quit keeps Alpha's entry for its relaunch (its log line)")
+        time.sleep(2.0)
+        start_extra("a", 1)
+        s = wait_state(lambda x: "Alpha 1" in by_title(x), "Alpha 1 managed again", timeout=8)
+        if check(s is not None, "Alpha opened again"):
+            time.sleep(1.5)  # a switch it would start has landed
+            s = state()
+            check(group(s) and len(s["stages"]) == n,
+                  f"key on: its new window in the stage with Bravo's, no stage made, the group in front ({stage_titles(s)})")
+            check("its window back in the stage it was in" in log_text()[before:], "the rejoin's log line")
+            consistent("relaunch, key on")
+
+        say("-- the key off: the same quit and launch give Alpha a stage of its own (Apple's)")
+        check(set_config_live("[stages]\nrestore_after_relaunch = false\n"), "the key turned off")
+        time.sleep(0.8)
+        stop_extra("a")
+        wait_state(lambda x: "Alpha 1" not in by_title(x), "Alpha 1 to go")
+        time.sleep(2.0)
+        start_extra("a", 1)
+        s = wait_state(lambda x: active_titles(x) == {"Alpha 1"}, "Alpha's own stage in front", timeout=8)
+        check(s is not None and len(s["stages"]) == n + 1,
+              f"key off: a stage of its own, in front ({stage_titles(state())})")
+        consistent("relaunch, key off")
+    finally:
+        stop_app()
+        all_onscreen("relaunch phase quit")
+        stop_all_fixtures()
+        write_config(None)
 
 
 # ----- native: wallpaper clicks and Finder ----------------------------------------------
@@ -11774,7 +11857,7 @@ def phase_looks():
 
 
 def main():
-    phases = sys.argv[1:] or ["m3", "safety", "m4", "m6", "restore", "strip", "native", "visible", "parity", "motion", "slots", "expose", "mission", "looks", "capture", "raise", "park", "kept", "offscreen", "enhanced", "stale", "handles", "tabs", "displays", "screens", "engine", "reads"]
+    phases = sys.argv[1:] or ["m3", "safety", "m4", "m6", "restore", "strip", "native", "relaunch", "visible", "parity", "motion", "slots", "expose", "mission", "looks", "capture", "raise", "park", "kept", "offscreen", "enhanced", "stale", "handles", "tabs", "displays", "screens", "engine", "reads"]
     if not os.path.exists(BIN) or not all(os.path.exists(p) for p in [FIX_APP] + [e[1] for e in EXTRA.values()]):
         say("build first: scripts/test-stages.sh builds the app and the fixture")
         return 2
@@ -11790,7 +11873,7 @@ def main():
                 failed.append("the owner's app is running")
                 break
             {"visible": phase_visible, "m3": phase_m3, "safety": phase_safety, "m4": phase_m4, "m6": phase_m6, "strip": phase_strip,
-             "native": phase_native, "parity": phase_parity, "motion": phase_motion, "slots": phase_slots,
+             "native": phase_native, "relaunch": phase_relaunch, "parity": phase_parity, "motion": phase_motion, "slots": phase_slots,
              "expose": phase_expose, "capture": phase_capture, "restore": phase_restore, "raise": phase_raise,
              "park": phase_park, "kept": phase_kept, "offscreen": phase_offscreen, "enhanced": phase_enhanced, "stale": phase_stale, "handles": phase_handles, "tabs": phase_tabs, "still": phase_still, "away": phase_away,
              "glass": phase_glass, "cards": phase_cards, "displays": phase_displays, "screens": phase_screens, "crop": phase_crop, "behave": phase_behave, "engine": phase_engine, "reads": phase_reads, "rest": phase_rest,
