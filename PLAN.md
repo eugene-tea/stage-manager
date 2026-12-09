@@ -67,19 +67,20 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   `SM_ENGINE=spaces scripts/test-stages.sh dock-cycle`: three posted clicks on a fixture
   app's item go round its two stages, the keyboard on its window each time, one
   `dock: the app in front's item clicked: its next stage comes in front` line per click;
-  with the key off nothing changes. On the bench and in the unit tests only so far.
+  then, with the desktop revealed, one click brings Alpha 2's stage back (the other INFO
+  line, `… with none of its windows in front: its last stage comes in front`); with the key
+  off nothing changes. On the bench and in the unit tests only so far.
 - **A real person's click, at the Mac.** The posted click goes through the input monitor as
   a person's does, but macOS's own raise of the app's windows at a click on the app in front
   is not on the desk (`fake::Desk::dock_click_when`). Under the Corner engine that raise
   lifts the windows parked at the corner: whether it says anything (a focus notice, a move)
-  that a switch then answers is unchecked. Read a day's log for the INFO line beside any
-  `focused window is in another stage; switching` right after it.
-- **The app in front with no window in the stage in front.** Finder after a wallpaper
-  click, its window in a card: a click on its Dock item brings nothing (the bench's
-  "a wallpaper click, then Finder from the Dock" at load 1; until 12-09 the desk told an
-  activation of an app already active there, and Finder's stage came by it). What macOS
-  tells then, and what Apple's does, is not measured (`scripts/probe_apple.py`); if Apple's
-  brings the app's stage, ours should too, as its activation would.
+  that a switch then answers is unchecked; ours brings the app's focused window's stage
+  first, so a focus of that window finds it in front (pinned on the bench by hand). Read a
+  day's log for either INFO line followed within a second by `focused window is in another
+  stage; switching`.
+- **What Apple's does for the app in front with none of its windows in front** (Finder
+  after a wallpaper click, its window in a card): ours brings the app's stage (12-09); Apple's
+  is not measured (`scripts/probe_apple.py`).
 - **Not measured:** whether macOS tells an activation of an app already active at a Dock
   click (taken as none, 12-04 and here); the INFO line's time from the release to the
   switch's start on a busy Mac.

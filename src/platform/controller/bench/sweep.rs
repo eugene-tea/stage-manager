@@ -61,9 +61,12 @@
 //!   with no window on the other Desktop, its window in the stage in front of the Desktop
 //!   shown and another stage of it there: no slide, that other stage in front, the app
 //!   still in front.
+//! - **R8** (the same key): a click on the app in front with no window on the other
+//!   Desktop, none in the stage in front of the Desktop shown and a stage of it there: no
+//!   slide, a stage of it in front (its most recent; the oracle keeps no recency).
 //! - **R0** (the rules' own gap filler): ⌘ let go on the app in front, a click on the app in
-//!   front with no window elsewhere and no other stage here (or none in front), or on an app
-//!   with no window: nothing but the app in front changes.
+//!   front with no window elsewhere, its window in front and no other stage here, or on an
+//!   app with no window: nothing but the app in front changes.
 //! - **`s`** after a rule (`R1s`, `R3s`): where macOS ended is right, but a window showed on
 //!   the way that is in no stage the burst had in front.
 //!
@@ -656,6 +659,12 @@ impl Expect {
                     self.may_show[here].extend(&k.stages[here][stage]);
                 }
                 self.rule = Some("R7");
+            }
+            // None of its windows in front here, a stage of it here: its most recent comes
+            // (the oracle keeps no recency: one of them).
+            (None, [_, ..]) => {
+                self.bring(k, here, pid);
+                self.rule = Some("R8");
             }
             _ => self.rule = Some("R0"),
         }

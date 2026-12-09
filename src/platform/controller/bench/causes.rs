@@ -578,10 +578,10 @@ fn finders_echo_of_a_wallpaper_press() {
     // click's activation our echo then (10: the user's with nothing to switch). At load 1
     // Finder is in front at the Dock press already, its window in a card: macOS tells no
     // activation of an app already active (the desk until round dock-cycle, 12-09, told one,
-    // and Finder's stage came by it), and Finder has no window in the stage in front for the
-    // click to go round from (`[stages] dock_click_cycles`): nothing comes (PLAN: what macOS
-    // and Apple's do there is not measured).
-    let at1 = "after the click: front [12] shows [12] desktop 1 app 91 switches 0 slides 0; activation 91: the wallpaper press's echo, focus 16: the wallpaper press's echo; after the Dock click: front [12] shows [12] desktop 1 app 91 switches 0 slides 0; activation 91: the wallpaper press's echo, focus 16: the wallpaper press's echo";
+    // and Finder's stage came by it). Its stage comes by the click itself now (`[stages]
+    // dock_click_cycles`: none of its windows in front, its last stage comes), at the
+    // release, one switch, with no notice told or judged after the wallpaper's echo.
+    let at1 = "after the click: front [12] shows [12] desktop 1 app 91 switches 0 slides 0; activation 91: the wallpaper press's echo, focus 16: the wallpaper press's echo; after the Dock click: front [16] shows [16] desktop 1 app 91 switches 1 slides 0; activation 91: the wallpaper press's echo, focus 16: the wallpaper press's echo";
     let at3 = "after the click: front [12] shows [12] desktop 1 app 102 switches 0 slides 0; ; after the Dock click: front [16] shows [16] desktop 1 app 91 switches 1 slides 0; activation 91: the user's: its stage comes, focus 16: ours, activation 91: ours, focus 16: ours";
     let at10 = "after the click: front [12] shows [12] desktop 1 app 102 switches 0 slides 0; ; after the Dock click: front [16] shows [16] desktop 1 app 91 switches 1 slides 0; activation 91: the user's: its stage comes, focus 16: ours, activation 91: the user's: nothing to switch, focus 16: the user's: nothing to switch";
     expect(wallpaper_click_then_finder_from_the_dock, [at1, at3, at10]);

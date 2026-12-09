@@ -18,7 +18,8 @@
 #   scripts/test-stages.sh relaunch        # an app quit and opened again within two minutes goes back to
 #                                          # its stage; with [stages] restore_after_relaunch off, its own
 #   scripts/test-stages.sh dock-cycle      # three clicks on the Dock item of the app in front go round its two
-#                                          # stages on this Desktop; with [stages] dock_click_cycles off, nothing
+#                                          # stages on this Desktop, one with the desktop revealed brings its last;
+#                                          # with [stages] dock_click_cycles off, nothing
 #   scripts/test-stages.sh launch          # a newly opened app's window never over the stage left:
 #                                          # 20 launches sampled every ms (SM_LAUNCHES=n)
 #   scripts/test-stages.sh landing         # under CPU load, no incoming window in place while its

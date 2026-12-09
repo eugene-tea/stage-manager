@@ -913,7 +913,9 @@ run: `dock_released` notes the click when the app was in front at the press, and
 handler judges it right after (a pure gate, `cycle_gate`: no window elsewhere, the key on,
 the app still in front and not hidden, the screen not frozen, no overview, no switch
 playing, nothing waiting on macOS for an earlier input; then the model's target, the app's
-stage of that Desktop in front longest ago). It switches as a card click does
+stage of that Desktop in front longest ago; with none of the app's windows in front, the stage
+of its focused window, else its most recent there, the press's case kept so a notice that
+answered the click first is not gone round from). It switches as a card click does
 (`Model::switch_to`, the app's window there made the stage's key first). macOS tells no
 activation for an app already active, and one told anyway finds the app's window in the
 stage in front: nothing switches back.

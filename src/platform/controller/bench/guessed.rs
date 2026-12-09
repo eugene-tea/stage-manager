@@ -27,7 +27,8 @@
 //! here and there, 12-04, printed with the reads off, the same before and after the fix
 //! under the Corner engine; "a wallpaper click, then Finder from the Dock" at load 1, read
 //! again when the desk stopped telling an activation of an app already active at its Dock
-//! click, round dock-cycle, 12-09: Finder's stage no longer comes there).
+//! click, round dock-cycle, 12-09: Finder's stage comes there by the click's own rule, at the
+//! release, no longer by that activation).
 //! A Mac where the reads do not work behaves as before. Beside each
 //! Desktop scenario's own test (`desktops.rs`, the reads on) the file is also the "before".
 //!

@@ -172,3 +172,104 @@ fn nothing_comes_while_mission_control_shows() {
         assert_eq!((b.front(), b.transitions()), (Some(vec![11]), 0), "{engine:?}:\n{}", b.story());
     }
 }
+
+// ----- none of the app's windows in front: its last stage comes --------------------------------
+
+/// Finder with window 16 in a card and Alpha's and Bravo's windows each in a stage, Bravo's in
+/// front; then a click on the wallpaper, and Finder is the app in front with none of its
+/// windows in front.
+fn finder_after_a_wallpaper_click(engine: EngineKind, config: &str) -> Bench {
+    let mut b = Bench::new(engine, &format!("{DEFAULTS}{config}"), 1.0, 1, |d| {
+        d.add_window(16, fake::FINDER_PID, frame(6), D1);
+        super::scenarios::two_apps(d);
+    });
+    b.advance(3000);
+    b.click(Point::new(1400.0, 300.0));
+    b.advance(2500);
+    assert_eq!((b.front(), b.front_app()), (Some(vec![12]), Some(fake::FINDER_PID)), "the start:\n{}", b.story());
+    crate::engine::attribution::trail::clear();
+    b.desk(|d| d.strip.transitions = 0);
+    b
+}
+
+/// A click on Finder's Dock item and the quiet after it: the stage in front, Finder's key
+/// window, the switches since the start.
+fn click_finder(b: &mut Bench) -> (Option<Vec<u32>>, Option<u32>, usize) {
+    b.dock_click(fake::FINDER_PID, 90);
+    b.advance(2500);
+    let key = b.desk(|d| d.apps[&fake::FINDER_PID].focused);
+    (b.front(), key, b.transitions())
+}
+
+#[test]
+fn finder_in_front_after_a_wallpaper_click_gets_its_stage() {
+    for engine in BOTH {
+        let mut b = finder_after_a_wallpaper_click(engine, "");
+        assert_eq!(click_finder(&mut b), (Some(vec![16]), Some(16), 1), "{engine:?}: Finder's stage, its window with the keyboard:\n{}", b.story());
+        assert_eq!(b.front_app(), Some(fake::FINDER_PID));
+        // Its window in front now: a second click goes round (one stage: nothing more).
+        assert_eq!(click_finder(&mut b), (Some(vec![16]), Some(16), 1), "{engine:?}:\n{}", b.story());
+    }
+}
+
+#[test]
+fn finder_after_a_wallpaper_click_gets_nothing_with_the_key_off() {
+    for engine in BOTH {
+        let mut b = finder_after_a_wallpaper_click(engine, "[stages]\ndock_click_cycles = false\n");
+        assert_eq!(click_finder(&mut b), (Some(vec![12]), Some(16), 0), "{engine:?}: Apple's: nothing:\n{}", b.story());
+    }
+}
+
+#[test]
+fn with_none_of_its_windows_in_front_a_window_on_another_desktop_still_wins() {
+    // Alpha in front with the desktop revealed, window 11 in a card here and 13 on Desktop 2:
+    // macOS goes to Desktop 2, nothing of ours comes here.
+    for engine in BOTH {
+        let mut b = alpha_in_stages(engine, 1, "", true);
+        let space = b.space_of(11).expect("Desktop 1's Space");
+        b.ctl("reveal");
+        b.advance(2500);
+        assert_eq!((b.front(), b.front_app()), (Some(vec![]), Some(A)), "{engine:?}: the desktop revealed, Alpha in front:\n{}", b.story());
+        b.dock_click(A, 90);
+        b.advance(4000);
+        assert_eq!(b.desktop_shown(), D2, "{engine:?}: macOS went to Alpha's other Desktop:\n{}", b.story());
+        assert_eq!(b.front_in(space), Some(vec![]), "{engine:?}: Desktop 1 still shows the desktop");
+    }
+}
+
+#[test]
+fn with_the_desktop_revealed_the_apps_last_stage_comes_back() {
+    for engine in BOTH {
+        let mut b = alpha_in_stages(engine, 2, "", false);
+        b.ctl("reveal");
+        b.advance(2500);
+        assert_eq!((b.front(), b.front_app()), (Some(vec![]), Some(A)), "{engine:?}: the desktop revealed, Alpha in front:\n{}", b.story());
+        b.desk(|d| d.strip.transitions = 0);
+        assert_eq!(click(&mut b), (Some(vec![11]), Some(11), 1), "{engine:?}: Alpha's most recent stage, the reveal over:\n{}", b.story());
+    }
+}
+
+#[test]
+fn a_focus_macos_makes_at_the_click_finds_its_window_in_front() {
+    // Under the Corner engine macOS may raise and focus the app's parked window at the click
+    // (not on the desk: `fake::Desk::dock_click_when`), after the release: its key window. The
+    // release brings the stage of the app's focused window first (as its activation would),
+    // so that notice, played here by hand 20 ms after the release, finds its window in front.
+    // With the desktop revealed and Alpha's key window 17 (in a card; 11's stage is the more
+    // recent): 17's stage comes, one switch, nothing fought over.
+    for engine in BOTH {
+        let mut b = alpha_in_stages(engine, 2, "", false);
+        b.ctl("reveal");
+        b.advance(2500);
+        b.desk(|d| {
+            d.strip.transitions = 0;
+            d.apps.get_mut(&A).expect("Alpha").focused = Some(17);
+        });
+        b.dock_click(A, 90);
+        b.desk(|d| d.post(20.0, Notice::Ax { pid: A, el: fake::El::Window(17), name: crate::platform::ax::notifications::FOCUSED_WINDOW_CHANGED }));
+        b.advance(2500);
+        let key = b.desk(|d| d.apps[&A].focused);
+        assert_eq!((b.front(), key, b.transitions()), (Some(vec![17]), Some(17), 1), "{engine:?}: one switch, to the focused window's stage:\n{}", b.story());
+        assert!(b.trail().iter().all(|t| !t.contains("its stage comes")), "{engine:?}: the notice switched nothing: {:?}", b.trail());
+    }
+}

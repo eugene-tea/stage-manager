@@ -1054,9 +1054,10 @@ pub struct Controller {
     asked_app: Option<(i32, Instant)>,
     /// The app of the Dock item pressed, until its release ([`Self::asked_app`]).
     press_pid: Option<i32>,
-    /// That app when it was the one in front at the press, until the release: its click may
-    /// bring its next stage in front ([`dock_cycle`]).
-    press_front: Option<i32>,
+    /// That app when it was the one in front at the press, and whether a window of it showed
+    /// in the stage in front then, until the release: its click may bring its next (or last)
+    /// stage in front ([`dock_cycle`]).
+    press_front: Option<(i32, bool)>,
     /// A click on the Dock item of the app in front, released and not yet judged: the input
     /// handler judges it once the release is handled ([`dock_cycle`]).
     dock_cycle_ask: Option<dock_cycle::CycleAsk>,

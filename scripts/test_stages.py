@@ -2736,8 +2736,10 @@ def phase_relaunch():
         write_config(None)
 
 
-# The INFO line of a click on the Dock item of the app in front that brings its next stage.
+# The INFO line of a click on the Dock item of the app in front that brings its next stage,
+# and that of one with none of its windows in front that brings its last stage.
 DOCK_CYCLE_LINE = "dock: the app in front's item clicked: its next stage comes in front"
+DOCK_LAST_LINE = "dock: the app in front's item clicked with none of its windows in front: its last stage comes in front"
 
 
 def phase_dock_cycle():
@@ -2749,8 +2751,11 @@ def phase_dock_cycle():
     posted clicks (`ctl debug-dock-click … real`, through the input monitor as a person's),
     1.5 s apart: after each the other Alpha stage is in front (Alpha 2, Alpha 1, Alpha 2),
     Alpha 2 or Alpha 1 has the keyboard, the log has the cycle's INFO line once, and every
-    window is where the model says. With the key off (a live reload) a fourth click changes
-    nothing and logs no such line. Window captures off (`start_app`'s default); either engine
+    window is where the model says. Then the desktop revealed (`ctl reveal`, no click: Alpha
+    stays in front, else that part is skipped) and one more click: Alpha 2's stage, its most
+    recent and its focused window's, comes back, Alpha 2 with the keyboard, the other INFO
+    line once. With the key off (a live reload) a last click changes nothing and logs no
+    such line. Window captures off (`start_app`'s default); either engine
     (`SM_ENGINE`). A window on another Desktop, Mission Control and a modifier are the
     bench's (`bench/dock_cycle.rs`)."""
     say("\n== dock-cycle: a Dock click on the app in front brings its next stage on this Desktop ==")
@@ -2794,6 +2799,31 @@ def phase_dock_cycle():
             lines = log_text()[before:].count(DOCK_CYCLE_LINE)
             check(lines == 1, f"click {k}: the cycle's INFO line, once ({lines})")
             consistent(f"dock-cycle click {k}")
+        say("-- the desktop revealed, Alpha in front: a click on its item brings its last stage")
+        do("reveal")
+        s = wait_state(lambda x: not active_titles(x), "the desktop revealed")
+        front = frontmost_bundle()
+        if s is None:
+            check(False, f"the desktop revealed ({stage_titles(state())})")
+        elif front != EXTRA["a"][0]:
+            skip("dock-cycle, the desktop revealed", f"Alpha did not stay in front with the desktop revealed ({front})")
+        else:
+            time.sleep(0.8)
+            before = len(log_text())
+            r = ctl("debug-dock-click", EXTRA["a"][0], "real")
+            if check(r.get("ok"), f"revealed: Alpha's Dock item got a posted click ({r.get('error') or 'ok'})"):
+                time.sleep(1.5)
+                s = state()
+                key = by_title(s).get("Alpha 2", {}).get("id")
+                check(active_titles(s) == {"Alpha 2"}, f"revealed: Alpha 2's stage back in front ({stage_titles(s)})")
+                check(key is not None and s.get("focused") == key, f"revealed: Alpha 2 has the keyboard (focused {s.get('focused')}, Alpha 2 {key})")
+                lines = log_text()[before:].count(DOCK_LAST_LINE)
+                check(lines == 1, f"revealed: the last stage's INFO line, once ({lines})")
+                consistent("dock-cycle, revealed")
+        if active_titles(state()) != {"Alpha 2"}:
+            do("switch", number_of(state(), "Alpha 2"))
+            activate("a")
+            wait_state(lambda x: active_titles(x) == {"Alpha 2"}, "Alpha 2's stage in front")
         say("-- the key off: a click on Alpha's item changes nothing (Apple's)")
         check(set_config_live("[stages]\ndock_click_cycles = false\n"), "the key turned off")
         time.sleep(0.8)
@@ -2803,7 +2833,7 @@ def phase_dock_cycle():
         time.sleep(1.5)
         s = state()
         check(active_titles(s) == {"Alpha 2"}, f"key off: Alpha 2's stage still in front ({stage_titles(s)})")
-        check(DOCK_CYCLE_LINE not in log_text()[before:], "key off: no cycle in the log")
+        check(DOCK_CYCLE_LINE not in log_text()[before:] and DOCK_LAST_LINE not in log_text()[before:], "key off: no cycle in the log")
         consistent("dock-cycle, key off")
     finally:
         stop_app()

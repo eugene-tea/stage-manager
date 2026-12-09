@@ -64,7 +64,7 @@ use super::settings::NativeSettings;
 use super::stage_area::{FitOptions, fit_frame, same_frame, same_size, stage_area};
 
 pub use ahead::{Ahead, AheadMark, BeforeSwitch};
-pub use dock_cycle::DockCycle;
+pub use dock_cycle::{CycleKind, DockCycle};
 pub use pending::{PendingNote, Restored};
 pub use pool::NumberRef;
 pub(crate) use pool::Kin;

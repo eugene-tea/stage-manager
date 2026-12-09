@@ -160,7 +160,8 @@ the app's own predictions (the module's docs have each rule and what is left out
 | R5 | a click on the app in front that has a window on the other Desktop: one slide there, a stage of it in front |
 | R6 | a click on a card of the Desktop shown: no slide, that stage in front, its app active |
 | R7 | a click on the app in front with no window elsewhere, its window in the stage in front and another stage of it here: no slide, that other stage in front (`[stages] dock_click_cycles`) |
-| R0 | ⌘ let go on the app in front, or a click on it with no window elsewhere and no other stage here: nothing changes |
+| R8 | a click on the app in front with no window elsewhere, none in the stage in front and a stage of it here: no slide, a stage of it in front (`[stages] dock_click_cycles`) |
+| R0 | ⌘ let go on the app in front, or a click on it with no window elsewhere, its window in front and no other stage here: nothing changes |
 
 A rule's name with `s` (`R1s`) means macOS ended where it should and a window showed on the
 way that is in no stage the burst had in front. What the desk cannot judge is counted, not
@@ -210,8 +211,9 @@ scripts/test-stages.sh                    # every phase: m3 safety m4 m6 restore
                                           # kept offscreen enhanced stale handles displays reads
 scripts/test-stages.sh m3 safety          # some phases
 scripts/test-stages.sh dock-cycle         # three clicks on the Dock item of the app in front
-                                          # go round its two stages; key off: nothing (captures
-                                          # off; SM_ENGINE=spaces for the Spaces engine)
+                                          # go round its two stages; with the desktop revealed
+                                          # one brings its last stage; key off: nothing
+                                          # (captures off; SM_ENGINE=spaces for the Spaces engine)
 scripts/test-stages.sh still              # by name only, as away, glass and crop (a combined
                                           # card drawn whole, one of its windows lifted off
                                           # alone in the column, dropped in a gap, dragged out)

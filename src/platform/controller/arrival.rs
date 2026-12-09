@@ -1838,7 +1838,12 @@ impl Controller {
         // need no undoing.
         let prediction = self.reconcile_press(ob, list, &item, now, RTrigger::Selected);
         // The app in front at the press: its click may bring its next stage ([`dock_cycle`]).
-        self.press_front = self.press_pid.filter(|pid| crate::platform::apps::frontmost_pid() == Some(*pid));
+        // With whether a window of it showed in the stage in front then: the release answers
+        // the press's case, never one a notice made since.
+        self.press_front = self.press_pid.filter(|pid| crate::platform::apps::frontmost_pid() == Some(*pid)).map(|pid| {
+            let shown = self.model.as_ref().is_some_and(|m| m.dock_front_shown(pid));
+            (pid, shown)
+        });
         tracing::debug!(
             x = p.x,
             y = p.y,
@@ -2018,11 +2023,12 @@ impl Controller {
         if click {
             let predicted = self.dock_clicked(ob, &press, now);
             // On the app in front: judged once the release is handled ([`dock_cycle`]).
-            self.dock_cycle_ask = front.map(|pid| super::dock_cycle::CycleAsk { pid, path: press.item.path.clone(), predicted: predicted.is_some() });
+            self.dock_cycle_ask =
+                front.map(|(pid, shown_at_press)| super::dock_cycle::CycleAsk { pid, path: press.item.path.clone(), predicted: predicted.is_some(), shown_at_press });
             predicted
         } else {
             tracing::debug!(path = press.item.path, held_ms = ms(press.when, now), modifiers, "dock: a press, not a click; no prediction");
-            if let Some(pid) = front {
+            if let Some((pid, _)) = front {
                 let why = if modifiers { "a modifier was held" } else { "held too long or dragged off the item" };
                 tracing::debug!(pid, path = press.item.path, why, "dock: the app in front's item pressed, not clicked: no stage comes");
             }

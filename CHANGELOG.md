@@ -5,7 +5,9 @@
 - A click on the Dock icon of the app in front now brings in its other stage on the same
   Desktop, and repeated clicks go round all its stages there. Before, nothing changed, as
   in Apple's Stage Manager. A window of the app on another Desktop still takes macOS to
-  that Desktop. It is on by default; `[stages] dock_click_cycles = false` turns it off.
+  that Desktop. With none of the app's windows in front (the desktop revealed, or Finder
+  after a click on the wallpaper), the click brings in its last stage. It is on by default;
+  `[stages] dock_click_cycles = false` turns it off.
 
 ## 1.10.2 — 2026-12-07
 

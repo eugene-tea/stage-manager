@@ -1,6 +1,8 @@
 //! A click on the Dock item of the app in front (round dock-cycle, `[stages]
 //! dock_click_cycles`, on by default): the app's next stage on the same Desktop comes in
-//! front, as a card click on it would (the model's part: `engine/model/dock_cycle.rs`).
+//! front, as a card click on it would; with none of its windows in front (the desktop
+//! revealed, Finder after a wallpaper click), its most recent stage there (the model's part,
+//! and why: `engine/model/dock_cycle.rs`).
 //!
 //! macOS does nothing at such a click when the app has no window on another Desktop, and
 //! Apple's Stage Manager adds nothing (UX-SPEC, "Activation"). With a window of the app on
@@ -17,6 +19,20 @@
 //! now in front: neither switches again (the model's activation does nothing for an app
 //! whose focused window is in the stage in front, and the focus is ours by the cause ledger).
 //!
+//! **The press's case, once.** Which answer the click gets ([`CycleKind`]) is the one the
+//! press found (`dock_front_shown`, noted in [`CycleAsk::shown_at_press`]): a stage of the
+//! app brought in front between the press and the release by a notice handled first (under
+//! the Corner engine a parked window is on its Desktop, and macOS may raise and focus it at
+//! the click: `focused window is in another stage; switching`) answered the click already,
+//! and the release does not cycle on from there. A focus notice handled after the release's
+//! switch finds its window in the stage in front (the window macOS raises is the app's key
+//! one, the one the switch brings in when it is in the stage the switch picks): nothing
+//! switches again. The desk does not play macOS's raise (`fake::Desk::dock_click_when`).
+//!
+//! **Minimized windows** are asked of the app (`AXMinimized`, only for windows once seen
+//! minimized): a stage whose windows of the app are all minimized is no stop; macOS
+//! un-minimizes one at the click when nothing of the app shows, and its notices do the rest.
+//!
 //! **A second click while the switch plays.** As for a card click: the press lands the switch
 //! playing (its windows at their frames, its focus dropped: `flush_superseded` at every
 //! press), and the release goes on to the next stage from there. Nothing is queued and no
@@ -28,7 +44,8 @@
 use std::time::Instant;
 
 use super::Controller;
-use crate::engine::model::DockCycle;
+use crate::engine::busy_apps::Reply;
+use crate::engine::model::{CycleKind, DockCycle, WindowId};
 use crate::engine::overview::{self, Sighting};
 use crate::platform::observe::Observer;
 use crate::platform::{apps, windows};
@@ -43,6 +60,25 @@ pub(super) struct CycleAsk {
     pub(super) path: String,
     /// The press predicted a Desktop macOS goes to for the click.
     pub(super) predicted: bool,
+    /// A window of the app showed in the stage in front at the press ([`CycleKind::Next`]);
+    /// else none did ([`CycleKind::Last`]).
+    pub(super) shown_at_press: bool,
+}
+
+/// True when window `id` is minimized now: asked of its app only for a window seen minimized
+/// once (`TrackedWindow::minimized`); one the app does not answer for counts as not.
+fn minimized(ob: &Observer, id: WindowId) -> bool {
+    ob.window(id.0).is_some_and(|w| w.minimized) && ob.minimized_reply(id.0) == Reply::Yes
+}
+
+/// Why the release does nothing when the case it finds (`kind`) is not the press's
+/// (`shown_at_press`): something answered the click between the two.
+fn case_moved(kind: CycleKind, shown_at_press: bool) -> Option<&'static str> {
+    match (kind, shown_at_press) {
+        (CycleKind::Next, false) => Some("a stage of the app came in front since the press (a notice answered the click first)"),
+        (CycleKind::Last, true) => Some("the app's window left the stage in front since the press"),
+        _ => None,
+    }
 }
 
 /// What the release of a click on the app in front's item finds, for [`cycle_gate`].
@@ -109,7 +145,7 @@ impl Controller {
         let Some(ask) = self.dock_cycle_ask.take() else { return };
         let Some(m) = self.model.as_ref() else { return };
         let pid = ask.pid;
-        let target = m.dock_cycle_target(pid, None);
+        let target = m.dock_cycle_target(pid, None, &|id| minimized(ob, id));
         let display = target.ok().and_then(|c| m.stage(c.from)).map_or_else(|| m.main_display().id, |s| s.display);
         let main = m.main_display().frame;
         let list = windows::list_windows();
@@ -135,8 +171,14 @@ impl Controller {
         let obs = self.observe(ob);
         let Some(m) = self.model.as_mut() else { return };
         // Asked again with the focus read now: on two screens, the screen with the keyboard.
-        let cycle: DockCycle = match m.dock_cycle_target(pid, obs.focused) {
-            Ok(cycle) => cycle,
+        let cycle: DockCycle = match m.dock_cycle_target(pid, obs.focused, &|id| minimized(ob, id)) {
+            Ok(cycle) => match case_moved(cycle.kind, ask.shown_at_press) {
+                None => cycle,
+                Some(why) => {
+                    tracing::debug!(pid, path = ask.path, why, "dock: the app in front's item clicked: no stage comes");
+                    return;
+                }
+            },
             Err(why) => {
                 tracing::debug!(pid, path = ask.path, why, "dock: the app in front's item clicked: no stage comes");
                 return;
@@ -144,17 +186,15 @@ impl Controller {
         };
         let (from_number, to_number) = (m.stage_number(cycle.from), m.stage_number(cycle.to));
         let actions = m.dock_cycle(cycle, &obs);
-        tracing::info!(
-            pid,
-            path = ask.path,
-            from = cycle.from.0,
-            to = cycle.to.0,
-            from_number,
-            to_number,
-            stages = cycle.stages,
-            window = cycle.window.0,
-            "dock: the app in front's item clicked: its next stage comes in front"
-        );
+        macro_rules! said {
+            ($line:literal) => {
+                tracing::info!(pid, path = ask.path, from = cycle.from.0, to = cycle.to.0, from_number, to_number, stages = cycle.stages, window = cycle.window.0, $line)
+            };
+        }
+        match cycle.kind {
+            CycleKind::Next => said!("dock: the app in front's item clicked: its next stage comes in front"),
+            CycleKind::Last => said!("dock: the app in front's item clicked with none of its windows in front: its last stage comes in front"),
+        }
         self.forget_held(ob);
         // The user's own click: what it switches is theirs by its cause, as a card click's.
         let outer = std::mem::replace(&mut self.users_word, true);
@@ -169,6 +209,14 @@ mod tests {
 
     fn passing() -> CycleFacts {
         CycleFacts { on: true, front: true, ..CycleFacts::default() }
+    }
+
+    #[test]
+    fn the_release_answers_the_presss_case_only() {
+        assert_eq!(case_moved(CycleKind::Next, true), None);
+        assert_eq!(case_moved(CycleKind::Last, false), None);
+        assert!(case_moved(CycleKind::Next, false).is_some(), "a notice brought a stage of the app first");
+        assert!(case_moved(CycleKind::Last, true).is_some());
     }
 
     #[test]

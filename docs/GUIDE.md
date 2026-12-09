@@ -108,7 +108,9 @@ You can switch stages the same ways as with Apple's Stage Manager:
 
 Clicking the app in front in the Dock brings in its other stage on the same Desktop, and
 each click after that brings the next, round all its stages there. Apple's does nothing on
-that click; `[stages] dock_click_cycles = false` keeps it that way. When the app also has a
+that click; `[stages] dock_click_cycles = false` keeps it that way. When none of the app's
+windows is in front (after a click on the wallpaper, say), the click brings in its last
+stage. When the app also has a
 window on another Desktop, macOS goes there instead, as it always does.
 
 The stage you leave takes the card's place in the strip. As with Apple's, the new stage grows

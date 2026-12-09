@@ -506,8 +506,8 @@ pub struct StagesConfig {
     /// (Apple's).
     pub restore_after_relaunch: bool,
     /// A plain click on the Dock item of the app in front brings its next stage on the
-    /// same Desktop in front, the one in front longest ago (on by default); off, Apple's:
-    /// nothing changes. A window of the app on another Desktop comes first (macOS goes
+    /// same Desktop in front, the one in front longest ago, or its last one when none of its
+    /// windows is in front (on by default); off, Apple's: nothing changes. A window of the app on another Desktop comes first (macOS goes
     /// there).
     pub dock_click_cycles: bool,
     /// With `[windows] apple_stage_manager_on = "integrate"`, after a restart or a new login Apple's stages

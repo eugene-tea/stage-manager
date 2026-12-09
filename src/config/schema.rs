@@ -431,7 +431,7 @@ pub const KEYS: &[KeyDef] = &[
     k("stages", "restore_after_relaunch", Kind::Bool, "true",
         "An app that quits and opens again within two minutes gets its windows back in the stages they were in. Off: an app opened again gets a stage of its own, as any newly opened app (Apple's)."),
     k("stages", "dock_click_cycles", Kind::Bool, "true",
-        "A click on the Dock icon of the app in front brings its next stage on the same Desktop in front, the one in front longest ago, so repeated clicks go round every stage holding a window of the app. A window of the app on another Desktop comes first: macOS goes there. Off is Apple's: such a click changes nothing."),
+        "A click on the Dock icon of the app in front brings its next stage on the same Desktop in front, the one in front longest ago, so repeated clicks go round every stage holding a window of the app; with none of its windows in front (the desktop revealed, say), its last stage comes. A window of the app on another Desktop comes first: macOS goes there. Off is Apple's: such a click changes nothing."),
     k("stages", "new_apps_join_current", Kind::Bool, "false",
         "A newly opened app's first windows join the current stage; Shift held while opening it ([sugar] shift_brings_here) gives it a stage of its own. Off is Apple's: a newly opened app gets a stage of its own. Rules and a non-native [defaults] action come first; windows going back to their saved stages, and apps opening while stages come back after a launch, keep Apple's rule; an app opened again within two minutes of its quit goes back to its stages ([stages] restore_after_relaunch)."),
     k("stages", "restore_apple_stages", Kind::Bool, "true",
