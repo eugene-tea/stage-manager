@@ -44,13 +44,10 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 
 **A press on a switch's flying picture (round click-in-switch, 12-09):**
 
-- **The live step, both engines** (`scripts/test-stages.sh click-in-switch`, and again with
-  `SM_ENGINE=spaces`; DEVELOPMENT, "Testing"): not run yet. It finds its own points with
-  only the wallpaper (a read of the window list, nothing clicked; on the owner's layout a
-  strip at the right edge), opens the fixtures over them and clicks at the first still clear
-  once the desktop icons are known; a Desktop covered everywhere ends it skipped. It checks the press reaches the arriving
-  fixture window and the log's line says `given to the window`; the delay it prints (press to
-  landing, press to delivery) is the number to read against the 30 ms aim.
+- **A person's click, on real apps.** The live step ran 12-09 on fixture windows (UX-SPEC,
+  "A click during a switch"); a day's log of the owner's Mac is the check on real ones: every
+  `a press on an arriving window during a switch` line should say `given to the window`, and
+  none be followed by Finder turning active.
 - **Not measured: how long macOS lets a tap's callback hold an event** before it switches the
   tap off. The tap holds a press 100 ms at most (`switch_press::HOLD_MAX`); a timeout would
   show as `switch press: the tap was switched off by macOS` at debug.
@@ -64,14 +61,12 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 **An app opened again within two minutes of its quit (`[stages] restore_after_relaunch`,
 12-07):**
 
-- **A window of another Desktop goes back there (round relaunch-desktop, 12-09), on the
-  bench only.** Run `SM_ENGINE=spaces scripts/test-stages.sh relaunch` on a Mac with two
-  Desktops and ⌃← ⌃→ on: its last step puts a fixture window in a stage on the other
-  Desktop, quits and reopens its app, and checks the window server's word and `ctl state`.
-  To watch by hand once, with a real app: a window in a stage on each of two Desktops, quit
-  and open again from the first; then an app whose only window is on the other Desktop
-  (macOS should slide there, its stage in front; with "switch to a Space with open windows
-  for the application" off, stay). Not checked anywhere: whether macOS switches Desktops
+- **A window of another Desktop goes back there (round relaunch-desktop, 12-09): by hand,
+  with a real app.** The live step ran 12-09 on fixture windows (UX-SPEC, "Windows"): a
+  window in a stage on each of two Desktops, the app quit and opened again from the first.
+  To watch once with a real app: the same; then an app whose only window is on the other
+  Desktop (macOS should slide there, its stage in front; with "switch to a Space with open
+  windows for the application" off, stay), which no live step has. Not checked anywhere: whether macOS switches Desktops
   by itself when the app orders its window front after the move; what a person sees when
   the launch's watch misses the window (the bench: on screen under 0.1 s); a stage hidden
   on the other Desktop (the live step's is in front there).
@@ -101,14 +96,8 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**
 
-- **The live step has not run.** `scripts/test-stages.sh dock-cycle`, then
-  `SM_ENGINE=spaces scripts/test-stages.sh dock-cycle`: three posted clicks on a fixture
-  app's item go round its two stages, the keyboard on its window each time, one
-  `dock: the app in front's item clicked: its next stage comes in front` line per click;
-  then, with the desktop revealed, one click brings Alpha 2's stage back (the other INFO
-  line, `… with none of its windows in front: its last stage comes in front`); with the key
-  off nothing changes. On the bench and in the unit tests only so far.
-- **A real person's click, at the Mac.** The posted click goes through the input monitor as
+- **A real person's click, at the Mac.** The live step ran 12-09 with posted clicks (UX-SPEC,
+  "Activation"). The posted click goes through the input monitor as
   a person's does, but macOS's own raise of the app's windows at a click on the app in front
   is not on the desk (`fake::Desk::dock_click_when`). Under the Corner engine that raise
   lifts the windows parked at the corner: whether it says anything (a focus notice, a move)
@@ -183,13 +172,13 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   clamp, perhaps above the Dock Mission Control shows; whether the retry takes); hidden dialogs and panels
   (standard windows only are lent); App Exposé lends every hidden window, not only the app
   in front's.
-- **A window dragged to another Desktop in Mission Control (round mc-desktop-move, on the
-  bench only).** Run `SM_ENGINE=spaces scripts/test-stages.sh mc-desktop-move` on a Mac with
-  two Desktops: the fixture window is put on the other Desktop by the app's test call while
-  Mission Control shows, not dragged, so a real drag is still to watch once: drag a hidden
-  stage's window, and once the window in front, onto Desktop 2, close with Escape, click a
-  card within a second; the log's `desktops: ... at Mission Control's close` line, and the
-  window still on Desktop 2. Not checked anywhere: Mission Control closed by a click on the
+- **A window dragged to another Desktop in Mission Control (round mc-desktop-move): a real
+  drag.** The live step ran 12-09 (UX-SPEC, "Mission Control"): its fixture window is put on
+  the other Desktop by the app's test call while Mission Control shows, not dragged, so a
+  real drag is still to watch once: drag a hidden stage's window, and once the window in
+  front, onto Desktop 2, close with Escape, click a card within a second; the log's
+  `window left this Space ... why="at Mission Control's close"` line, and the window still
+  on Desktop 2. Not checked anywhere: Mission Control closed by a click on the
   Desktop shown instead of a key; a window dragged onto a Desktop of another screen; a drop onto the "+" that makes a new
   Desktop (the listing then names a Desktop the model has no Space for: the window is
   placed when that Desktop shows); what the window server lists for a window while it is
@@ -385,6 +374,12 @@ order of events, can still go wrong. The bench first, then the live suite
   the card. Under the Accessibility engine the same input ends right. To do: a press that
   lands on the Dock's bar keeps the switch's focus until the press proves a click on
   another app (its release), or the focus is given at the release that was no click.
+- **Two clicks on one card right after two ⌘Tabs leave the wrong app in front (the long
+  sweep's seed 1370, rule R6, Spaces engine, load 3; found 12-09 on the commit of 1.10.2,
+  not traced).** `SWEEP_SEED=1370 SWEEP_ENGINE=spaces SWEEP_LOAD=3 cargo test --lib
+  sweep::one -- --nocapture`: "app Some(102) is in front, expected Some(103)"; its shortest
+  case is two ⌘Tabs, then two clicks on one card with no gap between them. On the bench
+  only; not looked for in a day's log.
 - **The sweep: what it does not try yet.** A third Desktop and a second screen; a pinned
   window and one on every Desktop; a stage with two apps' windows; apps slow to answer or
   to take an activation; the key tap refused; a pick with the mouse in the switcher; a
@@ -421,10 +416,16 @@ order of events, can still go wrong. The bench first, then the live suite
   restore_after_relaunch`, not to the empty front). After an undo the next snapshot of that Desktop
   logs a "stage switch" and counts one, though nothing switched (`seen_active` holds the
   stage that went).
-- **A live check that depends on timing (12-02: failed once in four runs, in code neither fix
-  touches).** `mission` under the Spaces engine, "every hidden window put home at once": 64 ms
-  once (the limit is 20; 0.06 to 0.13 ms in the other runs), the windows parked at the key
-  first.
+- **A live check that depends on timing (12-02: failed once in four runs; 12-09: once in
+  one).** `mission` under the Spaces engine, "every hidden window put home at once": 64 ms
+  and 74 ms (the limit is 20; 0.05 to 0.13 ms in the other runs), the windows parked at the
+  key first. The log of 12-09 has the cause: one window's park at the key did not take
+  (`a hidden window left hidden: its park did not take: listed at its frame; tried again`,
+  `retry_ms=60`), so that window was put home after its retry and the other two at once. A
+  person would see one hidden window appear in Mission Control about four frames after the
+  others, inside its opening motion. To do: either the lend waits for no retry (the window
+  is listed at its frame already: put it home with the others), or the check allows the
+  retry's 60 ms when that line is in the log.
 - **A handed-over window with no confident saved entry loses its own frame when the model
   meets it first (Spaces engine).** The frame an old guardian hands over stays with the taken
   watch; the model, meeting the window in the park corner before the watch's look, takes its

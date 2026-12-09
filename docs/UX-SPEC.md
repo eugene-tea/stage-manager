@@ -242,7 +242,12 @@ switch), and each made Finder the active app 100 to 170 ms later; once Finder's 
 forward and the next ⌘P printed a file in it. When a press still slips through (secure input
 on, the hold run out), Finder's activation and its window's focus after it switch nothing
 and the keyboard goes back to the window the switch focused; a ⌘-Tab to Finder, a Dock click
-or another click after the press still counts as the user's. Not measured: what Apple's
+or another click after the press still counts as the user's. Live 12-09 (fixture windows,
+captures off, 24 clicks, 12 under each engine, each 530 to 700 ms into a switch): every
+press was given to the arriving window, its app stayed the active one and its stage in
+front; the window was in place 15 to 33 ms after the press under the Spaces engine and 14
+to 21 ms under the Corner engine, and the press delivered 17 to 35 ms and 17 to 27 ms after
+it was made. Not measured: what Apple's
 Stage Manager does with a click made during its own switch animation.
 
 **Activation.** ⌘-Tab, ⌘⇧-Tab or a Dock click to an app in another stage switches to that
@@ -282,7 +287,11 @@ ends the reveal, as a card click does. Not when a pinned window of the app shows
 when the app's windows in those stages are all minimized (macOS un-minimizes one at the
 click), nor for an app with no window in a stage (macOS sends it a reopen). The answer is the
 press's case: a stage of the app brought in front between the press and the release by a
-notice handled first is not gone round from. What Apple's does there is not measured. A tab not selected
+notice handled first is not gone round from. Live 12-09 (fixture windows, posted clicks,
+both engines, twice each and once more in each suite): three clicks on the item of an app
+with two stages went to its other stage, back, and to the other again, its window there
+with the keyboard each time; with the desktop revealed one click brought its last stage;
+with the key off a click changed nothing. What Apple's does there is not measured. A tab not selected
 is listed on no Space and does not count as a window whose Desktop is unknown (11-23:
 Terminal in front with three such tabs, ten clicks on its Dock item did nothing).
 Under `engine = "spaces"` a ⌘-Tab or Dock click to an app slow to
@@ -350,9 +359,14 @@ under macOS's "When switching to an application, switch to a Space with open win
 the application"; that setting off, the user stays and nothing here changes. It holds
 while that Desktop is still listed by the window server and on the same screen; otherwise,
 and in Accessibility mode (no public call moves a window to another Desktop), the window's
-stage is made again on the Desktop where it opened, as before. On the bench only (both
-engines, loads 1, 3 and 10); not run live. Not measured: what Apple's Stage Manager does
-with a relaunched app whose windows were on two Desktops.
+stage is made again on the Desktop where it opened, as before. Live 12-09 (fixture windows,
+Spaces mode, two Desktops, once and once more in the suite): an app with a window in a
+stage on each Desktop, quit and opened again from the first; the window server had the
+second window on the other Desktop again and its stage there, the first stayed, both
+windows were held before they showed, and the user stayed on the first Desktop with the
+app's stage there in front. The app with its only window on the other Desktop was run on
+the bench only (both engines, loads 1, 3 and 10). Not measured: what Apple's Stage Manager
+does with a relaunched app whose windows were on two Desktops.
 An app that saved a hidden window's corner place when it quit, and reopens the window there
 within a day, has the window put back where it was before the quit (else centered).
 
@@ -762,7 +776,12 @@ once and a Dock click 0.9 s after it the next time; the Space check that would h
 followed it waits while Mission Control shows and for a second after. On the bench the
 same came back with a click on the card of its app's other stage at every load, and with
 nothing done at load 10 (the take back 1.5 s after the close came before the Space check);
-under the Accessibility engine it stayed on Desktop 2 before and after.
+under the Accessibility engine it stayed on Desktop 2 before and after. Live 12-09 (fixture
+windows, Spaces mode, two Desktops, twice): a hidden stage's window, then the window in
+front, each put on the other Desktop by the app's test call while Mission Control showed,
+with a card clicked 0.5 s after the close; each was still on the other Desktop 3 s later
+and in no stage of the Desktop left, and joined its stages again once put back. The ask at
+the close took 0.1 to 0.45 ms for three or four windows.
 A Desktop picked inside Mission Control is recognized only once it closes; opened again
 before that, the hidden windows of the Desktop the window server shows are put home all the
 same (11-19 07:56: it lent nothing, the model still on the old Desktop), each onto the
