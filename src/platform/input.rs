@@ -770,6 +770,39 @@ fn desktop_at(list: &[windows::CgWindow], p: Point, own: i32, through: &dyn Fn(&
     }
 }
 
+/// A synthetic click at `p` inside the frame of a `STAGE_MANAGER_ONLY` app's window that a
+/// switch holds off the Desktop now, its picture flying there (test only: the live step of
+/// round click-in-switch). Posted only when such a window's frame holds `p` and the topmost
+/// window there is ours or a fixture's ([`path_is_safe`]), or nothing but the desktop itself
+/// ([`desktop_at`]: what a press the switch-press tap did not hold would reach, as a test's
+/// desktop click does). Posted from the caller's thread: the ctl socket's, never the WM
+/// thread, which the press waits on in its tap. The button is held `hold` ([`CLICK_HOLD`]
+/// unless given); the pointer goes back where it was.
+pub fn arriving_click(p: Point, hold: Option<Duration>) -> Result<(), String> {
+    let pids = test_pids();
+    let held = super::switch_press_tap::held().ok_or("no switch holds windows now")?;
+    match held.at(p) {
+        Some(w) if pids.contains(&w.pid) => {}
+        Some(w) => return Err(format!("the window held at {:.0},{:.0} is not a fixture's (pid {})", p.x, p.y, w.pid)),
+        None => return Err(format!("no window the switch holds lands at {:.0},{:.0}", p.x, p.y)),
+    }
+    if path_is_safe(&[p], &pids, true).is_err() {
+        let own = std::process::id() as i32;
+        let list = windows::on_screen_with_desktop();
+        desktop_at(&list, p, own, &|w| super::desktop::seen_through(w, p))?;
+    }
+    let back = pointer_home();
+    move_first(p, false)?;
+    post_mouse(CGEventType::LeftMouseDown, p, false)?;
+    std::thread::sleep(hold.unwrap_or(CLICK_HOLD));
+    post_mouse(CGEventType::LeftMouseUp, p, false)?;
+    std::thread::sleep(CLICK_HOLD);
+    if let Some(back) = back {
+        let _ = CGWarpMouseCursorPosition(back);
+    }
+    Ok(())
+}
+
 /// A synthetic click (or double click) at `p` on the desktop itself (test only: a fixture's
 /// desktop icon under the corner patch, a wallpaper click), only where nothing but the desktop
 /// lies ([`desktop_at`]). `hold`: the press is held still that long before its release (a

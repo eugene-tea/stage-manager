@@ -42,6 +42,25 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   after every switch; if the window server's own capture leaves the indicator off, read the
   looks that way and keep ScreenCaptureKit for the windows it misses.
 
+**A press on a switch's flying picture (round click-in-switch, 12-09):**
+
+- **The live step, both engines** (`scripts/test-stages.sh click-in-switch`, and again with
+  `SM_ENGINE=spaces`; DEVELOPMENT, "Testing"): not run yet. It finds its own points with
+  only the wallpaper (a read of the window list, nothing clicked; on the owner's layout a
+  strip at the right edge), opens the fixtures over them and clicks at the first still clear
+  once the desktop icons are known; a Desktop covered everywhere ends it skipped. It checks the press reaches the arriving
+  fixture window and the log's line says `given to the window`; the delay it prints (press to
+  landing, press to delivery) is the number to read against the 30 ms aim.
+- **Not measured: how long macOS lets a tap's callback hold an event** before it switches the
+  tap off. The tap holds a press 100 ms at most (`switch_press::HOLD_MAX`); a timeout would
+  show as `switch press: the tap was switched off by macOS` at debug.
+- **Not measured: what Apple's Stage Manager does with a click during its own switch.** Its
+  windows move themselves, so a click on one in flight may land on it; record one if the
+  difference shows.
+- **A right press beneath the picture with the tap off** opens Finder's menu on the desktop
+  before the keyboard goes back; the tap's delivery covers it, the net only undoes the
+  activation.
+
 **An app opened again within two minutes of its quit (`[stages] restore_after_relaunch`,
 12-07):**
 

@@ -126,6 +126,7 @@ use crate::engine::focus_replay::{FocusReplay, Wanted};
 use crate::engine::slide_hold::{self, SlideHold};
 use crate::engine::stranded;
 use crate::engine::switch_landing::{self, Landing, Pictures};
+use crate::engine::switch_press::Button as SwitchButton;
 use crate::engine::hidden_tab::Candidate;
 use crate::engine::leftovers;
 use crate::engine::minimize;
@@ -176,6 +177,7 @@ mod slide_watch;
 mod spaces;
 mod stale;
 mod switch_pictures;
+mod switch_press;
 mod switcher;
 mod tabs;
 #[cfg(test)]
@@ -767,6 +769,9 @@ struct Pending {
     entries: BTreeMap<u32, ParkedEntry>,
     /// Their arrival frames: a click there during the wait was meant for them.
     frames: Vec<Rect>,
+    /// The window the switch gives the keyboard to (its last focus): where it goes back to
+    /// when a press on the pictures went beneath them ([`switch_press`]).
+    key: Option<WindowId>,
     /// The switch's batch (round enhanced-ui): an app with its enhanced UI on keeps it off
     /// from the switch's first park to its landing, once; on again when this drops.
     _quiet: enhanced_ui::Batch,
@@ -871,6 +876,12 @@ pub struct Controller {
     before: transition_plan::Before,
     /// Incoming windows waiting behind their growing snapshots.
     pending: Option<Pending>,
+    /// A press on their pictures the switch-press tap held, as answered, until the input
+    /// monitor tells of it ([`switch_press`]).
+    caught: Option<switch_press::CaughtPress>,
+    /// Where the keyboard goes back to after the notice being judged, when that notice is
+    /// the echo of a press that went beneath a switch's picture ([`Self::heard`]).
+    keyboard_back: Option<crate::engine::switch_press::KeyBack>,
     /// The last switch's focus, owed again once its windows flying their last stretch have
     /// landed ([`landing_focus`]).
     landing_focus: Option<landing_focus::LandingFocus>,
@@ -1238,6 +1249,8 @@ impl Controller {
             announce: false,
             before: transition_plan::Before::default(),
             pending: None,
+            caught: None,
+            keyboard_back: None,
             landing_focus: None,
             order_check: None,
             fast_rest_at: None,
@@ -2271,7 +2284,9 @@ impl Controller {
             })
             .collect();
         let max = motion_math::unveil_backstop(&self.store.config().style);
-        self.pending = Some(Pending { id, actions: later, entries, frames, _quiet: enhanced_ui::Batch::open() });
+        self.pending = Some(Pending { id, actions: later, entries, frames, key: key_in.map(WindowId), _quiet: enhanced_ui::Batch::open() });
+        // A press on the pictures is held by its tap from now until the landing.
+        self.publish_held(ob);
         self.phase.feed(phase::Event::SwitchSent { id, max }, clock::now());
         let failed = self.execute(ob, now);
         self.note_parked();
@@ -2387,6 +2402,7 @@ impl Controller {
 
     fn flush_pending_as(&mut self, ob: &Observer, superseded: Option<&'static str>, landing: Landing) {
         if let Some(mut p) = self.pending.take() {
+            super::switch_press_tap::publish(None);
             self.landing_focus = None;
             if let Some(why) = superseded {
                 let (kept, dropped) = without_focus(p.actions);
@@ -3705,13 +3721,14 @@ impl Controller {
                 self.causes.pressed(on, heard);
                 self.dock_pressed(ob, list.as_deref().unwrap_or_default(), event.at, now);
                 // A click where an arriving window is about to be was meant for it: it
-                // arrives now, and the click is no wallpaper click.
-                let for_arriving = self.pending.as_ref().is_some_and(|p| p.frames.iter().any(|f| f.contains(event.at)));
+                // arrives now (or did already, for the press its tap held), and the click is
+                // no wallpaper click ([`switch_press`]).
+                let for_arriving = self.press_for_arriving(ob, event.at, Some(SwitchButton::Left), event.clicks, list.as_deref(), heard);
                 // The owner's click decides where the keyboard goes: no focus of ours follows it, but
                 // for a click on an arriving window, which lands now as the switch meant.
-                if for_arriving {
-                    self.land_pending(ob, Landing::Click);
-                } else {
+                if !for_arriving {
+                    // Anything the app beneath an earlier press does next is the user's.
+                    self.causes.beneath_over();
                     self.flush_superseded(ob, "a click", Landing::Click);
                 }
                 self.end_drag();
@@ -3777,6 +3794,12 @@ impl Controller {
                 // focus and stage stand), and is no drag, Dock or wallpaper click.
                 tracing::debug!(x = event.at.x, y = event.at.y, "right or other mouse down in another app");
                 self.end_restore(ob, "a right or middle click", End::User);
+                // On an arriving window's picture: its windows land, as for the left button
+                // (the window list read only while a switch holds windows or its tap held one).
+                let list = (self.pending.is_some() || self.caught.is_some()).then(windows::list_windows);
+                if !self.press_for_arriving(ob, event.at, None, event.clicks, list.as_deref(), heard) {
+                    self.causes.beneath_over();
+                }
             }
             InputKind::CommandKey => {}
             InputKind::KeyDown => {
@@ -3800,6 +3823,10 @@ impl Controller {
                     self.user_switched();
                     // ⌘Tab, ⌘`: the focus that follows may be of any window.
                     self.causes.pressed(Pressed::Elsewhere, heard);
+                    // ⌘Tab to Finder after a press that went beneath a switch's picture: theirs.
+                    if self.causes.beneath_over() {
+                        tracing::debug!("a key with Cmd after a press that went beneath a switch's picture: what the app beneath does next is the user's");
+                    }
                 }
                 if self.causes.off_the_desktop() {
                     tracing::debug!("a key press after a wallpaper click: Finder's next activation is deliberate");
@@ -6066,6 +6093,8 @@ impl Controller {
 
     /// [`Self::hotkey`], with [`Self::users_word`] set.
     fn handle_hotkey(&mut self, ob: &mut Observer, command: HotkeyCommand) {
+        // The user's word: what the app beneath an earlier press does next is theirs.
+        self.causes.beneath_over();
         tracing::info!(?command, "hotkey");
         let command = self.end_restore_for_hotkey(ob, command);
         self.flush_pending(ob);
@@ -6192,6 +6221,7 @@ impl Controller {
         if matches!(event, StripEvent::CardPressed { .. } | StripEvent::CardClicked { .. } | StripEvent::IconClicked { .. }) {
             // The user's word, here: what was asked of macOS before is no longer waited for.
             self.ask_over();
+            self.causes.beneath_over();
         }
         if let StripEvent::CardPressed { stage } = event {
             // Read the windows now, while the button is down (~100 ms before the release),
@@ -7070,6 +7100,7 @@ impl Controller {
             Command::AppleTry(t) => json!({ "ok": false, "error": format!("apple try {} works only while Apple's Stage Manager is on with [windows] apple_stage_manager_on = \"integrate\"", t.name()) }),
             Command::AppleRestore => json!({ "ok": false, "error": "apple restore works only while Apple's Stage Manager is on with [windows] apple_stage_manager_on = \"integrate\"" }),
             Command::Ping | Command::TakeWatch(_) | Command::Quit | Command::Settings | Command::Mark(_) | Command::DebugPanic | Command::DebugEngineFail(_) | Command::DebugMenuQuit | Command::DebugUpdate | Command::DebugClick { .. }
+            | Command::DebugArrivingClick { .. }
             | Command::DebugMissionPick { .. }
             | Command::DebugHover { .. }
             | Command::DebugPointerBack

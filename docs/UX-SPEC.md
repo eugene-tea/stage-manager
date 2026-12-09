@@ -230,6 +230,21 @@ one window brings its stage in whole. Option-click is a plain click, as on Apple
 11-09: no app is hidden).
 Clicking a card's app icon brings every window of that app, from all stages.
 
+**A click during a switch.** A press on an arriving window's picture, before the window is
+unveiled under it, lands the switch's windows at once and goes to that window: the press is
+held back (100 ms at most; measured 12-09, the window was in place 11 ms after the press)
+until the window is shown there, then delivered unchanged, so a click, a double click, a
+right click and a drag act on the window as they would have a moment later. A press
+anywhere else (the strip, the Dock, the menu bar, an outgoing window's picture) is
+untouched. Until 12-09 the press went to whatever lay beneath the picture, the desktop: one
+Mac's logs had five such clicks in four days (12-06 to 12-09, each 440 to 660 ms into a
+switch), and each made Finder the active app 100 to 170 ms later; once Finder's stage came
+forward and the next ⌘P printed a file in it. When a press still slips through (secure input
+on, the hold run out), Finder's activation and its window's focus after it switch nothing
+and the keyboard goes back to the window the switch focused; a ⌘-Tab to Finder, a Dock click
+or another click after the press still counts as the user's. Not measured: what Apple's
+Stage Manager does with a click made during its own switch animation.
+
 **Activation.** ⌘-Tab, ⌘⇧-Tab or a Dock click to an app in another stage switches to that
 stage, animated as a card click: the stage you leave shrinks into the strip and the app's
 windows grow from their card. The keyboard goes to the app's window at once. In a stage
@@ -743,7 +758,8 @@ window cycle.
 **Wallpaper click.** The active stage goes into the strip, and a second click brings it
 back (with "Click wallpaper to reveal desktop: Only in Stage Manager"; with "Always" macOS
 moves the windows aside itself, see the settings above). A double click counts as one click, and Finder becoming active after the click never
-switches stages. The Dock's window spans its whole screen, clear away from its bar: a click
+switches stages. A click on a window's picture while a switch brings it in is no wallpaper
+click, even where the desktop shows beneath the picture ("A click during a switch", above). The Dock's window spans its whole screen, clear away from its bar: a click
 there is on the wallpaper (or the window) below it, and only one on or near the bar (its
 magnified icons included) is the Dock's. So with the screenshot tool's window, which macOS
 leaves over the whole screen for minutes after a screenshot and which lets every click

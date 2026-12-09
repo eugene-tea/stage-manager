@@ -91,7 +91,10 @@
 //                                      or main, or shows on screen or stops (key, not-key, main,
 //                                      not-main, visible, not-visible): when a window arriving
 //                                      in a switch shows and when it is drawn active, with no
-//                                      screen capture (scripts/probe_key_landing.py)
+//                                      screen capture (scripts/probe_key_landing.py); and each
+//                                      press one of its windows gets, with its click count
+//                                      (mouse-down, right-mouse-down: "<ms> mouse-down <window>
+//                                      <clicks>"; scripts/probe_click_in_switch.py)
 //   --frame-clock F | FIXTURE_FRAME_CLOCK=F  also open "<title> Clock", a 480x270 window at the
 //                                      visible frame's top right, floating (always in front),
 //                                      that draws a new colour on every display refresh (a
@@ -603,6 +606,7 @@ final class MovesBack {
 final class EventLog {
     private var handle: FileHandle?
     private var observers: [NSObjectProtocol] = []
+    private var presses: Any? = nil
 
     init(path: String) {
         if !FileManager.default.fileExists(atPath: path) {
@@ -632,12 +636,19 @@ final class EventLog {
                 self?.write(text, w.windowNumber)
             })
         }
+        // A press one of its windows gets (the app's own event, as delivered): the live check
+        // of a press made on a window's picture during a switch reads it.
+        presses = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+            let what = e.type == .leftMouseDown ? "mouse-down" : "right-mouse-down"
+            self?.write(what, e.window?.windowNumber, extra: "\(e.clickCount)")
+            return e
+        }
         write("start", nil)
     }
 
-    private func write(_ what: String, _ window: Int?) {
+    private func write(_ what: String, _ window: Int?, extra: String? = nil) {
         let ms = Int64(Date().timeIntervalSince1970 * 1000)
-        let line = "\(ms) \(what)\(window.map { " \($0)" } ?? "")\n"
+        let line = "\(ms) \(what)\(window.map { " \($0)" } ?? "")\(extra.map { " \($0)" } ?? "")\n"
         if let data = line.data(using: .utf8) { handle?.write(data) }
     }
 }

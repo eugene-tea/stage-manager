@@ -142,6 +142,7 @@ pub fn status() -> serde_json::Value {
             "slivers": super::corner::sliver_tap::tap_on(),
             "minimize": super::minimize_tap::tap_on(),
             "mission_keys": super::mission_key_tap::tap_on(),
+            "switch_press": super::switch_press_tap::tap_on(),
         }),
     );
     serde_json::Value::Object(out)
