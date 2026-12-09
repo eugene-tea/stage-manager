@@ -2650,7 +2650,9 @@ def phase_relaunch():
     The same with Charlie's stage in front and the group in the strip (an app that crashed
     while another stage was shown): the group comes in front, both windows in it.
     With the key off (a live reload) the same quit and launch give Alpha a stage of its own,
-    in front (Apple's). Past the two minutes is the unit tests' (`quit/rejoin_tests.rs`)."""
+    in front (Apple's). Past the two minutes is the unit tests' (`quit/rejoin_tests.rs`).
+    Last, under the Spaces engine with a second Desktop: a window of another Desktop goes back
+    to its stage there (`relaunch_two_desktops`, round relaunch-desktop)."""
     say("\n== relaunch: an app quit and opened again within two minutes goes back to its stage ==")
     stop_app()
     stop_all_fixtures()
@@ -2729,11 +2731,112 @@ def phase_relaunch():
         check(s is not None and len(s["stages"]) == n + 1,
               f"key off: a stage of its own, in front ({stage_titles(state())})")
         consistent("relaunch, key off")
+        relaunch_two_desktops()
     finally:
         stop_app()
         all_onscreen("relaunch phase quit")
         stop_all_fixtures()
         write_config(None)
+
+
+def relaunch_go(direction, steps, what):
+    """`steps` Desktop switches by the shortcut (`ctl debug-space`, which answers once the
+    change is handled); the state after, or None when one did not change the Desktop."""
+    for _ in range(steps):
+        before = ctl("space").get("space")
+        ctl("debug-space", direction)
+        if not wait_until(lambda: (lambda v: v.get("space") != before and not v.get("settling"))(ctl("space")), 8, what):
+            return None
+    time.sleep(1.0)
+    return state()
+
+
+def relaunch_two_desktops():
+    """Round relaunch-desktop (the owner's report of 12-09: a browser with a window in a stage
+    on each of two Desktops, quit and opened again from the first, had both windows opened
+    there). Spaces engine only (`SM_ENGINE=spaces`), with a second Desktop on the main screen
+    and the Desktop shortcuts (⌃← ⌃→) on; else skipped. Runs inside `phase_relaunch`, the app
+    up with the three fixture apps.
+
+    Alpha with two windows on Desktop A; "Alpha 2" is put on Desktop B (the app's test call,
+    `ctl debug-window-desktop`, as a drag in Mission Control's bar) and Desktop B is visited
+    once, so that it is in a stage there; back on A. Alpha quits and opens again 2 s later:
+    macOS opens both windows on Desktop A. 3 s later: the window server has the new "Alpha 2"
+    on Desktop B and the model in a stage there, "Alpha 1" is in a stage of Desktop A, nobody
+    left Desktop A, one move across Desktops was made and none missed. Then Desktop B is
+    visited: "Alpha 2" shows there. Fixture windows only."""
+    say("-- two Desktops: Alpha's window of Desktop B goes back to its stage there")
+    if not SPACES:
+        skip("relaunch, two Desktops", "the Spaces engine's own (the Accessibility mode moves no window to another Desktop); run with SM_ENGINE=spaces")
+        return
+    listing = (state().get("desks") or {}).get("listing") or []
+    order = [d["id"] for d in (listing[0].get("desks") or [])] if listing else []
+    home = listing[0].get("current") if listing else None
+    if home not in order or len(order) < 2:
+        skip("relaunch, two Desktops", "one Desktop only on the main screen: add a Desktop and run again")
+        return
+    at = order.index(home)
+    there = at + 1 if at + 1 < len(order) else at - 1
+    other, to, back = order[there], ("right" if there > at else "left"), ("left" if there > at else "right")
+    if not check(set_config_live("[stages]\nrestore_after_relaunch = true\n"), "two Desktops: the key on again"):
+        return
+    stop_extra("a")
+    wait_state(lambda x: not any(t.startswith("Alpha") for t in by_title(x)), "Alpha's windows to go")
+    start_extra("a", 2)
+    s = wait_state(lambda x: {"Alpha 1", "Alpha 2"} <= set(by_title(x)), "Alpha 1 and Alpha 2 managed", timeout=10)
+    if not check(s is not None, f"two Desktops: Alpha runs with two windows ({stage_titles(state())})"):
+        return
+    space_a = s["space"]
+    r = ctl("debug-window-desktop", by_title(s)["Alpha 2"]["id"], other)
+    if not check(r.get("ok") and r.get("desktop") == other, f"two Desktops: Alpha 2 put on Desktop B ({r})"):
+        return
+    wait_state(lambda x: "Alpha 2" not in by_title(x), "Alpha 2 to leave Desktop A's stages", timeout=8)
+    s = relaunch_go(to, 1, "Desktop B to show")
+    if not s:
+        skip("relaunch, two Desktops", "the Desktop shortcut changed nothing (⌃← and ⌃→ off in Keyboard Shortcuts → Mission Control?)")
+        return
+    space_b = s["space"]
+    s = wait_state(lambda x: "Alpha 2" in by_title(x) and by_title(x)["Alpha 2"]["space"] == space_b, "Alpha 2 in a stage on Desktop B", timeout=8)
+    ok = check(s is not None and not by_title(s)["Alpha 2"]["parked"], f"two Desktops: on Desktop B, Alpha 2 is in a stage there, in front ({stage_titles(state())})")
+    s = relaunch_go(back, 1, "Desktop A to show")
+    if not (ok and check(s is not None and s["space"] == space_a, "two Desktops: back on Desktop A")):
+        return
+    time.sleep(0.8)
+
+    before = len(log_text())
+    crossed = (s.get("relaunch") or {}).get("crossed", 0)
+    stop_extra("a")
+    wait_state(lambda x: not any(t.startswith("Alpha") for t in by_title(x)), "Alpha's windows to go")
+    time.sleep(2.0)
+    start_extra("a", 2)
+    s = wait_state(lambda x: {"Alpha 1", "Alpha 2"} <= set(by_title(x)), "Alpha 1 and Alpha 2 managed again", timeout=10)
+    if not check(s is not None, f"two Desktops: Alpha opened again with two windows ({stage_titles(state())})"):
+        return
+    time.sleep(3.0)
+    s = state()
+    t = by_title(s)
+    a1, a2 = t.get("Alpha 1"), t.get("Alpha 2")
+    if not check(a1 is not None and a2 is not None, "two Desktops: both windows still managed 3 s later"):
+        return
+    where = mc_move_where(a2["id"])
+    rl = s.get("relaunch") or {}
+    text = log_text()[before:]
+    check(a2["space"] == space_b and a1["space"] == space_a,
+          f"two Desktops: the model has Alpha 2 in a stage on Desktop B and Alpha 1 on Desktop A (spaces {a2['space']} and {a1['space']}; A is {space_a}, B is {space_b})")
+    check(where == other, f"two Desktops: the window server has Alpha 2 on Desktop B (on {where}; B is {other}, A is {home})")
+    check(s["space"] == space_a, "two Desktops: nobody left Desktop A")
+    check(rl.get("crossed", 0) == crossed + 1 and rl.get("missed", 0) == 0,
+          f"two Desktops: one move across Desktops, none missed (relaunch {rl})")
+    check("moved to its Desktop" in text and "taken to the Desktop its stage is on" in text, "two Desktops: the rejoin's and the move's log lines")
+    say(f"    held by the launch's watch before it showed: {text.count('held_new=true')} of {text.count('taken to the Desktop its stage is on')} (a window not held is on Desktop A from its first frame to its placement)")
+    consistent("relaunch, two Desktops")
+    s = relaunch_go(to, 1, "Desktop B to show")
+    if check(s is not None and s["space"] == space_b, "two Desktops: Desktop B shows"):
+        w = by_title(s).get("Alpha 2")
+        check(w is not None and not w["parked"] and w["space"] == space_b and mc_move_where(w["id"]) == other,
+              f"two Desktops: on Desktop B, Alpha 2 is shown in its stage ({stage_titles(s)})")
+        consistent("relaunch, on Desktop B")
+        relaunch_go(back, 1, "Desktop A to show")
 
 
 # ----- native: wallpaper clicks and Finder ----------------------------------------------

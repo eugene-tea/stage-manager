@@ -45,11 +45,30 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 **An app opened again within two minutes of its quit (`[stages] restore_after_relaunch`,
 12-07):**
 
-- **On another Desktop the group is lost.** macOS opens a relaunched app where the user is;
-  its window then gets a stage made on that Desktop (named as its stage was, as the restore
-  after a restart makes a part), and the group's other windows stay in their stage on the
-  Desktop left. Bringing the window to its group's Desktop would move a window across
-  Desktops, which nothing does yet.
+- **A window of another Desktop goes back there (round relaunch-desktop, 12-09), on the
+  bench only.** Run `SM_ENGINE=spaces scripts/test-stages.sh relaunch` on a Mac with two
+  Desktops and ⌃← ⌃→ on: its last step puts a fixture window in a stage on the other
+  Desktop, quits and reopens its app, and checks the window server's word and `ctl state`.
+  To watch by hand once, with a real app: a window in a stage on each of two Desktops, quit
+  and open again from the first; then an app whose only window is on the other Desktop
+  (macOS should slide there, its stage in front; with "switch to a Space with open windows
+  for the application" off, stay). Not checked anywhere: whether macOS switches Desktops
+  by itself when the app orders its window front after the move; what a person sees when
+  the launch's watch misses the window (the bench: on screen under 0.1 s); a stage hidden
+  on the other Desktop (the live step's is in front there).
+- **In Accessibility mode the group on another Desktop is still lost.** macOS opens a
+  relaunched app where the user is; its window gets a stage made on that Desktop (named as
+  its stage was), and the group's other windows stay in their stage on the Desktop left.
+  The Corner engine moves no window through a private call, and no public call moves a
+  window to another Desktop (`WindowEngine::crosses_desktops`). The same under the Spaces
+  engine for a stage on a Desktop of another screen (a window's frame is its screen's: the
+  move would also have to carry the frame), and while the window server's listing does not
+  decide.
+- **A window opened for a document goes where the app's only window was.** The app's only
+  kept entry takes its new process's first window whatever its title (round
+  relaunch-rejoin); when that entry is on another Desktop the window now goes there, and
+  with it the user (macOS's setting on). An app quit and opened again within two minutes
+  by opening another document from the Desktop shown is the case to watch.
 - **A relaunch of ours inside the two minutes forgets the entries.** A load in the same
   session drops every quit entry (`StateFile::settle_quit`), so an app that opens again
   after Stage Manager restarted (its own update) gets a stage of its own. Keeping them means

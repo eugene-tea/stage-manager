@@ -16,7 +16,9 @@
 #                                          # the same-session relaunch
 #   scripts/test-stages.sh m3 safety       # some phases
 #   scripts/test-stages.sh relaunch        # an app quit and opened again within two minutes goes back to
-#                                          # its stage; with [stages] restore_after_relaunch off, its own
+#                                          # its stage; with [stages] restore_after_relaunch off, its own;
+#                                          # with SM_ENGINE=spaces and a second Desktop, its window of the
+#                                          # other Desktop goes back there (round relaunch-desktop)
 #   scripts/test-stages.sh launch          # a newly opened app's window never over the stage left:
 #                                          # 20 launches sampled every ms (SM_LAUNCHES=n)
 #   scripts/test-stages.sh landing         # under CPU load, no incoming window in place while its
