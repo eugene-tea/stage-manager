@@ -32,10 +32,15 @@ use crate::platform::{apps, clock, enhanced_ui, input, windows};
 const ASKED_FOR: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl Controller {
-    /// What is known of any notice of app `bundle` (`told`: its activation, or a focus of
-    /// one of its windows), received at `at`, read now: no read here costs. The desktop
-    /// press's echo counts the notice, as the cause ledger does.
-    fn heard(&mut self, bundle: Option<&str>, told: Told, at: Instant) -> Heard {
+    /// What is known of any notice of app `bundle` (`pid`; `told`: its activation, or a
+    /// focus of one of its windows), received at `at`, read now: no read here costs. The
+    /// desktop press's echo counts the notice, as the cause ledger does, and so does the echo
+    /// of a press that went beneath a switch's picture: that one is a wallpaper echo too (it
+    /// switches nothing), and where the keyboard goes back to is kept for the verdict
+    /// ([`Controller::keyboard_back`]).
+    fn heard(&mut self, bundle: Option<&str>, pid: Option<i32>, told: Told, at: Instant) -> Heard {
+        let desktop = self.causes.desktop_heard(bundle, told, at);
+        self.keyboard_back = pid.and_then(|pid| self.causes.beneath_heard(bundle, pid, told, at));
         Heard {
             at,
             now: clock::now(),
@@ -43,7 +48,7 @@ impl Controller {
             button_down: input::left_button_down(),
             display_changed: self.displays_changed_at,
             display_settle: DISPLAY_SETTLE,
-            wallpaper_echo: self.causes.desktop_heard(bundle, told, at),
+            wallpaper_echo: desktop || self.keyboard_back.is_some(),
             settling: self.model.as_ref().is_some_and(Model::settling),
         }
     }
@@ -110,7 +115,8 @@ impl Controller {
         let echo = self.causes.focus_heard(id, pid, at) || (self.ahead.is_some() && self.causes.wrote_before(id, at));
         self.tell_ledger_notes(ob);
         let beats_echo = echo && self.focus_beats_echo(ob, id, now);
-        let heard = self.heard(bundle.as_deref(), Told::Focus, at);
+        let heard = self.heard(bundle.as_deref(), pid, Told::Focus, at);
+        let back = self.keyboard_back.take();
         let mut facts = FocusFacts {
             heard,
             echo,
@@ -148,7 +154,10 @@ impl Controller {
                     tracing::debug!(id, ?pid, hidden = ?app.hidden, active = ?app.active, "a focus in an app not in front (hidden, or not the active app): its own, or a late echo of ours; no switch");
                 }
                 FocusVerdict::AfterDisplayChange => tracing::debug!(id, "a focus macOS made after a display change (no click or key since): no switch"),
-                FocusVerdict::WallpaperEcho => tracing::debug!(id, "Finder window focus after a wallpaper click: ignored (the desktop is Finder's)"),
+                FocusVerdict::WallpaperEcho => match back {
+                    Some(back) => self.keyboard_back(ob, back, "its window's focus"),
+                    None => tracing::debug!(id, "Finder window focus after a wallpaper click: ignored (the desktop is Finder's)"),
+                },
                 // At login a focus is the app's (a click or key press would have ended the
                 // settling): no switch, nothing held for later.
                 _ => tracing::debug!(id, "a focus while the login settles: no switch"),
@@ -373,7 +382,7 @@ impl Controller {
         // clicked in the Dock, is theirs ([`Self::asked_for`]); the ledger is told either way.
         let asked = self.asked_for(pid, fired, now);
         let mut facts = ActivationFacts {
-            heard: self.heard(bundle.as_deref(), Told::Activation, at),
+            heard: self.heard(bundle.as_deref(), Some(pid), Told::Activation, at),
             pid,
             // 1: the cause ledger (`at` is the notice's `fired`: when the main thread got it).
             echo: self.causes.is_app_echo(pid, at) && !asked,
@@ -383,6 +392,7 @@ impl Controller {
             still_settling: None,
             frozen: None,
         };
+        let back = self.keyboard_back.take();
         let mut verdict = attribution::activation(&facts);
         if verdict.passed_staleness() {
             // Past 3. Another app's: a lend for another app is refuted (round r2-lends).
@@ -405,7 +415,10 @@ impl Controller {
         }
         match verdict {
             ActivationVerdict::Ours => tracing::debug!(pid, "activation echo of our own action ignored"),
-            ActivationVerdict::WallpaperEcho => tracing::debug!(pid, "Finder activation after a wallpaper click: ignored (the desktop is Finder's)"),
+            ActivationVerdict::WallpaperEcho => match back {
+                Some(back) => self.keyboard_back(ob, back, "its activation"),
+                None => tracing::debug!(pid, "Finder activation after a wallpaper click: ignored (the desktop is Finder's)"),
+            },
             ActivationVerdict::Stale(why) => {
                 // Late under load: no longer true, or older than a switch we began since
                 // (round stale-activations). Not the owner's: nothing below runs for it.

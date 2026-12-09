@@ -51,6 +51,7 @@ use crate::ui::strip_model::StripEvent;
 
 mod ahead;
 mod causes;
+mod click_in_switch;
 mod corner_screens;
 mod desktops;
 mod guessed;
@@ -430,6 +431,28 @@ impl Bench {
     /// window its key window (nothing for the wallpaper here: [`Self::wallpaper_click`]).
     pub(super) fn press(&mut self, p: Point) {
         self.desk(|d| d.press(p));
+    }
+
+    /// A press at `p` on an arriving window's picture, held by the switch-press tap
+    /// (`platform/switch_press_tap.rs`): the tap's question handled as the WM thread handles
+    /// it (`WmCommand::SwitchPress`), then the press itself goes on to what is there now (the
+    /// tap's outcome `went`, as the tap keeps it; the desk lists a window where it was set at
+    /// once, so the press goes on right after the landing).
+    pub(super) fn tap_press(&mut self, p: Point, went: crate::engine::switch_press::Went) {
+        use crate::engine::switch_press::{Button, Outcome};
+        use crate::platform::switch_press_tap::{self, Caught};
+        let heard = clock::now();
+        let caught = Caught { seq: switch_press_tap::next_seq(), at: p, button: Button::Left, clicks: 1, heard };
+        self.note(format!("switch-press tap holds a press at {:.0},{:.0}", p.x, p.y));
+        self.pace.stir(heard);
+        fake::handling(true);
+        self.c.switch_press(&mut self.ob, caught);
+        self.pump();
+        fake::handling(false);
+        self.after();
+        let landed = clock::now().saturating_duration_since(heard);
+        switch_press_tap::record(caught.seq, Outcome { went, to_landing: Some(landed), to_delivery: landed });
+        self.press(p);
     }
 
     /// The left button let go where the pointer is.

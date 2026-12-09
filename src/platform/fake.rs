@@ -93,6 +93,11 @@ pub(crate) mod delays {
     /// A wallpaper click to Finder's activation (`engine/desktop_echo.rs`: 1025 ms after
     /// the press, 11-09).
     pub const FINDER_AFTER_WALLPAPER: f64 = 1025.0;
+    /// A quick click on the wallpaper beneath a switch's flying picture to Finder's
+    /// activation (`engine/switch_press.rs`: 100 to 170 ms after the press in one Mac's logs,
+    /// 12-06 to 12-09; the 11-09 press above was held a second, Finder activated at its
+    /// release). [`super::Desk::finder_after_wallpaper`] takes it.
+    pub const FINDER_AFTER_QUICK_CLICK: f64 = 105.0;
     /// Mission Control's own animation, not the load's: its key to its windows listed
     /// (`engine/overview.rs`, `engine/mission_control.rs`: seen ~40 ms after a heard key).
     pub const MISSION_SHOWS: f64 = 40.0;
@@ -634,6 +639,10 @@ pub struct Desk {
     /// How long after a transition's pictures cover the windows the strip unveils them (the
     /// motion's length; the bench sets it from the config in force).
     pub unveil_after: Duration,
+    /// How long after a press on the wallpaper Finder is activated (ms; the load's):
+    /// [`delays::FINDER_AFTER_WALLPAPER`] unless a scenario plays a quick click
+    /// ([`delays::FINDER_AFTER_QUICK_CLICK`]).
+    pub finder_after_wallpaper: f64,
     /// macOS acts on its own clock, whatever the app's thread is doing: each act runs at its
     /// time at the desk's first use after it ([`Self::at`]), a handler that waits included.
     acts: Vec<(Instant, u64, Act)>,
@@ -831,6 +840,7 @@ impl Desk {
             captures_off: false,
             corner_covers: false,
             unveil_after: Duration::from_millis(300),
+            finder_after_wallpaper: delays::FINDER_AFTER_WALLPAPER,
             acts: Vec::new(),
             slid: Vec::new(),
             used: Vec::new(),
@@ -2117,7 +2127,7 @@ impl Desk {
         self.tap_forwards(super::mission_key_tap::Heard::Click);
         // The wallpaper: macOS hands the desktop to Finder (`engine/desktop_echo.rs`).
         if self.window_at(p).is_none() && !self.dock.bar.contains(p) {
-            self.post(delays::FINDER_AFTER_WALLPAPER, Notice::Step(Step::Activation { pid: FINDER_PID, raise_all: false }));
+            self.post(self.finder_after_wallpaper, Notice::Step(Step::Activation { pid: FINDER_PID, raise_all: false }));
         }
         let Some(id) = self.window_at(p) else { return };
         let pid = self.windows[&id].pid;

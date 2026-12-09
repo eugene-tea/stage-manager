@@ -153,12 +153,30 @@ NSWorkspace notifications     persists state.json               ctl socket (test
   (a system panel, a notification) coming or going with no click, key or notice: the list
   is then up to 2.2 s behind (0.8 s before). `ctl state`'s `slivers` says the list's age
   and whether a press would be judged on it.
+- **A press on a switch's picture** (round click-in-switch; `engine::switch_press`, pure;
+  `platform::switch_press_tap`, `controller/switch_press.rs`): while a switch's arriving
+  windows are held (`pending`), the WM thread publishes them to an active session tap
+  (`switch_press_tap::publish`) whose mask is the three button presses. A press inside a held
+  frame, off our cards, is held in the callback: the tap sends `WmCommand::SwitchPress`, the
+  WM thread lands the windows (`Landing::Click`, as the input monitor's press did) and
+  answers through a mutex and condvar (`switch_press_tap::answer`; it never waits on the
+  tap), the callback reads the window list every 2 ms until an arriving window is listed
+  under the point, then returns the same event: the window server routes it after the
+  session's taps, to the window now there. Its safety rule: **the event is never swallowed
+  or posted, and never held past `HOLD_MAX` (100 ms)**; past it, or with the tap off
+  (refused, secure input), the press goes on as it is, and the cause ledger's net makes the
+  echo of what lay beneath (Finder's first activation and focus, or another app's under the
+  picture) switch nothing and gives the keyboard back to the switch's window
+  (`Causes::pressed_beneath`, `PressEcho`, by order as the desktop echo). The input
+  monitor's word of the press logs one INFO line (`a press on an arriving window during a
+  switch`: where it went, ms to the landing and to the delivery, the button, the clicks).
 - **Idle subsystems** (1.9): what a mode has no use for does not run. The Apple mode and the
   stand-down run no controller of ours (no Dock order, corner upkeep, lock poll or park
   checks); the Apple mode's closed-window sweep runs only on the list its mirror read in
   that tick. The event taps (`platform::tap_switch`) are on only while they have something
   to catch: the inert slivers' while windows are parked with the shield on, the minimize
-  tap's while the WM thread arranges and `minimize_to_strip` holds, Mission Control's key tap
+  tap's while the WM thread arranges and `minimize_to_strip` holds, the switch-press tap's
+  while a switch holds its arriving windows (a fraction of a second), Mission Control's key tap
   while the Spaces engine arranges with `mission_control_stages` not `"off"`, and under every
   engine from ⌘Tab's Tab to the switcher's end. With no strip showing
   cards (hidden, or standing down) the strip lets go of the mouse moves' monitor and the

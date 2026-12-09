@@ -629,6 +629,17 @@ mod app {
                     Err(e) => ctl::error_reply(&e),
                 }
             }
+            Command::DebugArrivingClick { x, y, hold_ms } => {
+                if std::env::var_os(TEST_ENV).is_none() {
+                    return ctl::error_reply("debug-arriving-click needs STAGE_MANAGER_TEST=1");
+                }
+                // Posted from this thread, never the WM thread's: the press waits in its tap
+                // for the WM thread to land the switch's windows.
+                match input::arriving_click(stage_manager::engine::geometry::Point::new(x, y), hold_ms.map(Duration::from_millis)) {
+                    Ok(()) => json!({ "ok": true }),
+                    Err(e) => ctl::error_reply(&e),
+                }
+            }
             Command::DebugDesktop { at, double, to, hold } => {
                 if std::env::var_os(TEST_ENV).is_none() {
                     return ctl::error_reply("debug-desktop needs STAGE_MANAGER_TEST=1");

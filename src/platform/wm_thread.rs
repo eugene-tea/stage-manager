@@ -256,6 +256,9 @@ pub enum WmCommand {
     /// A switch is likely ([`super::switch_likely`]: the pointer in the Dock, a hotkey's
     /// modifiers down): its pictures are taken ahead. Nothing moves for it.
     SwitchLikely(super::switch_likely::Sign),
+    /// A press on an arriving window's picture, held by its tap until the switch's windows
+    /// land ([`super::switch_press_tap`]): answered at once, never waited on.
+    SwitchPress(super::switch_press_tap::Caught),
 }
 
 impl WmCommand {
@@ -282,6 +285,7 @@ impl WmCommand {
             WmCommand::LaunchScan(_) => "command LaunchScan",
             WmCommand::ServerNotice(_) => "command ServerNotice",
             WmCommand::SwitchLikely(_) => "command SwitchLikely",
+            WmCommand::SwitchPress(_) => "command SwitchPress",
         }
     }
 }
@@ -613,6 +617,12 @@ impl WmState {
             WmCommand::SwitchLikely(_) if !self.logout.admits(Work::Input) || !self.stand_down.admits(Work::Input) => {}
             WmCommand::SwitchLikely(sign) => self.conductor.switch_likely(sign),
             WmCommand::LogoutSignal(name, signal, at) => self.logout_signal(&name, signal, at),
+            // The press waits in its tap: answered first, whatever else holds input back (a
+            // press while nothing is arranged goes on at once).
+            WmCommand::SwitchPress(caught) => match self.arranging() && self.observer.observing() {
+                true => self.conductor.switch_press(&mut self.observer, caught),
+                false => super::switch_press_tap::answer(caught.seq, crate::engine::switch_press::Answer::Pass("Stage Manager is not arranging windows now")),
+            },
             // The tap swallowed the person's minimize: never lost. While nothing is arranged
             // it is macOS's, genie and all.
             WmCommand::Minimize(ask) => match self.arranging() {
@@ -1229,6 +1239,8 @@ impl WmState {
         // The minimize tap passes everything while nothing is arranged.
         minimize_tap::admit(self.arranging() && !self.conductor.is_apples());
         step("minimize tap", minimize_tap::refresh);
+        super::switch_press_tap::admit(self.arranging() && !self.conductor.is_apples());
+        step("switch press tap", super::switch_press_tap::refresh);
         mission_key_tap::admit(self.arranging() && !self.conductor.is_apples());
         step("mission key tap", mission_key_tap::refresh);
         // An app's enhanced UI a restore could not put back, or held off too long: on again.
@@ -1252,7 +1264,11 @@ impl WmState {
             Some("a logout's hold")
         } else if safety::taken_len() > 0 {
             Some("windows taken from an old guardian")
-        } else if minimize_tap::off_for_secure_input() || super::corner::sliver_tap::off_for_secure_input() || mission_key_tap::off_for_secure_input() {
+        } else if minimize_tap::off_for_secure_input()
+            || super::corner::sliver_tap::off_for_secure_input()
+            || mission_key_tap::off_for_secure_input()
+            || super::switch_press_tap::off_for_secure_input()
+        {
             Some("an event tap off for secure input")
         } else if enhanced_ui::held_off() {
             Some("an app's enhanced UI held off")
@@ -1451,6 +1467,7 @@ fn run(rx: Receiver<WmCommand>, run_loop: &CFRunLoop, own: WmHandle) {
     }
     let mut observer = Observer::new(std::process::id() as i32, only);
     minimize_tap::set_handle(own.clone());
+    super::switch_press_tap::set_handle(own.clone());
     mission_key_tap::set_handle(own.clone());
     let probes = own.clone();
     observer.set_probe_notify(Arc::new(move |note| {

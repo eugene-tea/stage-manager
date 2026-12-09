@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A click on a window that is still flying into place during a stage switch now goes to that
+  window. Before, it went to the desktop beneath: Finder became the active app, and when
+  Finder had a window in a stage, that stage came in front and took the next keystroke.
+
 ## 1.10.2 — 2026-12-07
 
 - An app that quits and opens again within two minutes, such as one that restarts itself

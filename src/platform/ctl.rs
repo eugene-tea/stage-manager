@@ -12,7 +12,10 @@
 //! [next|hide|show|park|all|off]` makes the Spaces engine's next hide or show (or every bridged
 //! call) fail as a refusing window server would (the fallback drill; `park`: the next lend's
 //! park is not asked, as of an app that does not move its window in time), `debug-click X Y
-//! [shift] [hold=MS]` clicks at a global point (the button held `MS`, 60 ms unless given), `debug-drag X1 Y1 X2 Y2 [X Y ...] [shift] [hold=MS]` drags
+//! [shift] [hold=MS]` clicks at a global point (the button held `MS`, 60 ms unless given),
+//! `debug-arriving-click X Y [hold=MS]` clicks inside the frame of a `STAGE_MANAGER_ONLY` app's
+//! window a switch holds off the Desktop now (its picture flying there; the topmost window at
+//! the point ours, a fixture's or the desktop itself), `debug-drag X1 Y1 X2 Y2 [X Y ...] [shift] [hold=MS]` drags
 //! along the points (both only where our own windows or a `STAGE_MANAGER_ONLY` app's windows are
 //! topmost), `debug-desktop X Y [double | drag X2 Y2 | hold MS]` clicks, double-clicks, drags or presses
 //! still for `MS` on the desktop itself (only where nothing but the desktop lies: a fixture's icon under the corner
@@ -434,6 +437,17 @@ pub enum Command {
         /// How long the button stays down (`hold=MS`; 60 ms unless given).
         hold_ms: Option<u64>,
     },
+    /// A synthetic click inside the frame of a `STAGE_MANAGER_ONLY` app's window a switch
+    /// holds off the Desktop now, while its picture flies there (needs `STAGE_MANAGER_TEST=1`;
+    /// [`super::input::arriving_click`]): the live step of round click-in-switch.
+    DebugArrivingClick {
+        /// Global x (top-left origin).
+        x: f64,
+        /// Global y.
+        y: f64,
+        /// How long the button stays down (`hold=MS`; 60 ms unless given).
+        hold_ms: Option<u64>,
+    },
     /// A synthetic click, double click (`double`), drag (to `to`) or still press held `hold` ms
     /// on the desktop itself, posted
     /// only where nothing but the desktop lies along its path (Finder's icons, the wallpaper; our
@@ -533,6 +547,14 @@ impl Command {
                     return Err("debug-click needs X Y [shift] [hold=MS]".into());
                 }
                 Ok(Self::DebugClick { x: coord(x)?, y: coord(y)?, shift: !rest.is_empty(), hold_ms })
+            }
+            ["debug-arriving-click", x, y, rest @ ..] => {
+                let coord = |w: &str| w.parse::<f64>().map_err(|_| format!("expected a coordinate, got {w:?}"));
+                let (rest, hold_ms) = hold_word(rest)?;
+                if !rest.is_empty() {
+                    return Err("debug-arriving-click needs X Y [hold=MS]".into());
+                }
+                Ok(Self::DebugArrivingClick { x: coord(x)?, y: coord(y)?, hold_ms })
             }
             ["debug-desktop", x, y, rest @ ..] => {
                 let coord = |w: &str| w.parse::<f64>().map_err(|_| format!("expected a coordinate, got {w:?}"));
@@ -1138,6 +1160,10 @@ mod tests {
         assert!(Command::parse("debug-click 60 700.5 hold=long").is_err());
         assert!(Command::parse("debug-click 60 700.5 hold=9000").is_err(), "a hold past 2 s is no click");
         assert!(Command::parse("debug-click 60 700.5 twice").is_err());
+        assert_eq!(Command::parse("debug-arriving-click 600 300"), Ok(Command::DebugArrivingClick { x: 600.0, y: 300.0, hold_ms: None }));
+        assert_eq!(Command::parse("debug-arriving-click 600 300 hold=90"), Ok(Command::DebugArrivingClick { x: 600.0, y: 300.0, hold_ms: Some(90) }));
+        assert!(Command::parse("debug-arriving-click 600 300 shift").is_err());
+        assert!(Command::parse("debug-arriving-click 600").is_err());
         assert_eq!(
             Command::parse("debug-desktop 2490 1380 double"),
             Ok(Command::DebugDesktop { at: Point::new(2490.0, 1380.0), double: true, to: None, hold: None })

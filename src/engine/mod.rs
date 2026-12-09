@@ -74,6 +74,7 @@ pub mod stand_down;
 pub(crate) mod stranded;
 pub(crate) mod strip_cover;
 pub(crate) mod switch_landing;
+pub(crate) mod switch_press;
 pub(crate) mod switcher;
 pub(crate) mod tick_pace;
 pub(crate) mod wallpaper;
