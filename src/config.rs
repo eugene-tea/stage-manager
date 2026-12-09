@@ -505,6 +505,11 @@ pub struct StagesConfig {
     /// stages they were in (on by default); off, a stage of its own, as any newly opened app
     /// (Apple's).
     pub restore_after_relaunch: bool,
+    /// A plain click on the Dock item of the app in front brings its next stage on the
+    /// same Desktop in front, the one in front longest ago, or its last one when none of its
+    /// windows is in front (on by default); off, Apple's: nothing changes. A window of the app on another Desktop comes first (macOS goes
+    /// there).
+    pub dock_click_cycles: bool,
     /// With `[windows] apple_stage_manager_on = "integrate"`, after a restart or a new login Apple's stages
     /// are put back as saved once their windows have reopened (on by default).
     pub restore_apple_stages: bool,
@@ -512,7 +517,7 @@ pub struct StagesConfig {
 
 impl Default for StagesConfig {
     fn default() -> Self {
-        Self { names: Vec::new(), restore_after_restart: true, new_apps_join_current: false, restore_after_relaunch: true, restore_apple_stages: true }
+        Self { names: Vec::new(), restore_after_restart: true, new_apps_join_current: false, restore_after_relaunch: true, dock_click_cycles: true, restore_apple_stages: true }
     }
 }
 
@@ -1173,6 +1178,7 @@ impl Config {
                 restore_after_restart: v.flag("stages.restore_after_restart"),
                 new_apps_join_current: v.flag("stages.new_apps_join_current"),
                 restore_after_relaunch: v.flag("stages.restore_after_relaunch"),
+                dock_click_cycles: v.flag("stages.dock_click_cycles"),
                 restore_apple_stages: v.flag("stages.restore_apple_stages"),
             },
             restore: RestoreConfig { saved_size: v.flag("restore.saved_size") },
@@ -1489,6 +1495,16 @@ mod tests {
         // Each key alone: one off leaves the other on.
         assert!(p.config.stages.restore_after_restart);
         assert!(parse("[stages]\nrestore_after_restart = false\n").config.stages.restore_after_relaunch);
+    }
+
+    #[test]
+    fn dock_click_cycles_is_on_by_default_and_can_be_turned_off() {
+        // It fills a gap Apple left (a Dock click on the app in front does nothing), so it
+        // ships on; off is Apple's.
+        assert!(Config::default().stages.dock_click_cycles);
+        let p = parse("[stages]\ndock_click_cycles = false\n");
+        assert!(!p.config.stages.dock_click_cycles && p.warnings.is_empty(), "{:?}", p.warnings);
+        assert!(p.config.stages.restore_after_relaunch, "one key alone");
     }
 
     #[test]

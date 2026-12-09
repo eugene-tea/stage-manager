@@ -57,9 +57,16 @@
 //!   there, a stage of it in front there.
 //! - **R6.** A click on a card of the Desktop shown: no slide, that stage in front, its
 //!   app active.
+//! - **R7** (round dock-cycle, `[stages] dock_click_cycles`): a click on the app in front
+//!   with no window on the other Desktop, its window in the stage in front of the Desktop
+//!   shown and another stage of it there: no slide, that other stage in front, the app
+//!   still in front.
+//! - **R8** (the same key): a click on the app in front with no window on the other
+//!   Desktop, none in the stage in front of the Desktop shown and a stage of it there: no
+//!   slide, a stage of it in front (its most recent; the oracle keeps no recency).
 //! - **R0** (the rules' own gap filler): ⌘ let go on the app in front, a click on the app in
-//!   front with no window elsewhere, or on an app with no window: nothing but the app in
-//!   front changes.
+//!   front with no window elsewhere, its window in front and no other stage here, or on an
+//!   app with no window: nothing but the app in front changes.
 //! - **`s`** after a rule (`R1s`, `R3s`): where macOS ended is right, but a window showed on
 //!   the way that is in no stage the burst had in front.
 //!
@@ -626,14 +633,40 @@ impl Expect {
         if self.active != Some(pid) {
             return self.go(k, pid);
         }
-        let there = 1 - self.shown;
+        let (here, there) = (self.shown, 1 - self.shown);
         if k.has(there, pid) {
             self.slides.push(there);
             self.shown = there;
             self.bring(k, there, pid);
             self.rule = Some("R5");
-        } else {
-            self.rule = Some("R0");
+            return;
+        }
+        // Its window in the stage in front here and another stage of it here (`[stages]
+        // dock_click_cycles`, on): the other one comes in front (two at most in a layout).
+        let stages = k.stages_of(here, pid);
+        let front = match self.fronts[here] {
+            FrontIs::Stage(Some(s)) if stages.contains(&s) => Some(Some(s)),
+            FrontIs::Of(p) if p == pid => Some(None),
+            _ => None,
+        };
+        match (front, &stages[..]) {
+            (Some(front), [a, b]) => {
+                self.fronts[here] = match front {
+                    Some(s) => FrontIs::Stage(Some(if s == *a { *b } else { *a })),
+                    None => FrontIs::Of(pid),
+                };
+                for stage in [*a, *b] {
+                    self.may_show[here].extend(&k.stages[here][stage]);
+                }
+                self.rule = Some("R7");
+            }
+            // None of its windows in front here, a stage of it here: its most recent comes
+            // (the oracle keeps no recency: one of them).
+            (None, [_, ..]) => {
+                self.bring(k, here, pid);
+                self.rule = Some("R8");
+            }
+            _ => self.rule = Some("R0"),
         }
     }
 }

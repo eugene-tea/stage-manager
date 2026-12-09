@@ -79,6 +79,31 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   not shown, and the user went there) goes by the arrival's rules as before, and its app's
   entries go then (`launch_with`). Not seen in the logs.
 
+**A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
+12-09):**
+
+- **The live step has not run.** `scripts/test-stages.sh dock-cycle`, then
+  `SM_ENGINE=spaces scripts/test-stages.sh dock-cycle`: three posted clicks on a fixture
+  app's item go round its two stages, the keyboard on its window each time, one
+  `dock: the app in front's item clicked: its next stage comes in front` line per click;
+  then, with the desktop revealed, one click brings Alpha 2's stage back (the other INFO
+  line, `… with none of its windows in front: its last stage comes in front`); with the key
+  off nothing changes. On the bench and in the unit tests only so far.
+- **A real person's click, at the Mac.** The posted click goes through the input monitor as
+  a person's does, but macOS's own raise of the app's windows at a click on the app in front
+  is not on the desk (`fake::Desk::dock_click_when`). Under the Corner engine that raise
+  lifts the windows parked at the corner: whether it says anything (a focus notice, a move)
+  that a switch then answers is unchecked; ours brings the app's focused window's stage
+  first, so a focus of that window finds it in front (pinned on the bench by hand). Read a
+  day's log for either INFO line followed within a second by `focused window is in another
+  stage; switching`.
+- **What Apple's does for the app in front with none of its windows in front** (Finder
+  after a wallpaper click, its window in a card): ours brings the app's stage (12-09); Apple's
+  is not measured (`scripts/probe_apple.py`).
+- **Not measured:** whether macOS tells an activation of an app already active at a Dock
+  click (taken as none, 12-04 and here); the INFO line's time from the release to the
+  switch's start on a busy Mac.
+
 ## 1.9: closer to Apple's feel
 
 - **A card click's window active as it lands, for an app with a window on another Desktop**

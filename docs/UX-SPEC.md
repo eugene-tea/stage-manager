@@ -254,12 +254,35 @@ does the same for that window. A stage comes in whole: when one of its windows i
 screen at its place as the switch starts, none grows from the card and the rest shows at
 once with it (a recording, 11-18: under `engine = "spaces"` one window of a Dock-clicked
 stage sat there 145 ms before the other flew in; that window now waits out of sight until
-the switch). A Dock click on the app in front changes nothing, even with its other window in
-another stage: Apple's neither cycles nor brings the other window (measured 11-19,
+the switch). A plain Dock click on the app in front, its window in the stage in front and
+another of its windows in another stage of the same Desktop, brings that stage in front as a
+card click on it would, the app's window there in front with the keyboard (an extra, on:
+`[stages] dock_click_cycles`). The next stage is the app's one on that Desktop in front
+longest ago, so with two stages the clicks flip between them and with more they go round all
+of them. Apple's neither cycles nor brings the other window (measured 11-19,
 `scripts/probe_apple.py dock-front`, a press and a real click, under both "Show windows from
-an application" settings). With its other window on another Desktop, macOS goes to that
-Desktop (the logs of 10-13 and 11-22); under `engine = "spaces"` the window waits on no
-Desktop when its stage is hidden, so its Desktop is arranged at the press. A tab not selected
+an application" settings): with the key off ours changes nothing either. Under "All at Once"
+nothing is gathered: the click goes to the next stage as under "One at a Time", as a card
+click does. A click with ⌘, ⌥ or ⌃, a press held into the Dock's menu or dragged off, a click
+while a switch waits on macOS, an overview shows or the screen is frozen bring nothing; a
+second click while the switch plays lands it and goes on to the next stage, as a second card
+click does. A window of the app on another Desktop comes first: macOS goes to that Desktop
+(the logs of 10-13 and 11-22), and nothing of ours cycles; under `engine = "spaces"` the
+window waits on no Desktop when its stage is hidden, so its Desktop is arranged at the press.
+The owner's report of 12-09 (a browser's two windows in two stages of one Desktop, about 25
+clicks on its Dock item in ten seconds, nothing changed) is what the key is for. An app in
+front with none of its windows in front and a window in a stage of the Desktop shown (Finder
+after a wallpaper click with its window in a card, the desktop revealed, an app left active
+after its window in front closed) would get nothing either: macOS tells no activation of an
+app already active, and under `engine = "spaces"` a window in a stage Space is on no Desktop,
+so macOS has nothing to raise. With the key on, the click brings the stage of the app's
+focused window, else its most recently used stage there (what its activation brings), on
+the screen with the keyboard, as a card click on it would; with the desktop revealed that
+ends the reveal, as a card click does. Not when a pinned window of the app shows there, nor
+when the app's windows in those stages are all minimized (macOS un-minimizes one at the
+click), nor for an app with no window in a stage (macOS sends it a reopen). The answer is the
+press's case: a stage of the app brought in front between the press and the release by a
+notice handled first is not gone round from. What Apple's does there is not measured. A tab not selected
 is listed on no Space and does not count as a window whose Desktop is unknown (11-23:
 Terminal in front with three such tabs, ten clicks on its Dock item did nothing).
 Under `engine = "spaces"` a ⌘-Tab or Dock click to an app slow to
@@ -1304,6 +1327,7 @@ until used; the rest are off.
 | Card numbers, stage names, an edge tab, a strip above windows | off |
 | Stages come back after a restart or a new login (`[stages] restore_after_restart`) | on |
 | An app that quits and opens again within two minutes goes back to the stages it was in (`[stages] restore_after_relaunch`) | on |
+| A click on the Dock icon of the app in front brings its next stage on the same Desktop, going round them all, or its last stage when none of its windows is in front (`[stages] dock_click_cycles`) | on |
 | A window an app reopens after a restart at under half its saved size gets its saved frame back, once (`[restore] saved_size`) | on |
 | Windows keep their size and place for each set of screens: a screen plugged in or out puts them back where they were the last time the same screens were connected (`[displays] frames_per_setup`) | on |
 | A newly opened app joins the current stage; Shift then gives it a stage of its own (`[stages] new_apps_join_current`) | off |

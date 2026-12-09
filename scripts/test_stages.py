@@ -2736,6 +2736,112 @@ def phase_relaunch():
         write_config(None)
 
 
+# The INFO line of a click on the Dock item of the app in front that brings its next stage,
+# and that of one with none of its windows in front that brings its last stage.
+DOCK_CYCLE_LINE = "dock: the app in front's item clicked: its next stage comes in front"
+DOCK_LAST_LINE = "dock: the app in front's item clicked with none of its windows in front: its last stage comes in front"
+
+
+def phase_dock_cycle():
+    """`[stages] dock_click_cycles` (on by default, round dock-cycle): a plain click on the
+    Dock item of the app in front, with no window of it on another Desktop, brings its next
+    stage on the same Desktop in front, as a card click on it would; Apple's does nothing
+    there (UX-SPEC, "Activation"). Alpha with two windows, each in a stage of its own, and
+    Bravo with one; Alpha 1's stage in front, Alpha active. Alpha's Dock item gets three
+    posted clicks (`ctl debug-dock-click … real`, through the input monitor as a person's),
+    1.5 s apart: after each the other Alpha stage is in front (Alpha 2, Alpha 1, Alpha 2),
+    Alpha 2 or Alpha 1 has the keyboard, the log has the cycle's INFO line once, and every
+    window is where the model says. Then the desktop revealed (`ctl reveal`, no click: Alpha
+    stays in front, else that part is skipped) and one more click: Alpha 2's stage, its most
+    recent and its focused window's, comes back, Alpha 2 with the keyboard, the other INFO
+    line once. With the key off (a live reload) a last click changes nothing and logs no
+    such line. Window captures off (`start_app`'s default); either engine
+    (`SM_ENGINE`). A window on another Desktop, Mission Control and a modifier are the
+    bench's (`bench/dock_cycle.rs`)."""
+    say("\n== dock-cycle: a Dock click on the app in front brings its next stage on this Desktop ==")
+    stop_app()
+    stop_all_fixtures()
+    write_config(None)
+    start_extra("a", 2)
+    start_extra("b", 1)
+    activate("a")
+    time.sleep(1.0)
+    s = start_app(3, extra_env={"STAGE_MANAGER_TEST": "1"})
+    if not check(s is not None, "app up with Alpha's two windows and Bravo's"):
+        return
+    try:
+        titles = by_title(s)
+        if not check("Alpha 1" in titles and "Alpha 2" in titles, f"Alpha 1 and Alpha 2 managed ({stage_titles(s)})"):
+            return
+        if number_of(s, "Alpha 1") == number_of(s, "Alpha 2"):
+            do("new", titles["Alpha 2"]["id"])
+        s = wait_state(lambda x: number_of(x, "Alpha 1") != number_of(x, "Alpha 2"), "Alpha's windows in two stages")
+        if not check(s is not None, f"Alpha's two windows in two stages ({stage_titles(state())})"):
+            return
+        do("switch", number_of(state(), "Alpha 1"))
+        activate("a")
+        s = wait_state(lambda x: active_titles(x) == {"Alpha 1"}, "Alpha 1's stage in front")
+        if not check(s is not None, f"Alpha 1's stage in front, Alpha 2's in the strip ({stage_titles(state())})"):
+            return
+        time.sleep(0.8)  # past the activation echo window
+        consistent("dock-cycle start")
+        for k, want in enumerate(("Alpha 2", "Alpha 1", "Alpha 2"), 1):
+            before = len(log_text())
+            t0 = time.time()
+            r = ctl("debug-dock-click", EXTRA["a"][0], "real")
+            if not check(r.get("ok"), f"click {k}: Alpha's Dock item got a posted click ({r.get('error') or 'ok'})"):
+                return
+            time.sleep(max(0.0, t0 + 1.5 - time.time()))
+            s = state()
+            key = by_title(s).get(want, {}).get("id")
+            check(active_titles(s) == {want}, f"click {k}: {want}'s stage in front ({stage_titles(s)})")
+            check(key is not None and s.get("focused") == key, f"click {k}: {want} has the keyboard (focused {s.get('focused')}, {want} {key})")
+            lines = log_text()[before:].count(DOCK_CYCLE_LINE)
+            check(lines == 1, f"click {k}: the cycle's INFO line, once ({lines})")
+            consistent(f"dock-cycle click {k}")
+        say("-- the desktop revealed, Alpha in front: a click on its item brings its last stage")
+        do("reveal")
+        s = wait_state(lambda x: not active_titles(x), "the desktop revealed")
+        front = frontmost_bundle()
+        if s is None:
+            check(False, f"the desktop revealed ({stage_titles(state())})")
+        elif front != EXTRA["a"][0]:
+            skip("dock-cycle, the desktop revealed", f"Alpha did not stay in front with the desktop revealed ({front})")
+        else:
+            time.sleep(0.8)
+            before = len(log_text())
+            r = ctl("debug-dock-click", EXTRA["a"][0], "real")
+            if check(r.get("ok"), f"revealed: Alpha's Dock item got a posted click ({r.get('error') or 'ok'})"):
+                time.sleep(1.5)
+                s = state()
+                key = by_title(s).get("Alpha 2", {}).get("id")
+                check(active_titles(s) == {"Alpha 2"}, f"revealed: Alpha 2's stage back in front ({stage_titles(s)})")
+                check(key is not None and s.get("focused") == key, f"revealed: Alpha 2 has the keyboard (focused {s.get('focused')}, Alpha 2 {key})")
+                lines = log_text()[before:].count(DOCK_LAST_LINE)
+                check(lines == 1, f"revealed: the last stage's INFO line, once ({lines})")
+                consistent("dock-cycle, revealed")
+        if active_titles(state()) != {"Alpha 2"}:
+            do("switch", number_of(state(), "Alpha 2"))
+            activate("a")
+            wait_state(lambda x: active_titles(x) == {"Alpha 2"}, "Alpha 2's stage in front")
+        say("-- the key off: a click on Alpha's item changes nothing (Apple's)")
+        check(set_config_live("[stages]\ndock_click_cycles = false\n"), "the key turned off")
+        time.sleep(0.8)
+        before = len(log_text())
+        r = ctl("debug-dock-click", EXTRA["a"][0], "real")
+        check(r.get("ok"), f"key off: Alpha's Dock item got a posted click ({r.get('error') or 'ok'})")
+        time.sleep(1.5)
+        s = state()
+        check(active_titles(s) == {"Alpha 2"}, f"key off: Alpha 2's stage still in front ({stage_titles(s)})")
+        check(DOCK_CYCLE_LINE not in log_text()[before:] and DOCK_LAST_LINE not in log_text()[before:], "key off: no cycle in the log")
+        consistent("dock-cycle, key off")
+    finally:
+        stop_app()
+        all_onscreen("dock-cycle phase quit")
+        stop_all_fixtures()
+        write_config(None)
+
+
 # ----- native: wallpaper clicks and Finder ----------------------------------------------
 
 
@@ -11965,7 +12071,7 @@ def phase_looks():
 
 
 def main():
-    phases = sys.argv[1:] or ["m3", "safety", "m4", "m6", "restore", "strip", "native", "relaunch", "visible", "parity", "motion", "slots", "expose", "mission", "looks", "capture", "raise", "park", "kept", "offscreen", "enhanced", "stale", "handles", "tabs", "displays", "screens", "engine", "reads"]
+    phases = sys.argv[1:] or ["m3", "safety", "m4", "m6", "restore", "strip", "native", "relaunch", "dock-cycle", "visible", "parity", "motion", "slots", "expose", "mission", "looks", "capture", "raise", "park", "kept", "offscreen", "enhanced", "stale", "handles", "tabs", "displays", "screens", "engine", "reads"]
     if not os.path.exists(BIN) or not all(os.path.exists(p) for p in [FIX_APP] + [e[1] for e in EXTRA.values()]):
         say("build first: scripts/test-stages.sh builds the app and the fixture")
         return 2
@@ -11981,7 +12087,7 @@ def main():
                 failed.append("the owner's app is running")
                 break
             {"visible": phase_visible, "m3": phase_m3, "safety": phase_safety, "m4": phase_m4, "m6": phase_m6, "strip": phase_strip,
-             "native": phase_native, "relaunch": phase_relaunch, "parity": phase_parity, "motion": phase_motion, "slots": phase_slots,
+             "native": phase_native, "relaunch": phase_relaunch, "dock-cycle": phase_dock_cycle, "parity": phase_parity, "motion": phase_motion, "slots": phase_slots,
              "expose": phase_expose, "capture": phase_capture, "restore": phase_restore, "raise": phase_raise,
              "park": phase_park, "kept": phase_kept, "offscreen": phase_offscreen, "enhanced": phase_enhanced, "stale": phase_stale, "handles": phase_handles, "tabs": phase_tabs, "still": phase_still, "away": phase_away,
              "glass": phase_glass, "cards": phase_cards, "displays": phase_displays, "screens": phase_screens, "crop": phase_crop, "behave": phase_behave, "engine": phase_engine, "reads": phase_reads, "rest": phase_rest,
