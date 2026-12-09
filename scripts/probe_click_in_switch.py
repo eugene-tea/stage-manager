@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Live check: a press made on an arriving window's picture during a stage switch goes to
+that window, and never to what lies beneath (round click-in-switch, 12-09).
+
+Run it as `scripts/test-stages.sh click-in-switch [--rounds N]` (which builds the app and the
+fixtures and refreshes the dev copy), with `SM_ENGINE=spaces` for the Spaces engine; or with
+`python3 scripts/probe_click_in_switch.py [--rounds N]` once built. Nobody needs to be at the
+Mac, but nobody may use it either: the fixture apps come to the front. Run it on a Desktop
+where nothing but the wallpaper lies under the fixtures' frame (330,60 1000x640 from the main
+screen's top left): a press is posted there while the arriving window is not yet shown, and the
+app refuses to post one over another app's window (the round then fails, nothing clicked).
+
+The set-up is `key-landing`'s (scripts/probe_key_landing.py): three stage apps (the main
+fixture, Alpha and Bravo), one window each at the same frame, each started with
+`--events-file` in the test home, so each writes its own events with the wall clock (its
+`mouse-down <window> <clicks>` among them) and no screen is captured; the app runs the test
+build on the fixtures only with captures off (`STAGE_MANAGER_NO_CAPTURE`: ScreenCaptureKit is
+never asked, macOS shows no screen-access alert). Then N rounds (default 6), each to another
+stage in turn: `ctl debug-switch` plays the switch with its motion (its window held off the
+Desktop behind its flying picture until the unveil, about 0.6 s), and about 0.3 s into it
+`ctl debug-arriving-click` posts a click (the button held 90 ms) in the middle of the arriving
+window's frame. Checks per round, 0.6 s after the click:
+
+- the fixture window got the press (its own `mouse-down` for that window, click count 1);
+- the stage switched to is still in front, and its app is the active app (not Finder);
+- the app's log has one `a press on an arriving window during a switch` line for it, saying
+  `given to the window`, with the ms from the press to the landing and to the delivery
+  (printed; the aim is under about 30 ms).
+
+It refuses to start while another Stage Manager runs. The app is quit and the fixtures closed
+at the end, after a check that every fixture window is on screen, also on Ctrl-C.
+"""
+
+import atexit
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import probe_key_landing as kl  # noqa: E402
+import test_stages as ts  # noqa: E402
+
+say, check = ts.say, ts.check
+
+LINE = "a press on an arriving window during a switch"
+# After `debug-switch` returns (the switch sent, its windows held): the click's own 80 ms
+# pointer move comes on top, so the press lands about 0.3 s into the switch.
+CLICK_AFTER_S = 0.15
+HOLD_MS = 90
+AFTER_S = 0.6
+
+
+def parse(argv):
+    rounds, i = 6, 0
+    while i < len(argv):
+        if argv[i] == "--rounds" and i + 1 < len(argv):
+            rounds, i = int(argv[i + 1]), i + 1
+        else:
+            sys.exit(f"unknown argument {argv[i]!r}; options: --rounds N")
+        i += 1
+    return rounds
+
+
+def field(line, name):
+    m = re.search(rf"\b{name}=(\"[^\"]*\"|\S+)", line)
+    return m.group(1).strip('"') if m else None
+
+
+def one_round(i, target):
+    s = ts.state()
+    w = kl.stage_windows(s, target)[0]
+    wid, bundle, fr = w["id"], w.get("bundle_id"), w["restore"]
+    x, y = fr["x"] + fr["w"] * 0.5, fr["y"] + fr["h"] * 0.6
+    mark = len(ts.log_text().splitlines())
+    t0 = int(time.time() * 1000)
+    r = ts.ctl("debug-switch", target)
+    if not r.get("ok"):
+        return check(False, f"round {i}: ctl debug-switch {target}: {r}")
+    time.sleep(CLICK_AFTER_S)
+    r = ts.ctl("debug-arriving-click", f"{x:.0f}", f"{y:.0f}", f"hold={HOLD_MS}")
+    clicked_ms = int(time.time() * 1000) - t0
+    if not r.get("ok"):
+        return check(False, f"round {i}: the click was not posted ({r.get('error')}); nothing clicked")
+    time.sleep(AFTER_S)
+    events = kl.events_since(bundle, t0)
+    downs = [(t, e, win) for t, e, win in events if e == "mouse-down"]
+    lines = [line for _, line in kl.log_since(mark, (LINE,))]
+    now = ts.state()
+    front = ts.frontmost_bundle()
+    say(f"  round {i}: stage {target}, window {wid} ({bundle}), clicked at {x:.0f},{y:.0f} ({clicked_ms} ms after the switch command)")
+    for line in lines:
+        say(f"     log: {line[30:260]}")
+    for t, e, win in events:
+        if e in ("mouse-down", "key", "app-active", "visible"):
+            say(f"     {t - t0:+6d} ms  fixture: {e}{'' if win is None else f' {win}'}")
+    got = [d for d in downs if d[2] == wid]
+    check(bool(got), f"round {i}: the fixture window got the press ({len(got)} mouse-down for {wid})")
+    check(now["active"] == target and front == bundle,
+          f"round {i}: stage {target} still in front ({now['active']}), its app active ({front}, not Finder)")
+    given = [line for line in lines if (field(line, "went") or "").startswith("given to the window")]
+    landing = [field(line, "to_landing_ms") for line in given]
+    delivery = [field(line, "to_delivery_ms") for line in given]
+    return check(len(lines) == 1 and len(given) == 1,
+                 f"round {i}: one log line, given to the window ({len(lines)} lines; landing {landing} ms, delivery {delivery} ms)")
+
+
+def main():
+    rounds = parse(sys.argv[1:])
+    if not os.access(ts.BIN, os.X_OK):
+        sys.exit(f"{ts.BIN} missing: run scripts/test-stages.sh click-in-switch (it builds the dev copy)")
+    if not all(os.path.exists(p) for p, _, _ in kl.apps()):
+        sys.exit("the fixtures are missing: run scripts/test-stages.sh click-in-switch (it builds them)")
+    if ts.owner_app_running():
+        say("STOP: another Stage Manager is running (the owner's?). Quit it first.")
+        return 2
+    say(f"click-in-switch: {rounds} rounds, engine {ts.ENGINE}, captures off, test home {ts.HOME}")
+    front = ts.frontmost_bundle()
+    atexit.register(kl.cleanup)
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: sys.exit(130))
+    try:
+        kl.stages_up()
+        time.sleep(2.0)
+        for i in range(1, rounds + 1):
+            if ts.owner_app_running():
+                check(False, "another Stage Manager started meanwhile: stopped")
+                break
+            s = ts.state()
+            others = sorted(st["number"] for st in s["stages"] if st["number"] != s["active"])
+            if not others:
+                check(False, f"round {i}: no other stage to switch to ({ts.stage_titles(s)})")
+                break
+            one_round(i, others[(i - 1) % len(others)])
+            time.sleep(1.0)
+    except RuntimeError as e:
+        check(False, f"set-up: {e}")
+    finally:
+        kl.cleanup()
+        log = ts.archive_log()
+        say(f"  log kept: {log}")
+        if front and front not in ts.ALL_IDS:
+            subprocess.run(["open", "-b", front], capture_output=True)
+    say(f"\n{len(ts.passed)} passed, {len(ts.failed)} failed")
+    for f in ts.failed:
+        say(f"  FAIL {f}")
+    return 1 if ts.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -77,6 +77,13 @@
 #                                          # round key-before-landing; either engine, SM_ENGINE).
 #                                          # --same-app: one app with windows in two stages comes in
 #                                          # front from behind for the window it did not have key
+#   scripts/test-stages.sh click-in-switch [--rounds N]
+#                                          # a press on a switch's arriving window's picture goes
+#                                          # to that window, never to Finder beneath: N switches
+#                                          # (default 6) by `ctl debug-switch`, a click 0.3 s in,
+#                                          # the fixtures' own events (captures off; round
+#                                          # click-in-switch; either engine, SM_ENGINE). Run on a
+#                                          # Desktop with only the wallpaper under the fixtures
 #   scripts/test-stages.sh spaces          # guided two-Desktop check (asks you to switch Desktops)
 #   scripts/test-stages.sh spaces --auto   # the same hands-free (SM_AUTO=1 too): the app switches
 #                                          # Desktops and toggles full screen; nobody at the Mac
@@ -145,6 +152,11 @@ fi
 if [ "${1:-}" = "key-landing" ]; then
   scripts/dev-app.sh >/dev/null || exit 1
   exec python3 scripts/probe_key_landing.py "${@:2}"
+fi
+# `click-in-switch` (scripts/probe_click_in_switch.py): a press on a switch's picture, run alone.
+if [ "${1:-}" = "click-in-switch" ]; then
+  scripts/dev-app.sh >/dev/null || exit 1
+  exec python3 scripts/probe_click_in_switch.py "${@:2}"
 fi
 # The app runs from the fixed dev copy (one screen-access approval for every worktree);
 # dev-app.sh refuses to replace a copy running from there, whichever home it uses.

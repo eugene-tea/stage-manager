@@ -121,6 +121,16 @@ doing, the desk plays with `Desk::at` (at a time) and `Desk::on_raise` (a while 
 app's raise of a window). Print what to assert:
 `BENCH_PRINT=1 cargo test --lib switch::print_them -- --nocapture`.
 
+`src/platform/controller/bench/click_in_switch.rs` pins a press on an arriving window's
+picture during a switch (round click-in-switch): ⌘Tab to an app in another stage, a press
+inside its window's frame while the switch holds it, then ⌘P, under both engines, with
+Finder holding a window in a stage or not. Without the switch-press tap the press reaches the
+wallpaper and the desk activates Finder 105 ms on (`Desk::finder_after_wallpaper`); the
+outcome reads that Finder's notices were the press's echo, the stage in front and the
+keyboard on the app's window. With the tap (`Bench::tap_press`, the tap's question handled
+as the WM thread handles it) the press goes to the window. Print them:
+`BENCH_PRINT=1 cargo test --lib click_in_switch::print_them -- --nocapture`.
+
 `src/platform/controller/bench/reads.rs` pins what the first Tab of ⌘Tab and a press on a
 Dock item read: the desk counts every read of the window server (a window list, windows
 described, SkyLight's reads), every Accessibility message and every read of the Dock's
@@ -219,6 +229,13 @@ scripts/test-stages.sh rest               # by name only: the housekeeping rests
 scripts/test-stages.sh key-landing [--rounds N]   # by name only: a switch's incoming window is
                                           # key, its app active, before it shows (the fixtures'
                                           # own events, captures off; either engine)
+scripts/test-stages.sh click-in-switch [--rounds N]   # by name only: a click posted on a switch's
+                                          # arriving window's picture 0.3 s in reaches that
+                                          # window (the fixture's own mouse-down), its stage
+                                          # stays in front, Finder is not active, the log's
+                                          # line says "given to the window" with its ms
+                                          # (captures off; either engine; run on a Desktop with
+                                          # only the wallpaper under the fixtures' frame)
 scripts/test-stages.sh spaces             # the two-Desktop check, guided (you switch Desktops)
 scripts/test-stages.sh spaces --auto      # the same, hands-free, on an unlocked idle Mac
 SM_DESKTOPS=guess scripts/test-stages.sh spaces --auto   # the same with the Desktops guessed
@@ -330,7 +347,9 @@ STAGE_MANAGER_ONLY=dev.eugene.stagemanager.fixture STAGE_MANAGER_NO_PROMPT=1 mak
 `FIXTURE_WINDOWS`, `FIXTURE_PANEL=1`, `FIXTURE_BACKGROUND=1` and `FIXTURE_TITLE`.
 `--events-file F` appends the app's own events to `F`, one line each with the wall clock in
 ms: `app-active`, `app-inactive`, and per window `key`, `not-key`, `main`, `not-main`,
-`visible`, `not-visible` (`test-stages.sh key-landing` reads them, with no screen capture).
+`visible`, `not-visible` (`test-stages.sh key-landing` reads them, with no screen capture),
+and each press one of its windows gets: `mouse-down` or `right-mouse-down`, the window and
+the click count (`test-stages.sh click-in-switch`).
 Every option is listed at the top of `scripts/fixture/main.swift`.
 
 ## Environment variables
@@ -463,7 +482,10 @@ ID` takes our handle on a window for dead until it is looked up afresh (`test-st
 handles`); each refuses to act outside the app's own and `STAGE_MANAGER_ONLY` windows.
 `debug-switch N` switches to stage N with the switch's motion, as a card click or a hotkey
 plays it (`switch N` plays none; `test-stages.sh key-landing`): it acts on stages, as
-`switch` does, and only in a test run (`STAGE_MANAGER_TEST`). See `src/platform/ctl.rs`.
+`switch` does, and only in a test run (`STAGE_MANAGER_TEST`). `debug-arriving-click X Y
+[hold=MS]` clicks inside the frame of a fixture's window a switch holds off the Desktop now
+(the topmost window at the point ours, a fixture's or the desktop itself; `test-stages.sh
+click-in-switch`). See `src/platform/ctl.rs`.
 
 ## Other tools
 
