@@ -45,9 +45,11 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 **A press on a switch's flying picture (round click-in-switch, 12-09):**
 
 - **The live step, both engines** (`scripts/test-stages.sh click-in-switch`, and again with
-  `SM_ENGINE=spaces`; DEVELOPMENT, "Testing"): not run yet. It checks the press reaches the
-  arriving fixture window and the log's line says `given to the window`; the delay it prints
-  (press to landing, press to delivery) is the number to read against the 30 ms aim.
+  `SM_ENGINE=spaces`; DEVELOPMENT, "Testing"): not run yet. It finds its own point with only
+  the wallpaper (a read of the window list, nothing clicked) and opens the fixtures around it;
+  a Desktop covered everywhere ends it skipped. It checks the press reaches the arriving
+  fixture window and the log's line says `given to the window`; the delay it prints (press to
+  landing, press to delivery) is the number to read against the 30 ms aim.
 - **Not measured: how long macOS lets a tap's callback hold an event** before it switches the
   tap off. The tap holds a press 100 ms at most (`switch_press::HOLD_MAX`); a timeout would
   show as `switch press: the tap was switched off by macOS` at debug.

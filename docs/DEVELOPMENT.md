@@ -234,8 +234,13 @@ scripts/test-stages.sh click-in-switch [--rounds N]   # by name only: a click po
                                           # window (the fixture's own mouse-down), its stage
                                           # stays in front, Finder is not active, the log's
                                           # line says "given to the window" with its ms
-                                          # (captures off; either engine; run on a Desktop with
-                                          # only the wallpaper under the fixtures' frame)
+                                          # (captures off; either engine). It finds its own
+                                          # point first: a read of the window list
+                                          # (probe-windows --all, nothing clicked) for a spot
+                                          # with only the wallpaper, clear of other apps'
+                                          # windows, the strip, the Dock and the menu bar; the
+                                          # fixtures open around it and every click goes
+                                          # there; with no such spot it ends skipped
 scripts/test-stages.sh spaces             # the two-Desktop check, guided (you switch Desktops)
 scripts/test-stages.sh spaces --auto      # the same, hands-free, on an unlocked idle Mac
 SM_DESKTOPS=guess scripts/test-stages.sh spaces --auto   # the same with the Desktops guessed

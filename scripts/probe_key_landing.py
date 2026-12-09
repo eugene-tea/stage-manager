@@ -125,11 +125,13 @@ def fresh_home():
             os.remove(p)
 
 
-def fixtures_up():
+def fixtures_up(frame=FRAME):
+    """The stage apps' windows, one each, all at `frame` (the fixture's `--frames`: points from
+    the main screen's visible top left, the content's frame)."""
     for path, bundle, title in apps():
         open(events_path(bundle), "w").close()
         subprocess.run(["open", "-n", "-g", path, "--args", "--windows", "1", "--title", title, "--background",
-                        "--frames", FRAME, "--events-file", events_path(bundle)], check=True)
+                        "--frames", frame, "--events-file", events_path(bundle)], check=True)
     for _, bundle, title in apps():
         if not ts.wait_until(lambda b=bundle: len(ts.fixture_windows([b])[0]) >= 1, 15, f"{title}'s window"):
             raise RuntimeError(f"{title} did not open its window")
@@ -148,13 +150,14 @@ def one_app_per_stage(s):
     return len(s["stages"]) == STAGES and sizes == [1] * STAGES and all(len(b) == 1 for b in by_stage.values())
 
 
-def stages_up():
+def stages_up(frame=FRAME):
     """The fixtures and the app, one stage per fixture app, the first in front (as
-    scripts/measure_stages.py's `stages_up`). Returns the app's state."""
+    scripts/measure_stages.py's `stages_up`), the windows at `frame` ([`fixtures_up`]).
+    Returns the app's state."""
     ts.stop_app()
     ts.stop_all_fixtures()
     fresh_home()
-    fixtures_up()
+    fixtures_up(frame)
     s = ts.start_app(STAGES, extra_env={"STAGE_MANAGER_TEST": "1"})
     if s is None:
         raise RuntimeError("the app did not come up")

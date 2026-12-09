@@ -82,8 +82,10 @@
 #                                          # to that window, never to Finder beneath: N switches
 #                                          # (default 6) by `ctl debug-switch`, a click 0.3 s in,
 #                                          # the fixtures' own events (captures off; round
-#                                          # click-in-switch; either engine, SM_ENGINE). Run on a
-#                                          # Desktop with only the wallpaper under the fixtures
+#                                          # click-in-switch; either engine, SM_ENGINE). It reads
+#                                          # the window list first (nothing clicked) for a point
+#                                          # with only the wallpaper, opens the fixtures around
+#                                          # it and clicks there; skipped when there is none
 #   scripts/test-stages.sh spaces          # guided two-Desktop check (asks you to switch Desktops)
 #   scripts/test-stages.sh spaces --auto   # the same hands-free (SM_AUTO=1 too): the app switches
 #                                          # Desktops and toggles full screen; nobody at the Mac
