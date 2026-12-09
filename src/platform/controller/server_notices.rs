@@ -214,6 +214,8 @@ impl Controller {
             self.overview.look_at_notice(true);
             self.look_for_overview(&list, main.frame, now);
             self.overview.look_at_notice(false);
+            // Closed at this look: where its windows are is asked now (`desk_moves.rs`).
+            self.desk_moves_due(ob);
         }
         if let Some((at, due)) = self.server.space_due
             && now >= due

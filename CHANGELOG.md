@@ -5,6 +5,9 @@
 - A click on a window that is still flying into place during a stage switch now goes to that
   window. Before, it went to the desktop beneath: Finder became the active app, and when
   Finder had a window in a stage, that stage came in front and took the next keystroke.
+- Spaces mode: a window dragged to another Desktop in Mission Control stays there. Before, a
+  card click or a Dock click within a second or two of Mission Control's close brought it
+  back to the Desktop it came from.
 
 ## 1.10.2 — 2026-12-07
 

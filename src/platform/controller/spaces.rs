@@ -204,7 +204,12 @@ impl Controller {
             .map(|w| w.meta.id.0)
             .collect();
         self.spaces.strays.retain(|id, _| hidden.contains(id) && !held.contains(id));
-        for id in hidden.iter().copied().filter(|id| !held.contains(id)) {
+        // A moment after Mission Control, one the user dragged onto another Desktop there is
+        // not hidden again: the model follows it at the next ask (`desk_moves.rs`).
+        let strays: Vec<u32> = hidden.iter().copied().filter(|id| !held.contains(id)).collect();
+        let strays: Vec<u32> = strays.into_iter().filter(|id| !self.hide_again_moved(*id)).collect();
+        let Some(m) = self.model.as_ref() else { return };
+        for id in strays {
             let place = (m.stage_of(WindowId(id)), m.window(WindowId(id)).map_or(SpaceId(0), |w| w.space));
             if !Stray::due(&mut self.spaces.strays, id, place, now) {
                 continue;

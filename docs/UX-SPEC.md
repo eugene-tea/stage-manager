@@ -699,6 +699,23 @@ hidden window showed at its card (0,464 520x424) and was laid out on the left 10
 flies from its card is not measured (the probe's posted key is not heard). After
 a crash with windows out at their cards the guardian brings each back to its frame (its
 parked file names the card parks).
+A window dragged onto another Desktop in Mission Control's bar stays there, and its stage
+follows: when Mission Control closes the window server is asked at once where the windows
+of the Desktops shown are (each shown window, each window put home for it, and under the
+Accessibility engine each hidden one; about 22 µs a window), and one found on another
+Desktop leaves its stage here (or joins that Desktop's stages when it shows), keeps its own
+frame, and is placed there when that Desktop shows, in front when macOS goes there for it.
+A window put home for Mission Control and dragged away is not taken back. For 5 s after
+the close a hide, a take back, a pick's frames and the Spaces engine's check ask the
+window server for the windows they are about to move first, and a focus or an activation
+of a window on a Desktop no screen shows is no pick of a stage here: macOS is going there.
+Found in one Mac's log (12-09, `engine = "spaces"`, two Desktops): a browser window dragged
+to Desktop 2 came back to Desktop 1 at the next switch, a card click 0.6 s after the close
+once and a Dock click 0.9 s after it the next time; the Space check that would have
+followed it waits while Mission Control shows and for a second after. On the bench the
+same came back with a click on the card of its app's other stage at every load, and with
+nothing done at load 10 (the take back 1.5 s after the close came before the Space check);
+under the Accessibility engine it stayed on Desktop 2 before and after.
 A Desktop picked inside Mission Control is recognized only once it closes; opened again
 before that, the hidden windows of the Desktop the window server shows are put home all the
 same (11-19 07:56: it lent nothing, the model still on the old Desktop), each onto the
@@ -1895,9 +1912,9 @@ What a person sees change, under both engines:
 - A Desktop change with no notice is followed within a fast tick with the window server's
   notices, within a second without (before: after two looks a second apart, and the
   activation during the slide could pull macOS back).
-- A window moved to another Desktop in Mission Control leaves its stage at once with the
-  window server's notices, at the next look without (before: after two looks a second
-  apart); one set to show on all Desktops is shown with every stage from the first Desktop
+- A window moved to another Desktop in Mission Control leaves its stage as Mission Control
+  closes (round mc-desktop-move: the window server asked at the close; before, at the first
+  look a second after it, and a switch in between took it back); one set to show on all Desktops is shown with every stage from the first Desktop
   change (before: from the third, in a stage of its own on each Desktop until then).
 - With several screens, a Desktop change on one screen leaves the others' stages alone.
 - After a Desktop arrives, a new window, a window moved here and a hidden window out of its
@@ -1946,10 +1963,8 @@ screen's Desktop at once.
   (an inactive window's smaller shadow meanwhile; a recording, 11-18, at 60 fps: 12 %
   lighter beside its edge, out to 45 pt). A switch that an app's activation starts (⌘Tab,
   the Dock) has the app active already.
-- In the Spaces mode, a hidden stage's window dragged to another Desktop inside Mission
-  Control goes back into its stage when Mission Control closes; in the default mode it
-  moves. Opened by a gesture, a hot corner or the Dock, Mission Control gets the hidden
-  stages' windows up to two seconds late (found at the tick, 2 s at rest: they appear in its
+- In the Spaces mode, opened by a gesture, a hot corner or the Dock, Mission Control gets
+  the hidden stages' windows up to two seconds late (found at the tick, 2 s at rest: they appear in its
   layout with no motion, 11-20 07:49:14; the log's `found_within_ms` says how late it may have
   been found), and an app's hidden dialogs and panels are not shown there. Found during its
   opening, it flies them in from their cards at their own size, where Apple's grows each out

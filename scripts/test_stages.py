@@ -11619,6 +11619,92 @@ def phase_mission_desktop():
     all_onscreen("mission-desktop quit")
 
 
+def mc_move_desktops():
+    """The main screen's Desktop shown and another one, by the window server's listing in
+    `ctl state` (`desks.listing`): (shown, other) or None with one Desktop."""
+    listing = (state().get("desks") or {}).get("listing") or []
+    if not listing:
+        return None
+    current = listing[0].get("current")
+    others = [d["id"] for d in listing[0].get("desks") or [] if d.get("id") != current]
+    return (current, others[0]) if others else None
+
+
+def mc_move_where(wid):
+    """The Desktop the window server lists window `wid` on (None: on none, in a stage Space)."""
+    return ctl("debug-window-desktop", wid).get("desktop")
+
+
+def phase_mc_desktop_move():
+    """A window moved to another Desktop while Mission Control shows stays there (round
+    mc-desktop-move, the owner's report of 12-09; Spaces engine, `SM_ENGINE=spaces`; needs a
+    second Desktop, else skipped; not a default phase). A drag in Mission Control's bar cannot
+    be posted reliably: the app's test command puts the fixture window on the other Desktop
+    while Mission Control shows, with the call a drop there makes (`ctl debug-window-desktop
+    ID DESKTOP`, fixture windows only).
+
+    Fixture 1 in front, Fixture 2 and 3 hidden. Twice, Mission Control by its key: (1)
+    Fixture 2 (put home for it) moved to Desktop B, Escape, 0.5 s later a click on Fixture 2's
+    card when one is still drawn, else Fixture 3's; (2) Fixture 1 (in front) moved to Desktop
+    B, Escape, 0.5 s later a click on Fixture 3's card. Each time, 3 s later: the window
+    server has the window on Desktop B, no stage of Desktop A holds it, nothing is out for
+    Mission Control. Then it is put back on Desktop A and joins its stages again."""
+    say("\n== mc-desktop-move: a window moved to another Desktop in Mission Control stays there (Spaces engine) ==")
+    if not SPACES:
+        skip("mc-desktop-move", "the Spaces engine's own; run with SM_ENGINE=spaces")
+        return
+    s, ids, titles = mission_setup("mc-desktop-move")
+    if not s:
+        stop_app()
+        return
+    desks = mc_move_desktops()
+    if not desks:
+        skip("mc-desktop-move", "one Desktop only: add a Desktop and run again")
+        stop_app()
+        return
+    home, other = desks
+    for moved, then in (("Fixture 2", ["Fixture 2", "Fixture 3"]), ("Fixture 1", ["Fixture 3"])):
+        label = f"mc-desktop-move, {moved}"
+        wid = ids[moved]
+        # Fixture 1's stage in front again (the first round's click brought another).
+        do("switch", number_of(state(), "Fixture 1"))
+        if not check(wait_state(lambda x: active_titles(x) == {"Fixture 1"}, "Fixture 1's stage in front") is not None, f"{label}: Fixture 1's stage in front"):
+            break
+        opened = mission_open("mission-control", label)
+        if not opened:
+            break
+        if moved in titles:
+            wait_until(lambda: wid in [o["id"] for o in mission_status().get("out") or []], 3, f"{label}: put home for Mission Control")
+        r = ctl("debug-window-desktop", wid, other)
+        if not check(r.get("ok") and r.get("desktop") == other, f"{label}: put on Desktop B while Mission Control shows ({r})"):
+            mission_close(opened[1], label)
+            break
+        time.sleep(0.5)
+        ctl("debug-expose", "escape")
+        wait_until(lambda: not [o for o in screen_overlays() if o["id"] not in opened[1] and o.get("owner") == "WindowManager"], 3, f"{label}: Mission Control's own window gone")
+        time.sleep(0.5)
+        st = state()
+        drawn = {base_title(w["title"]) for w in st["windows"]} & set(then)
+        target = next((t for t in then if t in drawn), None)
+        if target:
+            click_card(st, target, f"{label}: the card of {target}'s stage 0.5 s after the close")
+        time.sleep(3.0)
+        st = state()
+        held = [n for n, t in stage_sets(st).items() if moved in {base_title(x) for x in t}]
+        out = [o["id"] for o in mission_status().get("out") or []]
+        where = mc_move_where(wid)
+        check(where == other, f"{label}: the window server has it on Desktop B 3 s after the close (on {where}, B is {other})")
+        check(not held, f"{label}: no stage of Desktop A holds it (stages {stage_titles(st)})")
+        check(wid not in out, f"{label}: nothing is out for Mission Control (out {out})")
+        # Back on Desktop A: the Space check finds it there and it joins Desktop A's stages.
+        ctl("debug-window-desktop", wid, home)
+        back = wait_state(lambda x: any(moved in {base_title(t) for t in ts} for ts in stage_sets(x).values()), f"{label}: back in Desktop A's stages", timeout=8)
+        check(back is not None, f"{label}: put back on Desktop A, it joins its stages again")
+    consistent("after mc-desktop-move")
+    stop_app()
+    all_onscreen("mc-desktop-move quit")
+
+
 # ----- looks: Mission Control known at once under the Corner engine (round looks-forward) --
 
 # The app knows Mission Control shows this long after its key was asked, at most: far under
@@ -11901,7 +11987,7 @@ def main():
              "glass": phase_glass, "cards": phase_cards, "displays": phase_displays, "screens": phase_screens, "crop": phase_crop, "behave": phase_behave, "engine": phase_engine, "reads": phase_reads, "rest": phase_rest,
              "launch": phase_launch, "landing": phase_landing, "landing-abort": phase_landing_abort, "landing-order": phase_landing_order, "landing-merge": phase_landing_merge,
              "cmdtab-probe": phase_cmdtab_probe, "edgeflat": phase_edgeflat, "panel": phase_panel,
-             "mission": phase_mission, "mission-probe": phase_mission_probe, "mission-desktop": phase_mission_desktop,
+             "mission": phase_mission, "mission-probe": phase_mission_probe, "mission-desktop": phase_mission_desktop, "mc-desktop-move": phase_mc_desktop_move,
              "looks": phase_looks}[p]()
     finally:
         stop_app()

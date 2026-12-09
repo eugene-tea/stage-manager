@@ -39,7 +39,9 @@
 //! nothing else, on any Desktop), `debug-space
 //! left|right [numpad]` types the Desktop switch shortcut and reports the Space change, and
 //! `debug-fullscreen ID on|off` puts a `STAGE_MANAGER_ONLY` app's window in or out of full
-//! screen, `debug-close ID` closes one (its close button), `debug-minimize-button ID` gives its
+//! screen, `debug-window-desktop ID [DESKTOP]` says which Spaces the window server lists one
+//! on (with `DESKTOP`, under the Spaces engine, it is put on that Desktop first, as a drag in
+//! Mission Control's bar does), `debug-close ID` closes one (its close button), `debug-minimize-button ID` gives its
 //! minimize button's frame, `debug-cmd-m` types ⌘M while one is frontmost, `debug-stale-handle ID` takes our handle on one
 //! for dead until it is looked up afresh (round stale-handles), `debug-expose
 //! mission-control|app-windows|show-desktop|escape` types Mission Control's own shortcut (or
@@ -307,6 +309,16 @@ pub enum Command {
         id: u32,
         /// In (true) or out (false).
         on: bool,
+    },
+    /// The Spaces the window server lists a `STAGE_MANAGER_ONLY` app's window on; with a
+    /// Desktop, under the Spaces engine, the window is put on that Desktop first, out of every
+    /// other Space (what a drag onto it in Mission Control's bar does: round mc-desktop-move).
+    /// Any other window is refused (needs `STAGE_MANAGER_TEST=1`).
+    DebugWindowDesktop {
+        /// The window id.
+        id: u32,
+        /// The Desktop (the window server's Space id) to put it on.
+        to: Option<u64>,
     },
     /// What the strip draws this frame (needs `STAGE_MANAGER_TEST=1`).
     DebugStrip,
@@ -603,6 +615,14 @@ impl Command {
                     other => return Err(format!("expected on or off, got {other:?}")),
                 };
                 Ok(Self::DebugFullscreen { id, on })
+            }
+            ["debug-window-desktop", id, rest @ ..] if rest.len() <= 1 => {
+                let id = id.parse::<u32>().map_err(|_| format!("expected a window id, got {id:?}"))?;
+                let to = match rest {
+                    [d] => Some(d.parse::<u64>().map_err(|_| format!("expected a Desktop's Space id, got {d:?}"))?),
+                    _ => None,
+                };
+                Ok(Self::DebugWindowDesktop { id, to })
             }
             ["debug-switcher"] => Ok(Self::DebugSwitcher),
             ["debug-desktop-still"] => Ok(Self::DebugDesktopStill),
@@ -1297,6 +1317,11 @@ mod tests {
         assert!(Command::parse("debug-fullscreen 42 toggle").is_err());
         assert!(Command::parse("debug-fullscreen x on").is_err());
         assert!(Command::parse("debug-fullscreen 42").is_err());
+        assert_eq!(Command::parse("debug-window-desktop 42"), Ok(Command::DebugWindowDesktop { id: 42, to: None }));
+        assert_eq!(Command::parse("debug-window-desktop 42 5"), Ok(Command::DebugWindowDesktop { id: 42, to: Some(5) }));
+        assert!(Command::parse("debug-window-desktop x").is_err());
+        assert!(Command::parse("debug-window-desktop 42 five").is_err());
+        assert!(Command::parse("debug-window-desktop 42 5 6").is_err());
         assert_eq!(
             Command::parse("debug-expose mission-control"),
             Ok(Command::DebugExpose { which: Some(Expose::MissionControl) })

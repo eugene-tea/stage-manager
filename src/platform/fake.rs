@@ -2002,6 +2002,21 @@ impl Desk {
         self.server_notice(delays::SERVER_MEMBERSHIP, Kind::Added, vec![(id, to)]);
     }
 
+    /// The user drops window `id`, dragged in Mission Control, onto Desktop `to` in its bar:
+    /// the window server puts it on that Desktop, out of every other Space, at the frame its
+    /// app has it at (a window put home for Mission Control: its park); Mission Control's
+    /// layout of the Desktop shown no longer has it ([`Self::space_moves`]).
+    pub fn mission_drags_to_desktop(&mut self, id: u32, to: u64) {
+        self.mission_layout.remove(&id);
+        self.space_moves(id, to);
+    }
+
+    /// The Desktop Space `space` stands for: itself when it is a Desktop, the Desktop a stage
+    /// Space the app made was made from, else `None`.
+    pub fn desktop_for_space(&self, space: u64) -> Option<u64> {
+        if self.is_desktop(space) { Some(space) } else { self.made_for.get(&space).copied() }
+    }
+
     /// Mission Control closes: WindowManager's window first, the windows back in place and
     /// the Dock's cover gone ~0.5 s after ([`delays::MISSION_DOCK_GOES`]).
     pub fn mission_closes(&mut self) {

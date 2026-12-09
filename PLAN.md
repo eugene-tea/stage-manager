@@ -136,10 +136,21 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   activation, and measure whether a move while Mission Control shows lays it out again; why
   parks miss (the `a hidden window left hidden` lines: listed at
   its frame after the park is a late listing or a refusal, away from it out of the zone a
-  clamp, perhaps above the Dock Mission Control shows; whether the retry takes); a hidden
-  window dragged to another Desktop inside Mission Control (it goes back to its stage); hidden dialogs and panels
+  clamp, perhaps above the Dock Mission Control shows; whether the retry takes); hidden dialogs and panels
   (standard windows only are lent); App Exposé lends every hidden window, not only the app
   in front's.
+- **A window dragged to another Desktop in Mission Control (round mc-desktop-move, on the
+  bench only).** Run `SM_ENGINE=spaces scripts/test-stages.sh mc-desktop-move` on a Mac with
+  two Desktops: the fixture window is put on the other Desktop by the app's test call while
+  Mission Control shows, not dragged, so a real drag is still to watch once: drag a hidden
+  stage's window, and once the window in front, onto Desktop 2, close with Escape, click a
+  card within a second; the log's `desktops: ... at Mission Control's close` line, and the
+  window still on Desktop 2. Not checked anywhere: Mission Control closed by a click on the
+  Desktop shown instead of a key; a window dragged onto a Desktop of another screen; a drop onto the "+" that makes a new
+  Desktop (the listing then names a Desktop the model has no Space for: the window is
+  placed when that Desktop shows); what the window server lists for a window while it is
+  dragged. With no notice of Mission Control's close, a card click before the close is seen
+  still switches to the window's stage, which then shows on Desktop 2, macOS going there.
 - **Mission Control's keys: the real F3.** The posted ⌃↑ reaches the key tap (11-20); press
   the real F3 and ⌃↑ and look for the log's `mission-control: trigger seen ... by="the key
   tap"`; with F3 not heard, `ctl state`'s `mission_control.tap.system_defined_seen` says

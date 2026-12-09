@@ -278,6 +278,14 @@ pub trait WindowEngine: Send + Sync {
         false
     }
 
+    /// Window `id`, lent ([`Self::lend_home`], Mission Control's rounds), was dragged by the
+    /// user onto another Desktop (Mission Control's bar, round mc-desktop-move): this engine
+    /// lets it go where it is, with no move between Spaces, and counts it hidden and lent no
+    /// more; a park's frame is set again where it is, through Accessibility. Nothing goes
+    /// back to the Desktop it was hidden from later: no take back, no show of its, no
+    /// sweep. The Corner engine: nothing (it lends nothing).
+    fn let_go_moved(&self, _id: WindowId) {}
+
     /// The window server's listing of every screen's Desktops, read now
     /// (`SLSCopyManagedDisplaySpaces`: each screen's Space shown and its kind, its Desktops
     /// with their uuids), through the reads' own layer under both of our engines

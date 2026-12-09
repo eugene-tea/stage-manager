@@ -162,6 +162,7 @@ mod ax_blind;
 #[cfg(test)]
 mod bench;
 mod corner;
+mod desk_moves;
 mod desktops;
 mod dock_order;
 mod fallback;
@@ -994,6 +995,9 @@ pub struct Controller {
     space_checked: Instant,
     /// Where the model and the window server's Desktops disagree (`controller/desktops.rs`).
     desks: desktops::DeskWatch,
+    /// Windows the user moved to another Desktop in Mission Control: the asks at its close
+    /// and before a move of ours (`controller/desk_moves.rs`).
+    desk_moves: desk_moves::MoveWatch,
     /// Managed windows of other Spaces on screen: counted once the same ones show at two
     /// checks a settle apart ([`Persisting`]).
     foreign: Persisting,
@@ -1289,6 +1293,7 @@ impl Controller {
             our_switch: None,
             space_checked: clock::now(),
             desks: desktops::DeskWatch::default(),
+            desk_moves: desk_moves::MoveWatch::default(),
             foreign: Persisting::default(),
             overview: OverviewWatch::default(),
             server: server_notices::ServerWatch::default(),
@@ -1745,6 +1750,9 @@ impl Controller {
         if actions.is_empty() {
             return 0;
         }
+        // A hide that would take a window the user moved to another Desktop in Mission
+        // Control back is not made; the model follows it after the batch (desk_moves.rs).
+        let (actions, moved_away) = if batch == Batch::Unpark { (actions, Vec::new()) } else { self.hides_moved_away(actions) };
         // A check of an earlier batch's order ends when this one stacks or moves its windows.
         self.order_check_meets(&actions);
         // Each app's enhanced UI off once for all its windows' moves (round enhanced-ui).
@@ -1901,6 +1909,7 @@ impl Controller {
                 self.present();
             }
         }
+        self.follow_desk_moves(ob, moved_away, "a hide of ours");
         failed
     }
 
@@ -3119,6 +3128,8 @@ impl Controller {
     /// asked here, and when it does not say while nothing of it shows on the Desktop shown,
     /// asked again shortly ([`slide_hold::AskAgain`]).
     fn decide_activation_with(&mut self, ob: &mut Observer, pid: i32, now: Instant, watch_slide: bool, given: Option<WindowId>) {
+        // Mission Control's close not asked for yet: asked first (`controller/desk_moves.rs`).
+        self.desk_moves_due(ob);
         self.activation_switch = None;
         self.ask_again = None;
         let list = windows::list_windows();
@@ -3132,6 +3143,13 @@ impl Controller {
         let focused = given.or_else(|| if needs_focus || asks { arrival::focused_window_of(pid) } else { None });
         // Asked for where macOS may take the user, and not said.
         let unanswered = asks && focused.is_none();
+        // A moment after Mission Control: its focused window dragged onto another Desktop
+        // there is followed first, so that its stage is no pick here (desk_moves.rs).
+        if self.moves_watched(now)
+            && let Some(f) = focused.or_else(|| arrival::focused_window_of(pid))
+        {
+            self.focus_on_moved_desk(ob, f, "an activation");
+        }
         let wait = if watch {
             self.model
                 .as_ref()
@@ -3177,7 +3195,7 @@ impl Controller {
         }
         // A window picked in Mission Control: its stage's windows take their frames as it
         // closes, and the switch may wait for the close (round mc-pick).
-        if self.upkeep_pick(PickBy::App(pid), |m| m.app_activated(pid, &obs), clock::now()) {
+        if self.upkeep_pick(ob, PickBy::App(pid), |m| m.app_activated(pid, &obs), clock::now()) {
             attribution::judged(Notice::Activation, i64::from(pid), "the user's: a pick in Mission Control");
             return;
         }
@@ -4311,6 +4329,10 @@ impl Controller {
             }
             overview::Change::Ended(kind) => {
                 tracing::info!("{} closed: Space inference resumes after a settle", kind.name());
+                if kind == Overview::MissionControl {
+                    // Where its windows are is asked at once (`controller/desk_moves.rs`).
+                    self.mission_closed_for_moves(now);
+                }
                 super::server_notices::fact(kind == Overview::MissionControl, now);
                 self.upkeep_overview_changed(false, now);
                 self.hidden_changed();
@@ -5184,7 +5206,11 @@ impl Controller {
         // Desktops' windows, windows slid aside), not the Desktop. Nothing is inferred while
         // one shows and for a settle after; a Desktop clicked there comes with its
         // notification.
-        if self.look_for_overview(&list, main.frame, now) {
+        let frozen = self.look_for_overview(&list, main.frame, now);
+        // Mission Control closed: a window moved to another Desktop there is asked for now,
+        // with no settle (`controller/desk_moves.rs`).
+        self.desk_moves_due(ob);
+        if frozen {
             return;
         }
         // A Space change with no notice yet: the listing shows it, and it is taken now.
@@ -6208,6 +6234,11 @@ impl Controller {
         // The user's own word (a click or a drop on the strip; not the strip's own news of
         // a motion): what it switches is theirs by its cause.
         let users = !matches!(event, StripEvent::Unveil { .. } | StripEvent::StretchEnded { .. });
+        if users {
+            // Mission Control's close seen at a look and not asked for yet: asked now, before
+            // the click decides (`controller/desk_moves.rs`).
+            self.desk_moves_due(ob);
+        }
         let outer = std::mem::replace(&mut self.users_word, users);
         self.handle_strip_event(ob, event);
         self.users_word = outer;
@@ -6944,6 +6975,27 @@ impl Controller {
                     Err(e) => json!({ "ok": false, "error": e }),
                 }
             }
+            Command::DebugWindowDesktop { id, to } => {
+                if std::env::var_os("STAGE_MANAGER_TEST").is_none() {
+                    return json!({ "ok": false, "error": "debug-window-desktop needs STAGE_MANAGER_TEST=1" });
+                }
+                if let Err(e) = test_owner(ob, id, "debug-window-desktop") {
+                    return json!({ "ok": false, "error": e });
+                }
+                if let Some(desk) = to {
+                    if self.model.as_ref().is_none_or(|m| m.macos_counts_hidden()) {
+                        return json!({ "ok": false, "error": "debug-window-desktop with a Desktop: only under the Spaces engine (the Corner engine moves no window between Spaces)" });
+                    }
+                    if let Err(e) = crate::platform::spaces::engine::shared().test_put_on_desktop(id, desk) {
+                        return json!({ "ok": false, "error": e });
+                    }
+                    tracing::info!(id, desk, "debug-window-desktop: a fixture window put on a Desktop, as a drag in Mission Control's bar");
+                }
+                let spaces = self.engine.spaces_of(WindowId(id));
+                let listed = self.listing().map(|l| l.1).unwrap_or_default();
+                let desktop = spaces.as_ref().and_then(|on| on.iter().copied().find(|s| listed.contains(s)));
+                json!({ "ok": true, "id": id, "spaces": spaces, "desktop": desktop })
+            }
             Command::DebugClose { id } => {
                 if std::env::var_os("STAGE_MANAGER_TEST").is_none() {
                     return json!({ "ok": false, "error": "debug-close needs STAGE_MANAGER_TEST=1" });
@@ -7608,12 +7660,7 @@ fn test_fullscreen(ob: &Observer, id: u32, on: bool) -> Result<Value, String> {
 /// A standard window `id` a test may act on through Accessibility: one of an app on the
 /// `STAGE_MANAGER_ONLY` list, never ours; any other is refused (`what` names the command).
 fn test_window(ob: &Observer, id: u32, what: &str) -> Result<AxElement, String> {
-    let only = ob.only().ok_or(format!("{what} needs STAGE_MANAGER_ONLY (fixture apps only)"))?;
-    let cg = windows::list_windows().into_iter().find(|w| w.id == id).ok_or(format!("no window {id}"))?;
-    let bundle = ob.bundle_id(cg.pid).map(str::to_string).unwrap_or_default();
-    if cg.pid == std::process::id() as i32 || !only.contains(&bundle) {
-        return Err(format!("window {id} is not a STAGE_MANAGER_ONLY app's window; refused"));
-    }
+    let cg = test_owner(ob, id, what)?;
     let element = match ob.window(id) {
         Some(t) => t.element.clone(),
         None => AxElement::application(cg.pid)
@@ -7627,6 +7674,18 @@ fn test_window(ob: &Observer, id: u32, what: &str) -> Result<AxElement, String> 
         return Err(format!("window {id} is not a standard window"));
     }
     Ok(element)
+}
+
+/// Test only: window `id` as the window server lists it (any Desktop, any Space), when its
+/// app is on the `STAGE_MANAGER_ONLY` list (a fixture); any other window is refused.
+fn test_owner(ob: &Observer, id: u32, what: &str) -> Result<windows::CgWindow, String> {
+    let only = ob.only().ok_or(format!("{what} needs STAGE_MANAGER_ONLY (fixture apps only)"))?;
+    let cg = windows::list_windows().into_iter().find(|w| w.id == id).ok_or(format!("no window {id}"))?;
+    let bundle = ob.bundle_id(cg.pid).map(str::to_string).unwrap_or_default();
+    if cg.pid == std::process::id() as i32 || !only.contains(&bundle) {
+        return Err(format!("window {id} is not a STAGE_MANAGER_ONLY app's window; refused"));
+    }
+    Ok(cg)
 }
 
 /// The focused window: the frontmost app's `AXFocusedWindow`, as a `CGWindowID`.

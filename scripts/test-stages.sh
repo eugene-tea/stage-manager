@@ -52,6 +52,10 @@
 #                                          # Mission Control opened again at once: the shown Desktop's
 #                                          # hidden windows still put home (needs a Desktop to the right;
 #                                          # not a default phase)
+#   SM_ENGINE=spaces scripts/test-stages.sh mc-desktop-move # a fixture window moved to another Desktop while
+#                                          # Mission Control shows (the app's test call, as a drop in its
+#                                          # bar), Escape, a card click 0.5 s later: it stays there (needs a
+#                                          # second Desktop; not a default phase)
 #   SM_ENGINE=spaces scripts/test-stages.sh mission-probe   # does Mission Control lay out a hidden window put on
 #                                          # the Desktop before its key, after it shows, at the key? Prints
 #                                          # what each outcome means (not a default phase; SM_SHOTS=<dir> adds
