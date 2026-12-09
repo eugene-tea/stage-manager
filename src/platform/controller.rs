@@ -6945,6 +6945,27 @@ impl Controller {
                     Err(e) => json!({ "ok": false, "error": e }),
                 }
             }
+            Command::DebugWindowDesktop { id, to } => {
+                if std::env::var_os("STAGE_MANAGER_TEST").is_none() {
+                    return json!({ "ok": false, "error": "debug-window-desktop needs STAGE_MANAGER_TEST=1" });
+                }
+                if let Err(e) = test_owner(ob, id, "debug-window-desktop") {
+                    return json!({ "ok": false, "error": e });
+                }
+                if let Some(desk) = to {
+                    if self.model.as_ref().is_none_or(|m| m.macos_counts_hidden()) {
+                        return json!({ "ok": false, "error": "debug-window-desktop with a Desktop: only under the Spaces engine (the Corner engine moves no window between Spaces)" });
+                    }
+                    if let Err(e) = crate::platform::spaces::engine::shared().test_put_on_desktop(id, desk) {
+                        return json!({ "ok": false, "error": e });
+                    }
+                    tracing::info!(id, desk, "debug-window-desktop: a fixture window put on a Desktop, as a drag in Mission Control's bar");
+                }
+                let spaces = self.engine.spaces_of(WindowId(id));
+                let listed = self.listing().map(|l| l.1).unwrap_or_default();
+                let desktop = spaces.as_ref().and_then(|on| on.iter().copied().find(|s| listed.contains(s)));
+                json!({ "ok": true, "id": id, "spaces": spaces, "desktop": desktop })
+            }
             Command::DebugClose { id } => {
                 if std::env::var_os("STAGE_MANAGER_TEST").is_none() {
                     return json!({ "ok": false, "error": "debug-close needs STAGE_MANAGER_TEST=1" });
@@ -7608,12 +7629,7 @@ fn test_fullscreen(ob: &Observer, id: u32, on: bool) -> Result<Value, String> {
 /// A standard window `id` a test may act on through Accessibility: one of an app on the
 /// `STAGE_MANAGER_ONLY` list, never ours; any other is refused (`what` names the command).
 fn test_window(ob: &Observer, id: u32, what: &str) -> Result<AxElement, String> {
-    let only = ob.only().ok_or(format!("{what} needs STAGE_MANAGER_ONLY (fixture apps only)"))?;
-    let cg = windows::list_windows().into_iter().find(|w| w.id == id).ok_or(format!("no window {id}"))?;
-    let bundle = ob.bundle_id(cg.pid).map(str::to_string).unwrap_or_default();
-    if cg.pid == std::process::id() as i32 || !only.contains(&bundle) {
-        return Err(format!("window {id} is not a STAGE_MANAGER_ONLY app's window; refused"));
-    }
+    let cg = test_owner(ob, id, what)?;
     let element = match ob.window(id) {
         Some(t) => t.element.clone(),
         None => AxElement::application(cg.pid)
@@ -7627,6 +7643,18 @@ fn test_window(ob: &Observer, id: u32, what: &str) -> Result<AxElement, String> 
         return Err(format!("window {id} is not a standard window"));
     }
     Ok(element)
+}
+
+/// Test only: window `id` as the window server lists it (any Desktop, any Space), when its
+/// app is on the `STAGE_MANAGER_ONLY` list (a fixture); any other window is refused.
+fn test_owner(ob: &Observer, id: u32, what: &str) -> Result<windows::CgWindow, String> {
+    let only = ob.only().ok_or(format!("{what} needs STAGE_MANAGER_ONLY (fixture apps only)"))?;
+    let cg = windows::list_windows().into_iter().find(|w| w.id == id).ok_or(format!("no window {id}"))?;
+    let bundle = ob.bundle_id(cg.pid).map(str::to_string).unwrap_or_default();
+    if cg.pid == std::process::id() as i32 || !only.contains(&bundle) {
+        return Err(format!("window {id} is not a STAGE_MANAGER_ONLY app's window; refused"));
+    }
+    Ok(cg)
 }
 
 /// The focused window: the frontmost app's `AXFocusedWindow`, as a `CGWindowID`.
