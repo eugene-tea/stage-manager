@@ -14,6 +14,11 @@
   that Desktop. With none of the app's windows in front (the desktop revealed, or Finder
   after a click on the wallpaper), the click brings in its last stage. It is on by default;
   `[stages] dock_click_cycles = false` turns it off.
+- Spaces mode: an app that quits and opens again within two minutes gets each window back
+  on the Desktop it was on, in the stage it was in there; when none of its windows was on
+  the Desktop shown, macOS goes to its Desktop, as for a running app. Before, such a window
+  stayed on the Desktop where the app opened, in a stage made for it there, as it still
+  does in Accessibility mode.
 
 ## 1.10.2 — 2026-12-07
 

@@ -545,6 +545,12 @@ pub struct Desk {
     /// listed, the Space change's notice ~300 ms after it). False: as measured 10-13 for an
     /// `open` ([`delays::SLIDE_ACTIVATES`]).
     pub activation_leads_slide: bool,
+    /// macOS's "When switching to an application, switch to a Space with open windows for
+    /// the application" (`com.apple.dock` `workspaces-auto-swoosh`, on by default): off, an
+    /// app's activation slides to no Desktop ([`Self::desktop_for`]). What macOS does with it
+    /// off when the app in front has a window raised or made key on another Desktop
+    /// ([`Self::follow`]) was never measured: the desk slides there either way.
+    pub switches_spaces: bool,
     /// The window server tells the app its notices (`engine/server_notice.rs`: measured with
     /// the AppKit event loop turning, 11-21). False: none come, as on a Mac where they do not
     /// (or before round r5-notices); every poll then decides alone.
@@ -808,6 +814,7 @@ impl Desk {
             tap_hears: true,
             tap_switcher: false,
             activation_leads_slide: false,
+            switches_spaces: true,
             server_notices: false,
             server_calls: true,
             notice_trust: crate::engine::notice_trust::Trust::new(),
@@ -1584,7 +1591,12 @@ impl Desk {
     /// The Desktop macOS goes to for an activation of app `pid`: none when the app has a
     /// window on a Desktop that shows, or no window on any Desktop (a window in a stage
     /// Space is on none); else the Desktop of its key window, else of its frontmost one.
+    /// None with "switch to a Space with open windows for the application" off
+    /// ([`Self::switches_spaces`]).
     fn desktop_for(&self, pid: i32) -> Option<(usize, u64)> {
+        if !self.switches_spaces {
+            return None;
+        }
         let mine: Vec<&Win> = self.z.iter().filter_map(|id| self.windows.get(id)).filter(|w| w.pid == pid && !w.minimized && w.layer == 0).collect();
         // The Desktop a slide under way goes to counts as the one shown.
         let shows = |s: u64| self.screens.iter().any(|sc| sc.sliding_to.unwrap_or(sc.shown) == s);

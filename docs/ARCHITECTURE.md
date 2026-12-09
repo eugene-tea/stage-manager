@@ -575,6 +575,31 @@ hidden again from the model's Desktop (`forget_escaped`, then the tick's hide). 
 decides any of it: the engine's second record of the last Desktop, the change's 10 s settle
 and the last press (`hide_home`, `MID_CHANGE`) are gone.
 
+**A move of ours across Desktops** (round relaunch-desktop; `engine/relaunch.rs`,
+`platform/controller/relaunch.rs`). One thing moves a window to another Desktop on
+purpose: an app opened again within two minutes of its quit, whose window macOS opened on
+the Desktop shown while its stage is on another (`Model::rejoin_home`). The engine seam
+says whether it can (`WindowEngine::crosses_desktops`: the Spaces engine; the Corner engine
+moves no window through a private call and no public call does this) and the controller
+tells the model which Desktops the window server lists (`Model::set_desktops_to_cross`); the
+model asks nothing of the engine's kind. The move adds no call: a window whose stage is in
+front there goes onto that Desktop with the call a show makes (`WindowEngine::to_desktop`),
+one whose stage is hidden there is hidden by its batch, and the hide takes the model's
+Desktop for it (`spill::home_for`), so it goes into that stage's Space; from the launch
+watch's hold, so it never shows on the Desktop it opened on. **Its safety rule:** it is the
+one case where the model's Desktop is the truth and the window server's is stale, so the
+window is named to the asks of round mc-desktop-move for the length of the move
+(`Controller::relaunch_moving`; without it a hide within 5 s of Mission Control's close was
+refused as the user's move), it is read back from the window server, and when the window
+server does not have the window where the move put it nothing is forced: the mark is gone
+and the Space check follows the window server, as for any window. After it the two agree,
+and the Space check, the shadow and the engine's own check find nothing to correct. The
+launch's activation is then judged by one pure function (`relaunch::judge`: a window here,
+and the user stays; none, and macOS is taken to the key window's Desktop as
+`arrange_for_hidden_focus` takes it for a running app, under macOS's own setting), and for
+a moment the app's own focus notice and its activation asked again arrange nothing by
+themselves.
+
 **A Desktop macOS ended** (the first step of slice 5). At the tick, while the listing
 decides, a Desktop bound to a Space that no screen lists any more, for `spill::ENDED_AFTER`
 with the display list still, has ended (`Controller::ended_desktops`): its Space joins the
@@ -1086,8 +1111,10 @@ guardian runs or the screen is locked.
   match): the app's only entry for its first window whatever its title and frame, else the
   scored matcher (confident takes the entry, low only into the stage shown). The stage still
   there takes the window, else it is made again (name, recency, place among the stages) on
-  the Desktop where the window showed; its frame is the app's, and its stage comes in front
-  as an app's does. Off, or past the two minutes, the app's entries go at its first window.
+  the Desktop it was on when the engine can take the window there ("A move of ours across
+  Desktops" above), else on the Desktop where the window showed; its frame is the app's,
+  and on the Desktop shown its stage comes in front as an app's does. Off, or past the two
+  minutes, the app's entries go at its first window.
 - **One pool after a restart:** Electron apps reopen on the Desktop shown; a confident match
   of another Desktop's entry recreates its stage there. Two Desktops' same-named stages feed
   one stage (`find_named`). Nothing tells the user: macOS moves no window between Desktops.

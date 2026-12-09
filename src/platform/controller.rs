@@ -173,6 +173,7 @@ mod mission_control;
 mod notices;
 mod raise_order;
 mod reconcile;
+mod relaunch;
 mod server_notices;
 mod setup_frames;
 mod slide_watch;
@@ -999,6 +1000,9 @@ pub struct Controller {
     /// Windows the user moved to another Desktop in Mission Control: the asks at its close
     /// and before a move of ours (`controller/desk_moves.rs`).
     desk_moves: desk_moves::MoveWatch,
+    /// An app opened again whose window's stage is on another Desktop: the move there and
+    /// the launch's activation (`controller/relaunch.rs`).
+    relaunch: relaunch::Relaunch,
     /// Managed windows of other Spaces on screen: counted once the same ones show at two
     /// checks a settle apart ([`Persisting`]).
     foreign: Persisting,
@@ -1302,6 +1306,7 @@ impl Controller {
             space_checked: clock::now(),
             desks: desktops::DeskWatch::default(),
             desk_moves: desk_moves::MoveWatch::default(),
+            relaunch: relaunch::Relaunch::default(),
             foreign: Persisting::default(),
             overview: OverviewWatch::default(),
             server: server_notices::ServerWatch::default(),
@@ -3171,6 +3176,16 @@ impl Controller {
             None
         };
         let wait = wait.filter(|why| !self.activation_stays_here(pid, *why));
+        // An app opened again a moment ago, its window taken to another Desktop: its launch's
+        // activation is judged with macOS's own setting (`controller/relaunch.rs`); its
+        // focused window there arranges nothing by itself.
+        let wait = wait.filter(|why| {
+            let launchs = matches!(why, slide_hold::Wait::FocusElsewhere(_)) && self.relaunch_own_activation(pid, now);
+            if launchs {
+                tracing::debug!(pid, "relaunch: an activation of the app just opened again, its focused window taken to another Desktop: the launch's judgement decides");
+            }
+            !launchs
+        });
         if let Some(why) = wait {
             let wanted = match why {
                 slide_hold::Wait::FocusElsewhere(id) => Wanted::Window { id, pid },
@@ -5866,12 +5881,19 @@ impl Controller {
         tracing::info!(id, action = %decision.action, placement = %decision.placement, "new window");
         let obs = self.observe(ob);
         let transitions_before = self.next_transition;
+        // An app that quit a moment ago: the Desktops its windows may be taken back to
+        // (`controller/relaunch.rs`), read only for an app with entries kept.
+        let rejoins = self.model.as_ref().is_some_and(|m| m.rejoins_after_relaunch() && m.quit_windows().iter().any(|q| q.window.bundle_id == meta.bundle_id));
+        let to_cross = if rejoins { self.desktops_to_cross() } else { None };
+        let mut rejoined = None;
         if let Some(m) = self.model.as_mut() {
             if m.rejoins_after_relaunch() {
                 // How long ago an app quit, for a window of it opened again (`Model::rejoin`).
                 m.prune_quit(unix_now());
+                m.set_desktops_to_cross(to_cross);
             }
             let actions = m.add_window(meta, &decision, &obs);
+            rejoined = m.take_rejoined().filter(|r| r.window.0 == id);
             let back = m.last_pending().filter(|n| n.window.0 == id);
             if let Some(note) = back {
                 tracing::info!(id, grade = note.grade.name(), points = note.points, parked = note.parked, switched = note.switched, adopted = ?note.adopted, from_other = note.from_other, "restore: back in its saved stage");
@@ -5881,7 +5903,10 @@ impl Controller {
                 // The restore is still under way.
                 clock.placed(clock::now());
             }
-            if settling {
+            if let Some(r) = rejoined.filter(|r| r.crossed) {
+                // Its stage is on another Desktop: the engine takes it there, at once.
+                self.relaunch_crossing(ob, r, actions);
+            } else if settling {
                 // While the login settles nothing animates: windows go to their stages quietly.
                 self.execute(ob, actions);
             } else {
@@ -5905,6 +5930,10 @@ impl Controller {
         // The measure of round login-observe: from found (tracked) to placed.
         if let Some(w) = ob.window(id) {
             tracing::debug!(id, pid = w.pid, ms = w.found_at.elapsed().as_millis() as u64, waited_off_screen = waited, "window placed: ms since it was found");
+        }
+        if let Some(r) = rejoined {
+            // An app opened again: its launch's activation, once its windows are back.
+            self.relaunch_placed(ob, r, clock::now());
         }
     }
 
@@ -7368,6 +7397,8 @@ impl Controller {
         state["mission_control"] = self.status_mission_control();
         // The window server's Desktops, their bindings and where they disagree (design r3).
         state["desks"] = self.desks_json();
+        // An app opened again whose window's stage is on another Desktop (`relaunch.rs`).
+        state["relaunch"] = self.relaunch_json();
         // What our own actions still expect of macOS (the cause ledger): the answers to
         // come and how long the oldest has been open.
         let open = self.causes.open(clock::now());

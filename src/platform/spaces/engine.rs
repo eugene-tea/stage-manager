@@ -1054,6 +1054,43 @@ impl SpacesEngine {
         tracing::info!(id, lent, "spaces engine: a window moved to another Desktop by the user is let go where it is");
     }
 
+    /// [`WindowEngine::to_desktop`]: window `id` onto Desktop `desk`, out of every other
+    /// Space, with the call a show makes (the bridged add into the Desktop, told to take the
+    /// window out of every kind of Space), and read back. A window held where new windows
+    /// wait ([`Self::hold_new`]) goes from there straight to that Desktop and counts as
+    /// placed; it is never on the Desktop it was opened on. On that Desktop it is no longer
+    /// held, lent or owed a show. A miss says nothing of the engine's health: the caller
+    /// lets the model follow the window server.
+    pub(crate) fn put_on_desktop(&self, id: u32, desk: u64) -> bool {
+        let _ = self.stop_stretch(id, false);
+        let Some(sky) = self.sky() else { return false };
+        let (desktops, _) = Self::desktops(sky);
+        let before = sky.spaces_of(&[id]);
+        if !desktops.contains(&desk) {
+            tracing::warn!(id, desktop = desk, listed = ?before, "spaces engine: a window not taken to another Desktop: the window server lists no such Desktop");
+            return false;
+        }
+        let was_new = self.waits_new(id);
+        if !self.blocked()
+            && !self.failing(Call::Show)
+            && let Err(e) = sky.add_remove_from(Route::Bridged, desk, &[id], ALL_SPACES_MASK)
+        {
+            tracing::warn!(id, desktop = desk, "spaces engine: a window's move to another Desktop could not be sent: {e}");
+        }
+        let (ok, after) = self.read_back(sky, id, |s| s == [desk]);
+        if ok {
+            let mut st = self.state();
+            st.held.remove(&id);
+            st.owed.remove(&id);
+            st.lent.remove(&id);
+            if st.new.remove(&id) {
+                st.counts.new_placed += 1;
+            }
+        }
+        tracing::info!(id, desktop = desk, ok, held_new = was_new, before = ?before, listed = ?after, "spaces engine: a window taken to another Desktop (a move of ours across Desktops)");
+        ok
+    }
+
     /// Test only (`ctl debug-window-desktop ID DESKTOP`, a fixture's window, the caller's
     /// check): window `id` put on Desktop `desk`, out of every other Space, with the call a
     /// show makes, and read back; what a drag onto that Desktop in Mission Control's bar
@@ -2098,6 +2135,17 @@ impl WindowEngine for SpacesEngine {
 
     fn let_go_moved(&self, id: WindowId) {
         self.let_go_moved_window(id.0);
+    }
+
+    /// While SkyLight is loaded and the engine's checks hold: a hide goes into the stage
+    /// Space of the Desktop the model has the window on ([`spill::home_for`]), a show and
+    /// [`Self::to_desktop`] onto a Desktop the window server lists, shown or not.
+    fn crosses_desktops(&self) -> bool {
+        self.sky().is_some() && self.holds_new_windows() && !self.blocked()
+    }
+
+    fn to_desktop(&self, id: WindowId, desk: u64) -> bool {
+        self.put_on_desktop(id.0, desk)
     }
 
     /// Through the reads' own layer, as under every engine (`platform/desk_reads.rs`: its

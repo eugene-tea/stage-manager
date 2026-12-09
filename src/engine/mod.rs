@@ -51,6 +51,7 @@ pub(crate) mod placement;
 pub(crate) mod raise_order;
 pub(crate) mod reconcile;
 pub(crate) mod recovery;
+pub(crate) mod relaunch;
 pub(crate) mod reopen_list;
 pub(crate) mod rescan;
 pub(crate) mod restore;

@@ -8,6 +8,7 @@ use super::*;
 use crate::engine::geometry::Rect;
 use crate::engine::model::{Action, Model, ModelOptions, Observation, StageId, WindowMeta};
 use crate::engine::persist::LaunchHints;
+use crate::engine::relaunch::{Verdict, judge};
 use crate::engine::restore::QUIT_KEEP;
 use crate::engine::rules::{Decision, RuleAction};
 use crate::engine::settings::{AppWindows, NativeSettings};
@@ -341,9 +342,10 @@ fn a_window_the_user_closed_rejoins_nothing() {
 #[test]
 fn opened_again_on_another_desktop_its_stage_is_made_there_and_the_group_stays_behind() {
     // macOS opens the relaunched app where the user is: on another Desktop than its group's.
-    // As the restore after a restart makes a part of a saved stage on the Desktop where its
-    // window showed, the window gets a stage there, named as its stage was; the group (the
-    // editor's window) stays on its own Desktop, without it. Nothing crosses Desktops.
+    // Under an engine that moves no window to a Desktop not shown (the platform never said
+    // it can: the Accessibility mode), as the restore after a restart makes a part of a saved
+    // stage on the Desktop where its window showed, the window gets a stage there, named as
+    // its stage was; the group (the editor's window) stays on its own Desktop, without it.
     let mut m = model();
     add(&mut m, win(11, 10, EDITOR, "Plan.txt", F_PLAN));
     add_with(&mut m, win(21, 20, CHAT, "Team", F_TEAM), with(RuleAction::Current));
@@ -361,5 +363,217 @@ fn opened_again_on_another_desktop_its_stage_is_made_there_and_the_group_stays_b
     assert_eq!(m.stage(s).map(|st| st.space), Some(other), "a stage where it showed");
     assert_eq!(m.stage(g).map(|st| st.windows.clone()), Some(vec![w(11)]), "the group without it");
     assert!(m.quit_windows().is_empty(), "its entry used: the group is lost (PLAN)");
+    assert_eq!(m.take_rejoined().map(|r| (r.window, r.crossed)), Some((w(22), false)), "nothing for the engine to move");
 }
+
+#[test]
+fn a_window_of_another_desktop_goes_back_to_its_stage_there_in_front_or_hidden() {
+    // The 12-09 shape: the chat app's "Team" in the group on Desktop 1, its "Random" on
+    // Desktop 2; quit and opened again from Desktop 1, where macOS opens both windows.
+    // Random shared the stage in front on Desktop 2 with the browser's window: the stage is
+    // still there, and takes it; nothing is hidden, nothing switches, nothing comes in front
+    // on the Desktop shown for it.
+    let (mut m, d) = two_desktops(with(RuleAction::Current));
+    let there = m.stage_of(w(31)).expect("the browser's stage on Desktop 2");
+    let stages = m.stages().len();
+    relaunched_from_desktop_1(&mut m);
+    add(&mut m, win(22, NEW_PID, CHAT, "Team", F_TEAM));
+    assert_eq!(m.stage_of(w(22)), Some(d.group), "Team back in the group here");
+    let actions = add(&mut m, win(24, NEW_PID, CHAT, "Random", F_RANDOM));
+    assert_eq!(m.stage_of(w(24)), Some(there), "Random back in its stage on Desktop 2");
+    assert_eq!(m.window(w(24)).map(|x| (x.space, x.parked, x.restore)), Some((d.two, false, F_RANDOM)), "on Desktop 2, shown there, the frame its app gave it");
+    assert_eq!(m.take_rejoined(), Some(Rejoined { window: w(24), pid: NEW_PID, stage: there, space: d.two, crossed: true }), "the platform has the engine take it there");
+    assert!(actions.iter().all(|a| matches!(a, Action::StateChanged)), "no hide, no frame, no focus: {actions:?}");
+    assert_eq!(m.stage(there).map(|s| (s.windows.clone(), s.key)), Some((vec![w(31), w(24)], Some(w(31)))), "behind the browser's window, as at the quit; the stage's key as it was");
+    assert_eq!((m.main_active_stage(), m.active_stage_in(d.two)), (Some(d.group), Some(there)), "each Desktop's front as it was");
+    assert_eq!(m.stages().len(), stages, "no stage made");
+    assert!(m.quit_windows().is_empty());
+
+    // Random alone in a stage hidden on Desktop 2: the stage went with it. It is made again
+    // there, in its place among the stages and in the strip, and the window is hidden in it.
+    let (mut m, d) = two_desktops(with(RuleAction::New));
+    let before: Vec<Vec<WindowId>> = m.stages_in(d.two).map(|s| s.windows.clone()).collect();
+    assert_eq!(before, [vec![w(31)], vec![w(23)]]);
+    let cards = |m: &Model| m.slots.get(&d.two).cloned().unwrap_or_default().len();
+    let cards_before = cards(&m);
+    relaunched_from_desktop_1(&mut m);
+    assert_eq!(m.stages_in(d.two).count(), 1, "the stage went with its window");
+    let actions = add(&mut m, win(24, NEW_PID, CHAT, "Random", F_RANDOM));
+    let again = m.stage_of(w(24)).expect("managed");
+    let after: Vec<Vec<WindowId>> = m.stages_in(d.two).map(|s| s.windows.clone()).collect();
+    assert_eq!(after, [vec![w(31)], vec![w(24)]], "made again on Desktop 2, where it stood");
+    assert_eq!(m.window(w(24)).map(|x| (x.space, x.parked)), Some((d.two, true)), "hidden in it");
+    assert!(hides(&actions, 24) && !hides(&actions, 11) && !hides(&actions, 31), "its own hide only: {actions:?}");
+    assert!(!actions.iter().any(|a| matches!(a, Action::Focus { .. } | Action::Raise { .. } | Action::SetFrame { .. })), "{actions:?}");
+    assert_eq!(cards(&m), cards_before, "its card back in Desktop 2's strip");
+    assert_eq!(m.take_rejoined().map(|r| (r.stage, r.space, r.crossed)), Some((again, d.two, true)));
+    assert_eq!(m.main_active_stage(), Some(d.group), "nothing switched on the Desktop shown");
+    assert_eq!(m.stages_in(d.one).count(), 1, "no stage made where it opened");
+}
+
+#[test]
+fn a_named_stage_there_takes_it_and_a_stage_in_front_there_stays_in_front() {
+    // Random in a stage named "Talk" on Desktop 2, hidden there; after the quit another
+    // window is put into a stage of that name there: the relaunched window joins it.
+    let (mut m, d) = two_desktops(with(RuleAction::Stage("Talk".into())));
+    quit_app(&mut m, &[21, 23], T);
+    go_to(&mut m, 2, &[31], &[11]);
+    add_with(&mut m, win(41, 40, EDITOR, "Notes.txt", F_PLAN), with(RuleAction::Stage("Talk".into())));
+    let talk = m.stage_of(w(41)).expect("the stage named again");
+    go_to(&mut m, 1, &[11], &[31, 41]);
+    m.prune_quit(T + 2);
+    m.set_desktops_to_cross(Some([1, 2].into()));
+    add(&mut m, win(24, NEW_PID, CHAT, "Random", F_RANDOM));
+    assert_eq!(m.stage_of(w(24)), Some(talk), "the stage of its name on Desktop 2");
+    assert_eq!(m.space_of(w(24)), Some(d.two));
+
+    // Random alone in the stage in front on Desktop 2 when the app quit: an active stage
+    // stays, empty; the window goes back into it, shown there.
+    let (mut m, d) = two_desktops(with(RuleAction::New));
+    go_to(&mut m, 2, &[31], &[11, 21]);
+    let random = m.stage_of(w(23)).expect("its stage");
+    m.switch_to(random, &Observation::default());
+    go_to(&mut m, 1, &[11, 21], &[31, 23]);
+    relaunched_from_desktop_1(&mut m);
+    assert_eq!(m.active_stage_in(d.two), Some(random), "in front there, empty");
+    let actions = add(&mut m, win(24, NEW_PID, CHAT, "Random", F_RANDOM));
+    assert_eq!((m.stage_of(w(24)), m.window(w(24)).map(|x| x.parked)), (Some(random), Some(false)));
+    assert!(!hides(&actions, 24));
+    assert_eq!(m.stage(random).and_then(|s| s.key), Some(w(24)), "the stage's key window: none was left");
+}
+
+#[test]
+fn a_desktop_listed_no_more_an_engine_unable_and_the_key_off_keep_the_window_where_it_opened() {
+    let opened_here = |m: &mut Model, d: &Desktops| {
+        let stages = m.stages_in(d.one).count();
+        add(m, win(24, NEW_PID, CHAT, "Random", F_RANDOM));
+        let s = m.stage_of(w(24)).expect("managed");
+        assert_eq!(m.space_of(w(24)), Some(d.one), "on the Desktop it opened on");
+        assert_eq!(m.stages_in(d.one).count(), stages + 1, "a stage made here");
+        assert_eq!(m.main_active_stage(), Some(s), "in front, as an app's stage comes");
+        assert_eq!(m.stages_in(d.two).count(), 1, "Desktop 2 keeps nothing of it");
+        assert_eq!(m.take_rejoined().map(|r| r.crossed), Some(false));
+    };
+    // The window server lists Desktop 2 no more (macOS ended it).
+    let (mut m, d) = two_desktops(with(RuleAction::New));
+    relaunched_from_desktop_1(&mut m);
+    m.set_desktops_to_cross(Some([1].into()));
+    assert_eq!(m.rejoin_home(d.two, d.one), Err("the window server lists its Desktop no more"));
+    opened_here(&mut m, &d);
+    // The engine moves no window to a Desktop not shown (the Accessibility mode), or the
+    // listing does not decide now.
+    let (mut m, d) = two_desktops(with(RuleAction::New));
+    relaunched_from_desktop_1(&mut m);
+    m.set_desktops_to_cross(None);
+    assert_eq!(m.rejoin_home(d.two, d.one), Err("the window engine takes no window to a Desktop not shown, or the window server's listing does not decide now"));
+    opened_here(&mut m, &d);
+    // A Desktop the model no longer has, and one it never bound.
+    let (mut m, d) = two_desktops(with(RuleAction::New));
+    m.set_desktops_to_cross(Some([1, 2].into()));
+    assert_eq!(m.rejoin_home(SpaceId(999), d.one), Err("its Desktop is gone"));
+    assert_eq!(m.rejoin_home(d.one, d.one), Ok(d.one), "the Desktop it opened on");
+    assert_eq!(m.rejoin_home(d.two, d.one), Ok(d.two));
+    m.unbind_space(d.two);
+    assert_eq!(m.rejoin_home(d.two, d.one), Err("its Desktop is not one the window server's listing named"));
+    // `[stages] restore_after_relaunch` off: nothing of it runs, Apple's rule.
+    let (mut m, d) = two_desktops(with(RuleAction::New));
+    m.set_restore_after_relaunch(false);
+    relaunched_from_desktop_1(&mut m);
+    add(&mut m, win(24, NEW_PID, CHAT, "Random", F_RANDOM));
+    assert_eq!(m.space_of(w(24)), Some(d.one));
+    assert_eq!(m.take_rejoined(), None, "no entry was used");
+    assert!(m.quit_windows().is_empty(), "its entries went as its app showed a window");
+}
+
+#[test]
+fn the_launchs_facts_say_what_is_here_what_is_expected_and_which_window_decides() {
+    // Two windows going to two Desktops. Random (Desktop 2) opens first: Team is still
+    // expected on the Desktop shown, and nothing of the app is here yet.
+    let (mut m, d) = two_desktops(with(RuleAction::New));
+    relaunched_from_desktop_1(&mut m);
+    add(&mut m, win(24, NEW_PID, CHAT, "Random", F_RANDOM));
+    assert_eq!(m.space_of(w(24)), Some(d.two));
+    assert!(m.relaunch_expected_here(NEW_PID), "Team's entry on the Desktop shown is not taken yet");
+    let facts = m.relaunch_facts(NEW_PID, Some(w(24)));
+    assert_eq!((facts.here, facts.key, facts.recent, facts.switches_spaces), (false, Some(w(24)), Some(w(24)), true));
+    assert_eq!(judge(facts), Verdict::Goes(w(24)), "judged now, macOS would go: so it waits for Team");
+    // Team opens: here, in the group, in front. The user stays whatever the key window.
+    add(&mut m, win(22, NEW_PID, CHAT, "Team", F_TEAM));
+    assert_eq!(m.stage_of(w(22)), Some(d.group));
+    assert!(!m.relaunch_expected_here(NEW_PID));
+    assert_eq!(judge(m.relaunch_facts(NEW_PID, Some(w(24)))), Verdict::Here);
+
+    // The app's only window lived on Desktop 2: none here, macOS goes for it under its own
+    // setting; the app not saying, the stage's own key decides.
+    let (mut m, d) = two_desktops(with(RuleAction::New));
+    quit_app(&mut m, &[23], T);
+    m.remove_window(w(21));
+    m.prune_quit(T + 2);
+    m.set_desktops_to_cross(Some([1, 2].into()));
+    add(&mut m, win(24, NEW_PID, CHAT, "Example Chat", F_TEAM));
+    assert_eq!(m.space_of(w(24)), Some(d.two), "the app's only entry, whatever its title");
+    assert!(!m.relaunch_expected_here(NEW_PID));
+    assert_eq!(judge(m.relaunch_facts(NEW_PID, None)), Verdict::Goes(w(24)));
+    let mut off = m.clone();
+    off.set_settings(NativeSettings { switch_to_app_space: false, ..NativeSettings::default() });
+    assert!(matches!(judge(off.relaunch_facts(NEW_PID, Some(w(24)))), Verdict::Stays(_)), "the setting off: the user stays");
+    // A window the app names that is on the Desktop shown is no key elsewhere.
+    assert_eq!(m.relaunch_facts(NEW_PID, Some(w(11))).key, None);
+}
+}
+
+/// The two Desktops of [`two_desktops`], and the group's stage on the first.
+struct Desktops {
+    one: SpaceId,
+    two: SpaceId,
+    group: StageId,
+}
+
+/// An arrival on Desktop `desk` (the window server's id) with windows `live` on screen and
+/// `absent` gone from it.
+fn go_to(m: &mut Model, desk: u64, live: &[u32], absent: &[u32]) {
+    use crate::engine::model::desks::Desk;
+    let live: Vec<WindowMeta> = live.iter().filter_map(|id| m.window(w(*id)).map(|x| x.meta.clone())).collect();
+    let absent: Vec<WindowId> = absent.iter().map(|id| w(*id)).collect();
+    m.arrive_on(MAIN, Some(&Desk { id: desk, uuid: format!("U{desk}") }), None, &live, &absent, &LaunchHints::default());
+}
+
+/// Two Desktops, each bound to the window server's (1 and 2). On the first, shown: the
+/// editor's window and the chat app's "Team" in one stage, in front (the group). On the
+/// second: the browser's window in the stage in front there, and the chat app's "Random",
+/// placed there by `random` (`Current`: in the browser's stage; `New` or a named stage: in a
+/// stage of its own, hidden there).
+fn two_desktops(random: Decision) -> (Model, Desktops) {
+    let mut m = model();
+    go_to(&mut m, 1, &[], &[]);
+    let one = m.current_space(MAIN);
+    add(&mut m, win(11, 10, EDITOR, "Plan.txt", F_PLAN));
+    add_with(&mut m, win(21, 20, CHAT, "Team", F_TEAM), with(RuleAction::Current));
+    let group = m.stage_of(w(11)).expect("the group");
+    go_to(&mut m, 2, &[], &[11, 21]);
+    let two = m.current_space(MAIN);
+    assert_ne!(one, two, "another Desktop");
+    let browser = win(31, 30, BROWSER, "Recipes — Example Browser", F_RECIPES);
+    if random.action == RuleAction::Current {
+        // The browser's window in front of it in the one stage, and that stage's key.
+        add_with(&mut m, win(23, 20, CHAT, "Random", F_RANDOM), random);
+        add_with(&mut m, browser, with(RuleAction::Current));
+    } else {
+        add(&mut m, browser);
+        add_with(&mut m, win(23, 20, CHAT, "Random", F_RANDOM), random);
+    }
+    let browser = m.stage_of(w(31)).expect("the browser's stage");
+    m.switch_to(browser, &Observation::default());
+    go_to(&mut m, 1, &[11, 21], &[31, 23]);
+    assert_eq!((m.current_space(MAIN), m.desk_of_space(one), m.desk_of_space(two)), (one, Some(1), Some(2)), "each Desktop bound");
+    assert_eq!((m.space_of(w(21)), m.space_of(w(23))), (Some(one), Some(two)));
+    (m, Desktops { one, two, group })
+}
+
+/// The chat app quits and is opened again 2 s later from Desktop 1, under an engine that can
+/// take a window to a Desktop not shown, both Desktops listed.
+fn relaunched_from_desktop_1(m: &mut Model) {
+    quit_app(m, &[21, 23], T);
+    m.prune_quit(T + 2);
+    m.set_desktops_to_cross(Some([1, 2].into()));
 }

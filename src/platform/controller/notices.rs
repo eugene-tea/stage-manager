@@ -76,6 +76,15 @@ impl Controller {
                 activation_switched: self.activation_switch.as_ref().is_some_and(|a| a.pid == pid && a.holds(since_press, now)),
             })
         });
+        // The app's own word of the window it opened last, at a launch that took the window
+        // to another Desktop: the launch's judgement decides (`relaunch.rs`), not this notice.
+        let hidden = hidden.filter(|h| {
+            let launchs = h.arrive && pid.is_some_and(|pid| self.relaunch_own_focus(pid, WindowId(standard), now));
+            if launchs {
+                tracing::debug!(id, "relaunch: the focus of an app just opened again on its window taken to another Desktop: the launch's judgement decides");
+            }
+            !launchs
+        });
         let place = Place { unknown, elsewhere, frozen, unplaced: self.unplaced.contains(&id), input_since_switch, arriving, hidden: hidden.unwrap_or_default() };
         (place, standard)
     }

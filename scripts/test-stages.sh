@@ -16,7 +16,9 @@
 #                                          # the same-session relaunch
 #   scripts/test-stages.sh m3 safety       # some phases
 #   scripts/test-stages.sh relaunch        # an app quit and opened again within two minutes goes back to
-#                                          # its stage; with [stages] restore_after_relaunch off, its own
+#                                          # its stage; with [stages] restore_after_relaunch off, its own;
+#                                          # with SM_ENGINE=spaces and a second Desktop, its window of the
+#                                          # other Desktop goes back there (round relaunch-desktop)
 #   scripts/test-stages.sh dock-cycle      # three clicks on the Dock item of the app in front go round its two
 #                                          # stages on this Desktop, one with the desktop revealed brings its last;
 #                                          # with [stages] dock_click_cycles off, nothing
