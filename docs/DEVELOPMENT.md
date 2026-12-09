@@ -235,12 +235,15 @@ scripts/test-stages.sh click-in-switch [--rounds N]   # by name only: a click po
                                           # stays in front, Finder is not active, the log's
                                           # line says "given to the window" with its ms
                                           # (captures off; either engine). It finds its own
-                                          # point first: a read of the window list
-                                          # (probe-windows --all, nothing clicked) for a spot
-                                          # with only the wallpaper, clear of other apps'
+                                          # place first: a read of the window list
+                                          # (probe-windows --all, nothing clicked) for every
+                                          # point with only the wallpaper, clear of other apps'
                                           # windows, the strip, the Dock and the menu bar; the
-                                          # fixtures open around it and every click goes
-                                          # there; with no such spot it ends skipped
+                                          # fixtures open at the frame holding the most, and
+                                          # the clicks go at the first still clear once the app
+                                          # runs (its desktop icons known); none: skipped
+                                          # (scripts/click_place.py; offline:
+                                          # python3 scripts/test_click_place_unit.py)
 scripts/test-stages.sh spaces             # the two-Desktop check, guided (you switch Desktops)
 scripts/test-stages.sh spaces --auto      # the same, hands-free, on an unlocked idle Mac
 SM_DESKTOPS=guess scripts/test-stages.sh spaces --auto   # the same with the Desktops guessed

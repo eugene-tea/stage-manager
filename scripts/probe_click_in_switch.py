@@ -9,18 +9,20 @@ Mac, but nobody may use it either: the fixture apps come to the front.
 
 **Its own place.** A press is posted where the arriving window is not shown yet, and the app
 posts none over another app's window; with the owner's Stage Manager quit for the run, the
-owner's windows all stand on the Desktop. So before the fixtures open the step reads the window
-server's list (`stage-manager probe-windows --all`: ids, pids, layers and bounds, never a
-title, and the main display's visible frame; nothing clicked) and picks a point of the main
-display where only the wallpaper lies: 20 pt clear of every other app's window shown (the
-Dock's bar and the menu bar among them, or outside the visible frame), 320 pt right of the
-visible frame's left edge (the strip's column), 120 pt from its other edges and 220 pt from its
-right edge (where Finder lays its icons). The three fixture windows open at one frame holding
-that point (1000x640 unless the visible frame is smaller, wholly on it), and every round's
-click goes at that point. Once the app runs, the point is checked again against the strip's
-width and cards, the desktop icons the app has read and the windows then: any of them there,
-or no such point at all, and the step says so in one line and ends skipped, nothing clicked.
-The owner's windows may lie under the rest of the fixtures' frame: only the point matters.
+owner's windows stand on the Desktop, often everywhere but a strip at one edge. So before the
+fixtures open the step reads the window server's list (`stage-manager probe-windows --all`:
+ids, pids, layers and bounds, never a title, and the main display's visible frame; nothing
+clicked) and collects every point, 10 pt apart, where only the wallpaper lies: 20 pt clear of
+every other app's window shown (the Dock's bar and the menu bar among them), 30 pt inside the
+visible frame's right edge, right of the strip's column (scripts/click_place.py, checked
+offline by `python3 scripts/test_click_place_unit.py`). The three fixture windows open at the
+one frame (1000x640 unless the visible frame is smaller, wholly on it, clear of the strip's
+column) that holds the most of them. Once the app runs, the desktop icons, the strip's cards
+and the windows are known: the first of those points still clear of all of them is taken, and
+every round's click goes there. None at all, before or after, and the step says so in one
+line and ends skipped, nothing clicked. The owner's windows may lie under the rest of the
+fixtures' frame: only the point matters. It prints how many points there were and the one
+taken.
 
 The set-up is `key-landing`'s (scripts/probe_key_landing.py, given the frame): three stage
 apps (the main fixture, Alpha and Bravo), one window each at the same frame, each started with
@@ -53,6 +55,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import click_place as cp  # noqa: E402
 import probe_key_landing as kl  # noqa: E402
 import test_stages as ts  # noqa: E402
 
@@ -64,15 +67,6 @@ LINE = "a press on an arriving window during a switch"
 CLICK_AFTER_S = 0.15
 HOLD_MS = 90
 AFTER_S = 0.6
-
-# Where the point may be (points; the module's doc).
-LEFT = 320
-EDGE = 120
-ICON_EDGE = 220
-CLEAR = 20
-# The fixtures' frame: its size, and the title bar above the content `--frames` places.
-SIZE = (1000, 640)
-TITLE = 28
 
 
 def parse(argv):
@@ -127,25 +121,10 @@ def others(display, wins):
     return out
 
 
-def frame_around(px, py, vis):
-    """The fixtures' content frame (`--frames`: from the visible frame's top left) holding
-    the point, wholly on the visible frame and clear of the strip's column; None when the
-    point would not lie inside it."""
-    w = min(SIZE[0], vis["w"] - LEFT - 20)
-    h = min(SIZE[1], vis["h"] - TITLE - 20)
-    if w < 300 or h < 200:
-        return None
-    rx, ry = px - vis["x"], py - vis["y"]
-    fx = min(max(rx - w / 2, LEFT), vis["w"] - 20 - w)
-    fy = min(max(ry - h / 2, TITLE + 10), vis["h"] - 10 - h)
-    if not (fx + 10 <= rx <= fx + w - 10 and fy + 10 <= ry <= fy + h - 10):
-        return None
-    return round(fx), round(fy), round(w), round(h)
-
-
 def find_place():
-    """A point where only the wallpaper lies and the fixtures' frame around it (the module's
-    doc): ((x, y), (fx, fy, w, h), the visible frame), or (None, why)."""
+    """Every clear point and the fixtures' frame holding the most (the module's doc):
+    ((frame, points in it nearest its middle first, how many points in all, the visible
+    frame), None), or (None, why)."""
     seen = screen_now()
     if seen is None:
         return None, "the window server's list could not be read (probe-windows --all)"
@@ -154,39 +133,44 @@ def find_place():
     if not vis:
         return None, "the main display's visible frame was not read"
     blocked = others(display, wins)
-
-    def clear(x, y):
-        return not any(b["x"] - CLEAR <= x <= b["x"] + b["w"] + CLEAR and b["y"] - CLEAR <= y <= b["y"] + b["h"] + CLEAR for b in blocked)
-
-    for y in range(int(vis["y"] + EDGE), int(vis["y"] + vis["h"] - EDGE), 100):
-        for x in range(int(vis["x"] + LEFT + 40), int(vis["x"] + vis["w"] - ICON_EDGE), 120):
-            if clear(x, y):
-                frame = frame_around(x, y, vis)
-                if frame is not None:
-                    return ((x, y), frame, vis), None
-    return None, f"no point of the main display shows only the wallpaper ({len(blocked)} windows of other apps cover it)"
+    points = cp.candidates(vis, blocked)
+    frame, held = cp.frame_for(points, vis)
+    if frame is None:
+        return None, f"no point of the main display shows only the wallpaper ({len(blocked)} windows of other apps cover it)"
+    return (frame, held, len(points), vis), None
 
 
 def place_still_clear(s, point):
-    """Why the point is no place for the clicks once the app runs (None: it still is): the
+    """Why `point` is no place for the clicks once the app runs (None: it still is): the
     strip's column or a card, a desktop icon the app read, another app's window, or a fixture
     window that did not open around it."""
     x, y = point
     vis = s["display"]["visible"]
     inside = lambda r: r["x"] <= x <= r["x"] + r["w"] and r["y"] <= y <= r["y"] + r["h"]
-    if x <= vis["x"] + s.get("strip_width", 0) + CLEAR:
+    if x <= vis["x"] + s.get("strip_width", 0) + cp.CLEAR:
         return "the strip's column reaches it"
-    if any(inside(c["frame"]) for c in s.get("strip_cards", []) if c.get("frame")):
+    if any(cp.near(point, c["frame"], cp.CLEAR) for c in s.get("strip_cards", []) if c.get("frame")):
         return "a card of the strip lies there"
     icons = ((s.get("desktop_still") or {}).get("icons")) or []
-    if any(inside(r) for r in icons):
+    if any(cp.near(point, r, cp.CLEAR) for r in icons):
         return "a desktop icon lies there"
-    if ts.others_at({"x": x - 2, "y": y - 2, "w": 4, "h": 4}, above=True, display=s["display"]["frame"]):
+    if ts.others_at({"x": x - cp.CLEAR, "y": y - cp.CLEAR, "w": 2 * cp.CLEAR, "h": 2 * cp.CLEAR}, above=True, display=s["display"]["frame"]):
         return "another app's window lies there now"
     fixtures = [w for w in s["windows"] if w["role"] == "standard"]
     if not fixtures or not all(inside(w["restore"]) for w in fixtures):
         return "the fixture windows did not open around it"
     return None
+
+
+def first_still_clear(s, points):
+    """The first of `points` still clear once the app runs, or (None, why the first failed)."""
+    first_why = None
+    for pt in points:
+        why = place_still_clear(s, pt)
+        if why is None:
+            return pt, None
+        first_why = first_why or f"{pt[0]},{pt[1]}: {why}"
+    return None, first_why or "no point"
 
 
 def one_round(i, target, point):
@@ -241,9 +225,9 @@ def main():
     if place is None:
         ts.skip("click-in-switch", f"{why}; nothing clicked")
         return 0
-    point, (fx, fy, fw, fh), vis = place
-    say(f"  the point: {point[0]},{point[1]}; the fixtures' frame: {vis['x'] + fx:.0f},{vis['y'] + fy - TITLE:.0f} "
-        f"{fw}x{fh + TITLE} (content {fx},{fy} {fw}x{fh} from the visible top left)")
+    (fx, fy, fw, fh), held, total, vis = place
+    say(f"  {total} clear points, {len(held)} in the fixtures' frame {vis['x'] + fx:.0f},{vis['y'] + fy - cp.TITLE:.0f} "
+        f"{fw}x{fh + cp.TITLE} (content {fx},{fy} {fw}x{fh} from the visible top left)")
     front = ts.frontmost_bundle()
     atexit.register(kl.cleanup)
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -251,10 +235,11 @@ def main():
     try:
         kl.stages_up(f"{fx},{fy},{fw},{fh}")
         time.sleep(2.0)
-        why = place_still_clear(ts.state(), point)
-        if why is not None:
-            ts.skip("click-in-switch", f"the point {point[0]},{point[1]}: {why}; nothing clicked")
+        point, why = first_still_clear(ts.state(), held)
+        if point is None:
+            ts.skip("click-in-switch", f"none of the {len(held)} points is clear once the app runs (the first, {why}); nothing clicked")
             return 0
+        say(f"  the point taken: {point[0]},{point[1]} (#{held.index(point) + 1} of {len(held)})")
         for i in range(1, rounds + 1):
             if ts.owner_app_running():
                 check(False, "another Stage Manager started meanwhile: stopped")

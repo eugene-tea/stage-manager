@@ -83,9 +83,11 @@
 #                                          # (default 6) by `ctl debug-switch`, a click 0.3 s in,
 #                                          # the fixtures' own events (captures off; round
 #                                          # click-in-switch; either engine, SM_ENGINE). It reads
-#                                          # the window list first (nothing clicked) for a point
-#                                          # with only the wallpaper, opens the fixtures around
-#                                          # it and clicks there; skipped when there is none
+#                                          # the window list first (nothing clicked) for the
+#                                          # points with only the wallpaper, opens the fixtures
+#                                          # over the most of them and clicks at the first still
+#                                          # clear once the app runs (icons known); skipped when
+#                                          # there is none (scripts/click_place.py)
 #   scripts/test-stages.sh spaces          # guided two-Desktop check (asks you to switch Desktops)
 #   scripts/test-stages.sh spaces --auto   # the same hands-free (SM_AUTO=1 too): the app switches
 #                                          # Desktops and toggles full screen; nobody at the Mac
