@@ -53,6 +53,7 @@ mod ahead;
 mod causes;
 mod corner_screens;
 mod desktops;
+mod dock_cycle;
 mod guessed;
 mod kept_out;
 mod looks;
@@ -643,8 +644,8 @@ impl Bench {
 
     /// The button let go on the Dock item pressed: the click; macOS activates the app, every
     /// window of it forward, and slides to its Desktop when its windows are all on another;
-    /// for the app in front already it goes to another Desktop holding a window of it
-    /// ([`fake::Desk::dock_click`]).
+    /// for the app in front already it goes to another Desktop holding a window of it, and
+    /// with none it tells nothing ([`fake::Desk::dock_click`]).
     pub(super) fn dock_release(&mut self, pid: i32) {
         self.input(InputKind::MouseUp, None, |_| {});
         self.desk(|d| d.dock_click(pid));

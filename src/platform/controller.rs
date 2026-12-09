@@ -162,6 +162,7 @@ mod ax_blind;
 mod bench;
 mod corner;
 mod desktops;
+mod dock_cycle;
 mod dock_order;
 mod fallback;
 mod landing_focus;
@@ -1053,6 +1054,12 @@ pub struct Controller {
     asked_app: Option<(i32, Instant)>,
     /// The app of the Dock item pressed, until its release ([`Self::asked_app`]).
     press_pid: Option<i32>,
+    /// That app when it was the one in front at the press, until the release: its click may
+    /// bring its next stage in front ([`dock_cycle`]).
+    press_front: Option<i32>,
+    /// A click on the Dock item of the app in front, released and not yet judged: the input
+    /// handler judges it once the release is handled ([`dock_cycle`]).
+    dock_cycle_ask: Option<dock_cycle::CycleAsk>,
     /// A left press made while a Space change settled, where and when: read once the
     /// Desktop is recognized, if the button is still down ([`Self::desktop_settled`]).
     press_waits: Option<(Point, Instant)>,
@@ -1300,6 +1307,8 @@ impl Controller {
             lent: None,
             asked_app: None,
             press_pid: None,
+            press_front: None,
+            dock_cycle_ask: None,
             press_waits: None,
             bound: None,
             switcher: switcher::SwitcherWatch::default(),
@@ -3737,6 +3746,8 @@ impl Controller {
             InputKind::MouseUp => {
                 let modifiers = event.cmd || event.shift || event.other_modifiers;
                 let _ = self.dock_released(ob, event.at, modifiers, now);
+                // A click on the Dock item of the app in front: its next stage, here.
+                self.dock_cycle_after_release(ob, now);
                 self.press = None;
                 // A desktop press (a click, a long press, a drag): Finder's echo runs on from here.
                 self.causes.released(heard);

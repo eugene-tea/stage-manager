@@ -905,6 +905,19 @@ much on its way; until that Desktop comes (or `DOCK_SWITCH_CAP` passes) nothing 
 arranged on it for the next input (`reconcile::Bound`): its windows are sliding into view,
 and what the next input needs there is asked once it is the one shown.
 
+Where macOS does nothing at all, a click on the item of the app in front with no window of it
+on another Desktop (`Model::dock_gates` refuses: "stay"), the app's next stage on the
+Desktop shown comes in front (`[stages] dock_click_cycles`, on; `controller/dock_cycle.rs`,
+`engine/model/dock_cycle.rs`). The release decides, once, after the press's own path has
+run: `dock_released` notes the click when the app was in front at the press, and the input
+handler judges it right after (a pure gate, `cycle_gate`: no window elsewhere, the key on,
+the app still in front and not hidden, the screen not frozen, no overview, no switch
+playing, nothing waiting on macOS for an earlier input; then the model's target, the app's
+stage of that Desktop in front longest ago). It switches as a card click does
+(`Model::switch_to`, the app's window there made the stage's key first). macOS tells no
+activation for an app already active, and one told anyway finds the app's window in the
+stage in front: nothing switches back.
+
 Mission Control and App Exposé lay out only the windows of the Desktop, so under the Spaces
 engine the same lend is made for every hidden window of the Desktops shown while one of them
 shows (`engine::mission_control` decides when, `platform/controller/mission_control.rs`

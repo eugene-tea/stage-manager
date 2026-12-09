@@ -430,6 +430,8 @@ pub const KEYS: &[KeyDef] = &[
         "After a restart or a new login, windows go back to the stages and places they had, as their apps reopen them (with macOS's \"Reopen windows when logging back in\"). Off: saved windows not on screen at launch are forgotten and every app starts in a stage of its own, as Apple's does. Read at launch."),
     k("stages", "restore_after_relaunch", Kind::Bool, "true",
         "An app that quits and opens again within two minutes gets its windows back in the stages they were in. Off: an app opened again gets a stage of its own, as any newly opened app (Apple's)."),
+    k("stages", "dock_click_cycles", Kind::Bool, "true",
+        "A click on the Dock icon of the app in front brings its next stage on the same Desktop in front, the one in front longest ago, so repeated clicks go round every stage holding a window of the app. A window of the app on another Desktop comes first: macOS goes there. Off is Apple's: such a click changes nothing."),
     k("stages", "new_apps_join_current", Kind::Bool, "false",
         "A newly opened app's first windows join the current stage; Shift held while opening it ([sugar] shift_brings_here) gives it a stage of its own. Off is Apple's: a newly opened app gets a stage of its own. Rules and a non-native [defaults] action come first; windows going back to their saved stages, and apps opening while stages come back after a launch, keep Apple's rule; an app opened again within two minutes of its quit goes back to its stages ([stages] restore_after_relaunch)."),
     k("stages", "restore_apple_stages", Kind::Bool, "true",
@@ -643,6 +645,7 @@ pub const LEGACY_DEFAULTS: &[&str] = &[
     include_str!("legacy/default-54.toml"),
     include_str!("legacy/default-55.toml"),
     include_str!("legacy/default-56.toml"),
+    include_str!("legacy/default-57.toml"),
 ];
 
 #[cfg(test)]

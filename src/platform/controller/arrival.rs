@@ -1823,6 +1823,7 @@ impl Controller {
     /// A press on `item` at `p`: its click's prediction, kept with the press.
     fn press_item(&mut self, ob: &Observer, list: &[CgWindow], item: DockItem, p: crate::engine::geometry::Point, now: Instant) {
         self.press_pid = None;
+        self.press_front = None;
         // Kept before it is asked: what goes up for it from here on is this press's
         // ([`Self::standing_of_press`]).
         self.dock_press = Some(DockPress { item: item.clone(), at: p, when: now, prediction: Err("not asked yet") });
@@ -1836,6 +1837,8 @@ impl Controller {
         // is no click takes down what it put up ([`Self::press_not_click`]); the pictures
         // need no undoing.
         let prediction = self.reconcile_press(ob, list, &item, now, RTrigger::Selected);
+        // The app in front at the press: its click may bring its next stage ([`dock_cycle`]).
+        self.press_front = self.press_pid.filter(|pid| crate::platform::apps::frontmost_pid() == Some(*pid));
         tracing::debug!(
             x = p.x,
             y = p.y,
@@ -2008,13 +2011,21 @@ impl Controller {
         self.slide_watch_released(click, ms(press.when, now), now);
         // A click: the app's activation is the user's ([`Self::asked_for`]).
         let pressed = self.press_pid.take();
+        let front = self.press_front.take();
         if click && let Some(pid) = pressed {
             self.ask_for(pid, self.received_at(now));
         }
         if click {
-            self.dock_clicked(ob, &press, now)
+            let predicted = self.dock_clicked(ob, &press, now);
+            // On the app in front: judged once the release is handled ([`dock_cycle`]).
+            self.dock_cycle_ask = front.map(|pid| super::dock_cycle::CycleAsk { pid, path: press.item.path.clone(), predicted: predicted.is_some() });
+            predicted
         } else {
             tracing::debug!(path = press.item.path, held_ms = ms(press.when, now), modifiers, "dock: a press, not a click; no prediction");
+            if let Some(pid) = front {
+                let why = if modifiers { "a modifier was held" } else { "held too long or dragged off the item" };
+                tracing::debug!(pid, path = press.item.path, why, "dock: the app in front's item pressed, not clicked: no stage comes");
+            }
             self.press_not_click(ob, press.when);
             None
         }
@@ -2648,6 +2659,8 @@ impl Controller {
             clock::sleep(hold);
         }
         let predicted = self.dock_released(ob, at, false, clock::now());
+        // The fed click brings no next stage of the app in front: only a real click does.
+        self.dock_cycle_ask = None;
         if !activate {
             tracing::info!(bundle, predicted = ?predicted.map(|w| w.0), held_ms = hold.as_millis() as u64, "debug-dock-lend: the click fed, the item not pressed");
             return json!({ "ok": true, "predicted": predicted.map(|w| w.0) });
