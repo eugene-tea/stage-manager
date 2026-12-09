@@ -56,6 +56,7 @@ mod desktops;
 mod guessed;
 mod kept_out;
 mod looks;
+mod mc_moves;
 mod reads;
 mod reconcile;
 mod rest;
@@ -725,6 +726,25 @@ impl Bench {
             d.make_key(window, fake::delays::FOCUS);
             d.post(0.0, Notice::Step(fake::Step::Activation { pid, raise_all: false }));
             d.mission_closes();
+        });
+    }
+
+    /// In Mission Control, the user drags `window` onto Desktop `to` in its bar: the press
+    /// (the key tap hears it while armed), 400 ms of drag with the button down, the drop
+    /// ([`fake::Desk::mission_drags_to_desktop`]). Mission Control stays open.
+    pub(super) fn mission_drag_to_desktop(&mut self, window: u32, to: u64) {
+        self.desk(|d| {
+            d.last_press = Some(clock::now());
+            d.last_click = d.last_press;
+            d.left_down = true;
+            if d.tap_hears && (d.tap_armed || d.tap_keys.is_none()) {
+                d.post(0.0, Notice::Mission(crate::platform::mission_key_tap::Heard::Click));
+            }
+        });
+        self.advance(400);
+        self.desk(|d| {
+            d.mission_drags_to_desktop(window, to);
+            d.left_down = false;
         });
     }
 

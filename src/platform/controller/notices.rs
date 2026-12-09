@@ -97,6 +97,8 @@ impl Controller {
 
     /// A window's focus notice, received at `at` (module docs).
     pub(super) fn on_focused(&mut self, ob: &mut Observer, id: u32, at: Instant, now: Instant) {
+        // Mission Control's close not asked for yet: asked first (`controller/desk_moves.rs`).
+        self.desk_moves_due(ob);
         if self.unplaced.contains(&id) {
             self.offer_waiting(ob, vec![id]);
         }
@@ -161,6 +163,10 @@ impl Controller {
         if facts.heard.settling {
             self.end_restore(ob, "a click", End::User);
         }
+        // A moment after Mission Control: a window the user dragged onto another Desktop there
+        // is followed first, so that its focus is that Desktop's, no pick here
+        // (`controller/desk_moves.rs`).
+        self.focus_on_moved_desk(ob, WindowId(id), "a focus");
         let (place, standard) = self.focus_place(id, pid, now);
         facts.place = Some(place);
         verdict = attribution::focus(&facts);
@@ -282,7 +288,7 @@ impl Controller {
             return;
         }
         if let Some(pid) = pid
-            && self.upkeep_pick(PickBy::Window(WindowId(id), pid), |m| m.window_focused(WindowId(id), &obs), clock::now())
+            && self.upkeep_pick(ob, PickBy::Window(WindowId(id), pid), |m| m.window_focused(WindowId(id), &obs), clock::now())
         {
             said("the user's: a pick in Mission Control");
             return;

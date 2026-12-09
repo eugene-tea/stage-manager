@@ -248,6 +248,8 @@ impl Controller {
         if self.looks.watch.look_due(showing, now) || (self.looks.refocus.is_some() && showing) {
             self.looks_look(now);
         }
+        // Closed at this look or another: where its windows are is asked now (desk_moves.rs).
+        self.desk_moves_due(ob);
         self.looks_refocus_due(ob, now);
     }
 
@@ -262,6 +264,7 @@ impl Controller {
         if self.looks_public() {
             self.looks_watch_dock();
         }
+        self.desk_moves_due(ob);
         self.looks_refocus_due(ob, now);
         if !self.looks_showing() && self.looks.refocus.is_none() && self.looks.close.stale(now) {
             self.looks.close.over();

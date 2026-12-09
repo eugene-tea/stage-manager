@@ -1034,6 +1034,26 @@ impl SpacesEngine {
         Back { back: done.back, restored: done.restored }
     }
 
+    /// [`WindowEngine::let_go_moved`]: window `id` forgotten where it is (held, lent, owed,
+    /// its plan), its park's frame set again first through its element. No Space call.
+    pub(crate) fn let_go_moved_window(&self, id: u32) {
+        let lent = {
+            let mut st = self.state();
+            let lent = st.lent.remove(&id);
+            st.held.remove(&id);
+            st.owed.remove(&id);
+            st.new.remove(&id);
+            st.plans.remove(&id);
+            lent
+        };
+        // At its card's park or the corner: its own frame again, on the Desktop it is on now.
+        self.restore_parked(id, "moved to another Desktop by the user");
+        // A park that did not take back stays owed to no one: nothing moves it again.
+        self.state().parked.remove(&id);
+        self.lends_to_file();
+        tracing::info!(id, lent, "spaces engine: a window moved to another Desktop by the user is let go where it is");
+    }
+
     /// The windows this engine holds hidden (as last read back).
     pub fn held(&self) -> BTreeSet<u32> {
         self.state().held.keys().copied().collect()
@@ -2058,6 +2078,10 @@ impl WindowEngine for SpacesEngine {
 
     fn lent(&self, id: WindowId) -> bool {
         SpacesEngine::lent(self, id.0)
+    }
+
+    fn let_go_moved(&self, id: WindowId) {
+        self.let_go_moved_window(id.0);
     }
 
     /// Through the reads' own layer, as under every engine (`platform/desk_reads.rs`: its

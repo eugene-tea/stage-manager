@@ -492,7 +492,22 @@ the engine's kind; with no listing each of these runs as before, by the windows 
   that shows one Desktop only, and nothing settles after it (`phase::Event::ArrivedRead`).
 - *Where a window went.* At the tick, a window of a Desktop shown that is not on screen, or
   one of another Desktop that is, is asked for its Desktop once (`desk_membership`): on one
-  other, it moved there (`Model::window_on_desk`); on its own or on none, nothing.
+  other, it moved there (`Model::window_on_desk`, through `follow_desk_moves`: a window lent
+  is let go by the engine where it is first, `WindowEngine::let_go_moved`); on its own or on
+  none, nothing. Not while an overview shows nor for its settle after, so a window moved in
+  Mission Control is asked apart (round mc-desktop-move, `platform/controller/desk_moves.rs`,
+  `engine::desk_move`): at its close, at the next step of whoever saw it close (the lends'
+  step, the looks', the Space check, the server notice's look) and before any card click,
+  focus or activation is decided, every standard window of the Desktops shown, shown, lent,
+  or hidden on its Desktop, with no settle; and for `MOVE_WATCH` (5 s) after it, the moves
+  of ours ask the windows they are about to move first: a batch's hides where a hide takes
+  a window off its Desktop (left out of the batch, the model following after it), a take
+  back of a window put home (`mission_control::Fate::Moved`), a pick's frames, and the
+  Spaces engine's check that hides a window again. One controller guard rather than one in
+  the engine's move: the engine's hide takes the model's Desktop over where a window is on
+  purpose (`spill::home_for`: a screen gone), and the controller alone knows Mission Control
+  closed a moment ago. A focus or an activation of a window on a Desktop no screen shows
+  in that time follows the window first, so that it is no pick here.
 - *A window found, an activation.* A new window is placed only when it is on the Desktop the
   model shows (`found_on_desk_shown`); an activation whose app's focused window, unknown to
   the model, is on a Desktop not shown belongs to that Desktop's slide
@@ -919,7 +934,9 @@ shortcuts before any app gets the key, so the global input monitor never hears t
 listen-only event tap at the HID level does (`platform::mission_key_tap`, the Accessibility
 permission; it forwards Mission Control's shortcuts and key, while it shows Escape and
 presses, and while ⌘Tab's switcher is up its Escape, ⌘'s release and presses, nothing else). At the close the windows go back into their stage Spaces, but a
-picked window's stage, which the activation's switch shows. An activation just after the
+picked window's stage, which the activation's switch shows, and a window dragged onto
+another Desktop in Mission Control's bar, which stays there, its lend let go where it is
+(asked at the close and before each take back: "Where a window went" above). An activation just after the
 key that closed it, with no click, is no pick (`engine::mission_close`): nothing switches
 and the stage in front's key window is focused again. The engine counts each as lent and parked, so a hide, a show, a
 quit's sweep and the guardian's scan of the park corner bring it back like ⌘Tab's.

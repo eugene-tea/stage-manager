@@ -117,8 +117,7 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   activation, and measure whether a move while Mission Control shows lays it out again; why
   parks miss (the `a hidden window left hidden` lines: listed at
   its frame after the park is a late listing or a refusal, away from it out of the zone a
-  clamp, perhaps above the Dock Mission Control shows; whether the retry takes); a hidden
-  window dragged to another Desktop inside Mission Control (it goes back to its stage); hidden dialogs and panels
+  clamp, perhaps above the Dock Mission Control shows; whether the retry takes); hidden dialogs and panels
   (standard windows only are lent); App Exposé lends every hidden window, not only the app
   in front's.
 - **Mission Control's keys: the real F3.** The posted ⌃↑ reaches the key tap (11-20); press

@@ -30,7 +30,10 @@
 //!   ([`Model::window_on_desk`]); on none (hidden in a stage's Space, in full screen),
 //!   nothing. A window hidden in the park corner stays on its Desktop and is asked as a
 //!   shown one is (Mission Control shows it, and it can be dragged to another Desktop); one
-//!   hidden in a stage Space is on no Desktop and is not asked.
+//!   hidden in a stage Space is on no Desktop and is not asked. Not while an overview shows
+//!   nor for its settle: a window moved in Mission Control is asked at its close and before
+//!   a move of ours for a moment after (`desk_moves.rs`, round mc-desktop-move); either way
+//!   the window follows through [`Controller::follow_desk_moves`].
 //! - **A window found** ([`Controller::found_on_desk_shown`]) is placed only when it is on
 //!   the Desktop the model shows, and an activation whose app's focused window is on another
 //!   Desktop belongs to that Desktop ([`Controller::focus_on_another_desk`]).
@@ -104,7 +107,7 @@ impl Listing {
     }
 
     /// Each screen showing a Desktop, with that Desktop's id.
-    fn shown(&self) -> Vec<(DisplayId, u64)> {
+    pub(super) fn shown(&self) -> Vec<(DisplayId, u64)> {
         self.0.iter().filter(|(_, s)| s.current_kind == 0).map(|(d, s)| (*d, s.current)).collect()
     }
 }
@@ -452,7 +455,7 @@ impl Controller {
     /// Desktop that is, is asked for its Desktop once. Nothing while a button is down (a
     /// drag to another Desktop goes on), for a window written to a moment ago, or for one the
     /// model counts hidden that was not lent (the engine's own check hides it again).
-    pub(super) fn desk_membership(&mut self, ob: &mut Observer, list: &[windows::CgWindow], listing: &Listing, now: Instant) {
+    pub(super) fn desk_membership(&mut self, ob: &Observer, list: &[windows::CgWindow], listing: &Listing, now: Instant) {
         if input::left_button_down() {
             return;
         }
@@ -478,20 +481,33 @@ impl Controller {
                 continue;
             }
             let Some(spaces) = self.engine.spaces_of(w.meta.id) else { return };
-            let on: Vec<u64> = spaces.into_iter().filter(|s| listing.1.contains(s)).collect();
-            if let [desk] = on[..]
-                && desk != own
-            {
+            if let Some(desk) = crate::engine::desk_move::moved_to(&spaces, &listing.1, own) {
                 found.push((id, own, desk));
             }
         }
+        self.follow_desk_moves(ob, found, "the Space check");
+    }
+
+    /// Each of `found` (a window, the Desktop the model has it on, the one the window server
+    /// has it on) follows the window server (`why` for the log): one put home for a while
+    /// (Mission Control's, a Dock press's) is let go by the engine where it is, with no move
+    /// between Spaces, and is out for Mission Control no more
+    /// ([`crate::platform::window_engine::WindowEngine::let_go_moved`]); then it joins that
+    /// Desktop's stages when it shows, else leaves its stage and is placed when that Desktop
+    /// shows ([`Model::window_on_desk`]). The Space check's path, and the asks of
+    /// `desk_moves.rs`.
+    pub(super) fn follow_desk_moves(&mut self, ob: &Observer, found: Vec<(u32, u64, u64)>, why: &'static str) {
         if found.is_empty() {
             return;
         }
         // What a card press read no longer holds.
         self.pressed_obs = None;
-        let hints = launch_hints(list);
+        let hints = launch_hints(&windows::wake_on_screen());
         for (id, from, to) in found {
+            if self.engine.lent(WindowId(id)) {
+                self.engine.let_go_moved(WindowId(id));
+            }
+            self.mission_moved_away(WindowId(id));
             let Some(m) = self.model.as_mut() else { return };
             let group = m.group_of(WindowId(id));
             let kept = self.parked_entries_of(&group);
@@ -499,11 +515,11 @@ impl Controller {
             let (actions, forgotten) = m.window_on_desk(WindowId(id), to, &hints);
             if forgotten.is_empty() {
                 self.desks.moved += 1;
-                tracing::info!(id, from, to, "window moved to another Desktop that shows (the window server has it there): it joins that Desktop's stages");
+                tracing::info!(id, from, to, why, "window moved to another Desktop that shows (the window server has it there): it joins that Desktop's stages");
                 self.execute(ob, actions);
             } else {
                 self.desks.left += 1;
-                tracing::info!(id, from, to, "window left this Space (the window server has it on another Desktop): it left its stage; placed when that Desktop shows");
+                tracing::info!(id, from, to, why, "window left this Space (the window server has it on another Desktop): it left its stage; placed when that Desktop shows");
                 self.execute(ob, actions);
                 self.let_go_hidden(ob, kept, LetGo::Other);
                 self.unplaced.extend(forgotten.into_iter().map(|w| w.0).filter(|w| ob.window(*w).is_some()));
@@ -586,6 +602,7 @@ impl Controller {
         let k = &self.desks;
         json!({
             "reads": desk_reads::status(),
+            "moves": self.desk_moves_json(),
             "listing": listing,
             "bindings": bindings,
             "decides": self.keyed_listing().is_some(),

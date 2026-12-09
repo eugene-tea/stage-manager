@@ -483,7 +483,7 @@ impl SpacesEngine {
     /// The parked file written again when the card parks changed ([`Self::card_parks`]): after
     /// a kill -9 with windows out at their cards, the guardian finds them there. The file is
     /// rewritten only when it would differ.
-    fn lends_to_file(&self) {
+    pub(super) fn lends_to_file(&self) {
         let lends = self.card_parks();
         if safety::set_lends(lends) {
             safety::rewrite_parked_file();

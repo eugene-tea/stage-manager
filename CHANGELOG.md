@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Spaces mode: a window dragged to another Desktop in Mission Control stays there. Before, a
+  card click or a Dock click within a second or two of Mission Control's close brought it
+  back to the Desktop it came from.
+
 ## 1.10.2 — 2026-12-07
 
 - An app that quits and opens again within two minutes, such as one that restarts itself

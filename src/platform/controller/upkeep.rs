@@ -209,9 +209,9 @@ impl Controller {
     /// closed Mission Control it is no pick when `[windows] mission_control_key_keeps_stage`
     /// says so ([`Self::looks_pick`] under the Corner engine). True when the caller makes no
     /// switch now.
-    pub(super) fn upkeep_pick(&mut self, by: PickBy, predict: impl FnOnce(&mut Model) -> Vec<Action>, now: Instant) -> bool {
+    pub(super) fn upkeep_pick(&mut self, ob: &Observer, by: PickBy, predict: impl FnOnce(&mut Model) -> Vec<Action>, now: Instant) -> bool {
         match self.engine.kind() {
-            EngineKind::Spaces => self.mission_pick(by, predict, now),
+            EngineKind::Spaces => self.mission_pick(ob, by, predict, now),
             EngineKind::Corner => self.looks_pick(by, now),
             EngineKind::Apple => false,
         }
@@ -248,9 +248,13 @@ impl Controller {
                 } else if let Some(main) = self.model.as_ref().map(|m| *m.main_display()) {
                     let list = windows::wake_on_screen();
                     self.look_for_overview(&list, main.frame, now);
+                    self.desk_moves_due(ob);
                 }
             }
-            EngineKind::Corner => self.looks_server_notice(now),
+            EngineKind::Corner => {
+                self.looks_server_notice(now);
+                self.desk_moves_due(ob);
+            }
             EngineKind::Apple => {}
         }
     }
