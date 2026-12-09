@@ -24,6 +24,10 @@
 //! - **A focus or an activation** of a window on a Desktop no screen shows
 //!   ([`Controller::focus_on_moved_desk`]): the model follows the window first, so that its
 //!   stage is no pick here; macOS is going to that Desktop and the arrival there places it.
+//! - **Never a move of ours across Desktops** ([`Controller::relaunch_moving`], round
+//!   relaunch-desktop): a window of an app opened again, taken to the Desktop its stage is
+//!   on, is on another Desktop than the model has it for the length of that move. It is
+//!   named to every ask here and passed: the model's Desktop is the truth then.
 //!
 //! Every line in the log starts with `desktops:`.
 
@@ -75,6 +79,12 @@ impl Controller {
     /// it on, when the two differ ([`desk_move::moved_to`]; `listed`: every Desktop the
     /// listing names). One read of the window's Spaces.
     fn moved_desk(&self, id: WindowId, listed: &BTreeSet<u64>) -> Option<(u64, u64)> {
+        // A move of ours across Desktops under way (an app opened again, its window taken to
+        // the Desktop its stage is on, `relaunch.rs`): the window server's Desktop for it is
+        // the stale one, and no move of the user's.
+        if self.relaunch_moving(id) {
+            return None;
+        }
         let m = self.model.as_ref()?;
         let w = m.window(id)?;
         if w.meta.role != WindowRole::Standard || w.sticky {

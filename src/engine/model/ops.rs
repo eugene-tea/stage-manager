@@ -68,6 +68,12 @@ impl Model {
     /// provisional Space first becomes the saved Desktop the window belongs to. A window
     /// another rule places takes its confident match out of the pending ones.
     ///
+    /// A standard window of an app that quit within the last two minutes goes back to the
+    /// stage it was in ([`Model::rejoin`], `[stages] restore_after_relaunch`), on the Desktop
+    /// that stage is on: when that is another than the one shown (and the window can be
+    /// taken there, [`Model::rejoin_home`]) the window is recorded there, hidden with a
+    /// hidden stage, nothing coming in front, and [`Model::take_rejoined`] tells the platform.
+    ///
     /// While the login burst settles after a restart ([`Model::settling`]) no window switches
     /// stages: one whose stage would come forward is parked in it instead (its card shows).
     /// But while the saved active stage is still empty, waiting for its windows, a window
@@ -81,6 +87,7 @@ impl Model {
         obs: &Observation,
     ) -> Vec<Action> {
         let mut actions = Vec::new();
+        self.rejoined = None;
         if let Some(w) = self.windows.get_mut(&meta.id) {
             w.meta.title = meta.title;
             return actions;
@@ -155,6 +162,11 @@ impl Model {
         // for a newly opened app (`[stages] restore_after_relaunch`). Shift held as the app
         // opened keeps its meaning, as a rule's own action does (not `native`).
         let rejoin = if decision.action == RuleAction::Native && !decision.own_stage { self.rejoin(&meta, space) } else { None };
+        // The Desktop its stage is on: the one shown, but for a relaunched app's window whose
+        // stage is on another Desktop ([`Model::rejoin_home`]). There nothing comes in front.
+        let home_space = rejoin.map_or(space, |r| r.space);
+        let across = home_space != space;
+        self.rejoined = rejoin.map(|r| super::Rejoined { window: meta.id, pid: meta.pid, stage: r.stage, space: r.space, crossed: across });
         if decision.action == RuleAction::Native && rejoin.is_none() {
             if self.restore.restoring {
                 // Matched no saved window: Apple's rule (counted for the restore's line).
@@ -182,8 +194,8 @@ impl Model {
             }
             RuleAction::Native => match rejoin {
                 // Back in the stage it was in before its app quit: its stage comes in front as
-                // an app's does (`Join`), no second switch.
-                Some(r) => (Home::Stage(r.stage), r.made, true),
+                // an app's does (`Join`), no second switch. On another Desktop nothing does.
+                Some(r) => (Home::Stage(r.stage), r.made, !across),
                 None => match self.native_target(meta.pid, display) {
                     NativeTarget::Join(s) => (Home::Stage(s), false, true),
                     NativeTarget::Fresh if self.stage_is_empty(active) => (Home::Stage(active), false, false),
@@ -228,15 +240,27 @@ impl Model {
                 restore,
                 parked: false,
                 original: None,
-                space,
+                space: home_space,
                 sticky: false,
             },
         );
         if let Home::Stage(s) = home
             && let Some(stage) = self.stage_mut(s)
         {
-            stage.windows.insert(0, id);
-            stage.key = Some(id);
+            match rejoin.filter(|_| across) {
+                // On a Desktop not shown: its place among its stage's windows as at its
+                // app's quit, the stage's key window only when it was (or none is left).
+                Some(r) => {
+                    stage.windows.insert(r.z.min(stage.windows.len()), id);
+                    if r.key || stage.key.is_none() {
+                        stage.key = Some(id);
+                    }
+                }
+                None => {
+                    stage.windows.insert(0, id);
+                    stage.key = Some(id);
+                }
+            }
         }
         self.fit_window(id);
         let restore = self.windows[&id].restore;
@@ -261,9 +285,9 @@ impl Model {
                 return actions;
             }
             self.park_window(id, &mut actions);
-            self.strip_enter(space, s);
+            self.strip_enter(home_space, s);
             if let Some(slot) = rejoin.and_then(|r| r.slot) {
-                self.back_in_slot(space, s, slot);
+                self.back_in_slot(home_space, s, slot);
             }
         }
         self.normalize_slots();

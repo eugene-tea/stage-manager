@@ -5,6 +5,11 @@
 - Spaces mode: a window dragged to another Desktop in Mission Control stays there. Before, a
   card click or a Dock click within a second or two of Mission Control's close brought it
   back to the Desktop it came from.
+- Spaces mode: an app that quits and opens again within two minutes gets each window back
+  on the Desktop it was on, in the stage it was in there; when none of its windows was on
+  the Desktop shown, macOS goes to its Desktop, as for a running app. Before, such a window
+  stayed on the Desktop where the app opened, in a stage made for it there, as it still
+  does in Accessibility mode.
 
 ## 1.10.2 — 2026-12-07
 

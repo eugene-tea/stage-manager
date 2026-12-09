@@ -59,6 +59,7 @@ mod looks;
 mod mc_moves;
 mod reads;
 mod reconcile;
+mod relaunch_desktop;
 mod rest;
 mod screens;
 mod scenarios;

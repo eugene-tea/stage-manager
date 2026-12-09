@@ -279,8 +279,8 @@ window takes the app's only kept place whatever its title and frame; with severa
 and frame decide as at a restore, and where they cannot tell, nothing is guessed. The stage
 it was in takes it (in front, nothing switches; else that stage comes in front, as an
 activated app's stage does, once); a stage that went with the app's last window is made
-again with its name and number, on the Desktop where the window showed. The window keeps
-the frame its app gives it. Shift held as the app opens and a rule that places its windows
+again with its name and number, on the Desktop it was on (below; in Accessibility mode on
+the Desktop where the window showed). The window keeps the frame its app gives it. Shift held as the app opens and a rule that places its windows
 come first; `[stages] new_apps_join_current` does not (the app is back, not new). The
 finding behind it (the owner's logs, 11-24 to 12-07): two apps joined in one stage parted
 seven times in two weeks, each time within seconds of one of them quitting and opening
@@ -291,6 +291,30 @@ and was opened again 6 s later at a quite different frame. Live 12-07 (fixture w
 later is back in the stage it shared, no stage made, with that stage in front and with it in
 the strip (it comes in front once); with the key off it gets a stage of its own. Not
 measured: what Apple's Stage Manager does with a relaunched app that was in a group.
+A window that was in a stage of another Desktop goes back to that Desktop (Spaces mode,
+round relaunch-desktop; the finding, 12-09: a browser with a window in a stage on each of
+two Desktops, quit and opened again 2 s later from the first; macOS opened both windows
+there, and the second one's stage was made again on the first Desktop, the Desktop it
+lived on keeping nothing of it). macOS opens a relaunched app's windows on the Desktop
+shown; each is given back to its stage on the Desktop that stage is on, as if the app had
+not quit: onto that Desktop when its stage is in front there, hidden in it otherwise (the
+stage still there, else the one of its name there, else made again there in its place),
+and nothing comes in front there. A window held on its way in is never seen on the Desktop
+it opened on; one the hold missed is on screen there from its first frame until it is
+placed (on the bench 0 to 18 ms, up to 94 ms right after Mission Control closed), then
+gone with no motion. The app's activation at its launch is an activation like any other,
+judged once its windows are back: with a window of it in a stage of the Desktop shown,
+that stage is in front and the user stays, whichever window the app made key (when that
+is a window taken to another Desktop, the keyboard goes to its window in front here); with
+none here, macOS is taken to the Desktop of the window the app made key (the app not
+saying: the key window of its most recent stage elsewhere), that stage in front there,
+under macOS's "When switching to an application, switch to a Space with open windows for
+the application"; that setting off, the user stays and nothing here changes. It holds
+while that Desktop is still listed by the window server and on the same screen; otherwise,
+and in Accessibility mode (no public call moves a window to another Desktop), the window's
+stage is made again on the Desktop where it opened, as before. On the bench only (both
+engines, loads 1, 3 and 10); not run live. Not measured: what Apple's Stage Manager does
+with a relaunched app whose windows were on two Desktops.
 An app that saved a hidden window's corner place when it quit, and reopens the window there
 within a day, has the window put back where it was before the quit (else centered).
 
@@ -1900,6 +1924,9 @@ What a person sees change, under both engines:
   closes (round mc-desktop-move: the window server asked at the close; before, at the first
   look a second after it, and a switch in between took it back); one set to show on all Desktops is shown with every stage from the first Desktop
   change (before: from the third, in a stage of its own on each Desktop until then).
+- A window of an app opened again within two minutes of its quit goes back to the Desktop
+  its stage is on (the Spaces engine: "Windows" above; the one move of ours across
+  Desktops).
 - With several screens, a Desktop change on one screen leaves the others' stages alone.
 - After a Desktop arrives, a new window, a window moved here and a hidden window out of its
   stage are dealt with at once; before, nothing was inferred for a second.
@@ -1973,6 +2000,10 @@ screen's Desktop at once.
 - New windows are matched to rules by the title they have when they appear.
 - Windows of a relaunched app are matched to their stages by title and frame; two of one
   app with the same title and no telling frame stay in view rather than guess.
+- In Accessibility mode a window of an app opened again stays on the Desktop where macOS
+  opened it, in a stage made for it there, when its stage was on another Desktop: no public
+  call moves a window to another Desktop. In Spaces mode it goes back, but not to a
+  Desktop of another screen.
 - With "Click wallpaper: Always" (macOS's default), a wallpaper click moves every window
   aside as macOS does outside Stage Manager, where Apple's puts the stage into the strip and
   the strip stays (recorded 11-09). Only "Only in Stage Manager" gives the click to Stage

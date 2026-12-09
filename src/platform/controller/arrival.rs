@@ -1329,6 +1329,7 @@ impl Controller {
             || self.switcher_wants_fast_tick()
             || self.flip_awaited()
             || self.asks_again()
+            || self.relaunch_waits()
     }
 
     /// The WM thread's fast tick: the moves of an arrangement made at a Dock click checked
@@ -1343,6 +1344,9 @@ impl Controller {
         // An activated app that did not say its focused window: asked again when due.
         self.ask_again_step(ob);
         let now = clock::now();
+        // An app opened again, a window of it taken to another Desktop: its launch judged
+        // once its windows are back (`relaunch.rs`).
+        self.relaunch_step(ob, now);
         // ⌘Tab's switcher list gone with no key for it yet: decided after its wait; a window
         // put home for it taken back when its short cap (the key tap not hearing) ran out.
         self.switcher_fast_tick(ob, now);

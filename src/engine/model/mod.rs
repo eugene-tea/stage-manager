@@ -67,7 +67,7 @@ pub use pending::{PendingNote, Restored};
 pub use pool::NumberRef;
 pub(crate) use pool::Kin;
 pub use ops::SwitchRefused;
-pub use quit::{Closing, QuitWindow};
+pub use quit::{Closing, QuitWindow, Rejoined};
 pub use spaces::{ArrivalNote, Space, SpaceId};
 pub use stand::{AppFacts, Ask, How, Said, Stand};
 pub use strip::{ActiveCard, DockApp, StripCard, StripOptions, StripOrder};
@@ -495,6 +495,12 @@ pub struct Model {
     /// The frames of windows whose app quit, kept a day for a window it opens again in the
     /// park zone (W2, [`quit`]).
     pub(crate) quit_frames: Vec<quit::QuitFrame>,
+    /// The Desktops a relaunched app's window may be taken to, by the window server's ids:
+    /// every Desktop it lists now, when the window engine can put a window on a Desktop that
+    /// does not show; `None` when it cannot ([`Model::set_desktops_to_cross`]).
+    pub(crate) cross_desks: Option<BTreeSet<u64>>,
+    /// What the last new window of a relaunched app did ([`Model::take_rejoined`]).
+    pub(crate) rejoined: Option<quit::Rejoined>,
     /// The restore's session and mode.
     pub(crate) restore: super::restore::Restore,
     /// Windows owed their saved frame when first shown (`saved_size.rs`).
@@ -587,6 +593,8 @@ impl Model {
             quit: Vec::new(),
             quit_clock: 0,
             quit_frames: Vec::new(),
+            cross_desks: None,
+            rejoined: None,
             restore: super::restore::Restore::default(),
             owed: HashMap::new(),
             setup_frames: HashMap::new(),

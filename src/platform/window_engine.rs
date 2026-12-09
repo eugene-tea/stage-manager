@@ -286,6 +286,30 @@ pub trait WindowEngine: Send + Sync {
     /// sweep. The Corner engine: nothing (it lends nothing).
     fn let_go_moved(&self, _id: WindowId) {}
 
+    /// True when this engine can take a window to a Desktop that does not show: onto it
+    /// ([`Self::to_desktop`]), or into its hiding place for a stage of that Desktop (a
+    /// [`Self::hide`] from the Desktop [`Self::hidden_at`] noted). Asked for a window of an
+    /// app opened again within two minutes of its quit, whose stage is on another Desktop
+    /// than the one macOS opened it on (round relaunch-desktop,
+    /// [`crate::engine::model::Model::set_desktops_to_cross`]). The Corner engine: false. It
+    /// moves no window through a private call, and no public call moves a window to another
+    /// Desktop.
+    fn crosses_desktops(&self) -> bool {
+        false
+    }
+
+    /// Takes window `id`, shown or held on its way in ([`Self::about_to_show`]), onto
+    /// Desktop `desk` (the window server's id, listed now, shown or not), out of every other
+    /// Space; true when the window server lists it there and nowhere else. A move of ours
+    /// across Desktops: the one case where the model's Desktop for a window is the truth and
+    /// the window server's is stale, so the caller says so to whoever asks the window server
+    /// first (`controller/relaunch.rs`). Not for a window the model counts hidden there: its
+    /// hide takes it into its stage's hiding place. Under an engine that cannot
+    /// ([`Self::crosses_desktops`]): nothing, false. WM thread.
+    fn to_desktop(&self, _id: WindowId, _desk: u64) -> bool {
+        false
+    }
+
     /// The window server's listing of every screen's Desktops, read now
     /// (`SLSCopyManagedDisplaySpaces`: each screen's Space shown and its kind, its Desktops
     /// with their uuids), through the reads' own layer under both of our engines
