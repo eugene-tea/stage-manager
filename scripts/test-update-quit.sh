@@ -11,6 +11,10 @@
 #   3. Readied again from the kept copy, verified again and not downloaded, then the menu's
 #      Quit (`ctl debug-menu-quit`): the helper replaces the scratch copy with 99.0.0 and
 #      opens nothing.
+#   4. The old version back in place, started without automatic installs: `ctl debug-update`
+#      installs as Install and Relaunch does. The app quits, the helper swaps in 99.0.0,
+#      opens it and waits for its `ctl ping` answer (another pid, version 99.0.0); nothing
+#      is rolled back and no note is left. Then `ctl quit`, and nothing is left running.
 #
 # Manages no app (STAGE_MANAGER_ONLY names a bundle ID nothing has), in a scratch home, no
 # login item; never touches ~/Applications, the dev copy or the installed app. Refuses to run
@@ -23,7 +27,13 @@
 # with --features update-test; a path relative to this checkout, or absolute), while the fake
 # release is still this checkout's build: an old version installing a new one, as an
 # installed release does. Unset, both are this checkout's build.
+#
+# SM_KEEP_LOGS=<dir> (off by default): before the scratch folder is removed, the scratch
+# home's log files, the helper's update-result.txt if there is one, and a listing of the
+# scratch apps folder (the working folder included) are copied into <dir>.
 set -uo pipefail
+KEEP_LOGS="${SM_KEEP_LOGS:-}"
+case "$KEEP_LOGS" in "" | /*) ;; *) KEEP_LOGS="$PWD/$KEEP_LOGS" ;; esac
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
@@ -45,6 +55,11 @@ ok() { echo "  ok: $*"; PASS=$((PASS + 1)); }
 bad() { echo "  FAIL: $*" >&2; FAIL=$((FAIL + 1)); }
 check() { if eval "$1"; then ok "$2"; else bad "$2"; fi; }
 log_text() { cat "$HOME_DIR"/*.log 2>/dev/null; }
+# Whether the log holds a line matching $1. grep -c reads the whole log, so the pipe never
+# ends early (grep -q stops at the first match, and under pipefail the writer's SIGPIPE
+# then fails the check once enough of the log follows the line).
+log_has() { [ "$(log_text | grep -c -- "$1")" -gt 0 ]; }
+ping_field() { "$BIN" ctl ping 2>/dev/null | sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\).*/\1/p"; }
 version_of() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null; }
 app_pids() { pgrep -f "^$BIN( -psn_[^ ]*)?\$" || true; }
 
@@ -52,6 +67,12 @@ cleanup() {
   local code=$?
   if [ -n "$(app_pids)" ]; then "$BIN" ctl quit >/dev/null 2>&1 || true; sleep 3; fi
   pkill -f "$SCRATCH/apps/" 2>/dev/null || true
+  if [ -n "$KEEP_LOGS" ] && mkdir -p "$KEEP_LOGS"; then
+    cp -p "$HOME_DIR"/*.log "$KEEP_LOGS"/ 2>/dev/null || true
+    [ -f "$HOME_DIR/update-result.txt" ] && cp -p "$HOME_DIR/update-result.txt" "$KEEP_LOGS"/
+    ls -laR "$SCRATCH/apps" >"$KEEP_LOGS/apps-listing.txt" 2>&1 || true
+    echo "-- kept the logs in $KEEP_LOGS"
+  fi
   rm -rf "$SCRATCH"
   exit "$code"
 }
@@ -92,15 +113,16 @@ check_for_updates = true
 install_updates = true
 TOML
 
-start_app() {
+start_app() { # [manual]: without STAGE_MANAGER_UPDATE_AUTO (debug-update installs as Install and Relaunch)
   local args=(open -n "$APP")
   local k
   for k in "STAGE_MANAGER_HOME=$HOME_DIR" "STAGE_MANAGER_ONLY=dev.eugene.stagemanager.nothing" \
     "STAGE_MANAGER_NO_PROMPT=1" "STAGE_MANAGER_NO_CAPTURE=1" "STAGE_MANAGER_NO_LOGIN_ITEM=1" \
     "STAGE_MANAGER_TEST=1" "STAGE_MANAGER_UPDATE_VERSION=$NEW_VERSION" "STAGE_MANAGER_UPDATE_DMG=$DMG" \
-    "STAGE_MANAGER_UPDATE_AUTO=1" "RUST_LOG=info,stage_manager=debug,mac_app_updater=debug"; do
+    "RUST_LOG=info,stage_manager=debug,mac_app_updater=debug"; do
     args+=(--env "$k")
   done
+  [ "${1:-}" = manual ] || args+=(--env "STAGE_MANAGER_UPDATE_AUTO=1")
   "${args[@]}" || return 1
   local i
   for i in $(seq 1 60); do
@@ -133,14 +155,14 @@ start_app || { bad "the test copy did not start"; exit 1; }
 "$BIN" ctl debug-update >/dev/null
 check 'wait_log 1 "update: ready to install" 120' "the fake $NEW_VERSION is downloaded and verified"
 sleep 2
-if log_text | grep -q "update: installing; quitting first"; then
+if log_has "update: installing; quitting first"; then
   bad "the Mac had no input for 120 s, so the automatic install went at once: run again while at the Mac"
   exit 1
 fi
 "$BIN" ctl quit >/dev/null
 check 'wait_gone 30' "the app quit"
-check 'log_text | grep -q "does not install at this quit"' "the ready update did not install at ctl quit"
-check '! log_text | grep -q "installer helper started"' "no installer helper started"
+check 'log_has "does not install at this quit"' "the ready update did not install at ctl quit"
+check '! log_has "installer helper started"' "no installer helper started"
 check '[ "$(version_of "$APP")" = "$OLD_VERSION" ]' "the copy is still $OLD_VERSION"
 check '[ -d "$WORK" ]' "the staged copy is left behind"
 
@@ -149,27 +171,53 @@ start_app || { bad "the test copy did not start again"; exit 1; }
 check 'wait_log 1 "an earlier run.s downloaded update stays beside the app" 20' "the left-behind copy is kept"
 check 'wait_log 1 "checking again within the first minute" 20' "an early check is owed (test runs make no automatic checks)"
 check '[ -d "$WORK/Stage Manager.app" ]' "the staged copy is still there"
-check '! log_text | grep -q "removed a working folder"' "nothing was removed"
+check '! log_has "removed a working folder"' "nothing was removed"
 
 echo "-- 3. the user's Quit installs it, and nothing reopens"
 "$BIN" ctl debug-update >/dev/null
 check 'wait_log 2 "update: ready to install" 120' "ready again"
-check 'log_text | grep -q "the copy an earlier run staged is verified again; nothing is downloaded"' "the kept copy was verified again, not downloaded"
+check 'log_has "the copy an earlier run staged is verified again; nothing is downloaded"' "the kept copy was verified again, not downloaded"
 check '[ "$(log_text | grep -c "update: downloaded; verifying")" -eq 1 ]' "one download in all"
 sleep 2
-if log_text | grep -q "update: installing; quitting first"; then
+if log_has "update: installing; quitting first"; then
   bad "the Mac had no input for 120 s, so the automatic install went at once: run again while at the Mac"
   exit 1
 fi
 "$BIN" ctl debug-menu-quit >/dev/null
 check 'wait_gone 30' "the app quit"
-check 'log_text | grep -q "installing at the user.s Quit"' "the user's Quit installs the update"
+check 'log_has "installing at the user.s Quit"' "the user's Quit installs the update"
 check 'wait_log 1 "updater: installed" 120' "the helper installed it"
 check '[ "$(version_of "$APP")" = "$NEW_VERSION" ]' "the copy is now $NEW_VERSION"
 check '[ ! -d "$WORK" ]' "the working folder is gone"
 sleep 3
 check '[ -z "$(app_pids)" ]' "nothing reopened"
-check '! log_text | grep -q "updater: the app could not be opened"' "no reopen by bundle ID"
+check '! log_has "updater: the app could not be opened"' "no reopen by bundle ID"
+
+echo "-- 4. the old version again, Install and Relaunch: the new version opens and answers"
+rm -rf "$APP"
+SM_APP="$APP" SM_BIN="${OLD_BIN:-$NEW_BIN}" scripts/bundle.sh app || exit 1
+scripts/sign.sh "$APP" || exit 1
+check '[ "$(version_of "$APP")" = "$OLD_VERSION" ]' "the copy is $OLD_VERSION again"
+start_app manual || { bad "the old copy did not start"; exit 1; }
+OLD_PID="$(ping_field pid)"
+check '[ -n "$OLD_PID" ] && [ "$(ping_field version)" = "$OLD_VERSION" ]' "the old copy answers ($OLD_VERSION)"
+"$BIN" ctl debug-update >/dev/null
+check 'wait_log 1 "update: installing; quitting first" 120' "Install and Relaunch goes at once"
+check 'for i in $(seq 1 60); do kill -0 "$OLD_PID" 2>/dev/null || break; sleep 0.5; done; ! kill -0 "$OLD_PID" 2>/dev/null' "the old process exited"
+check 'wait_log 2 "updater: installed" 120' "the helper installed it and the new version answered it"
+check 'for i in $(seq 1 60); do [ "$(ping_field version)" = "$NEW_VERSION" ] && break; sleep 0.5; done; [ "$(ping_field version)" = "$NEW_VERSION" ]' "ctl ping answers $NEW_VERSION"
+check 'NEW_PID="$(ping_field pid)"; [ -n "$NEW_PID" ] && [ "$NEW_PID" != "$OLD_PID" ]' "from another pid than the old one"
+check '[ "$(version_of "$APP")" = "$NEW_VERSION" ]' "the copy is now $NEW_VERSION"
+check '[ ! -d "$WORK" ]' "the working folder is gone"
+check '[ ! -e "$HOME_DIR/update-result.txt" ]' "no note was left"
+check '! log_has "updater: not installed"' "nothing was rolled back"
+check '! log_has "updater: the exchange stopped part way"' "no exchange stopped part way"
+check '! log_has "updater: the app did not quit"' "the old app quit in time"
+check '! log_has "updater: stopping the new version that did not answer"' "the new version was not stopped"
+check '! log_has "updater: the app could not be opened"' "no reopen by bundle ID"
+"$BIN" ctl quit >/dev/null
+check 'wait_gone 30' "the new version quit"
+check 'for i in $(seq 1 20); do [ -z "$(pgrep -f "$SCRATCH/apps/")" ] && break; sleep 0.5; done; [ -z "$(pgrep -f "$SCRATCH/apps/")" ]' "nothing is left running"
 
 echo "-- $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

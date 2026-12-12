@@ -95,12 +95,14 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 
 **The update code is the crate `mac_app_updater` (12-12):**
 
-- **The live update run, both ways.** `scripts/test-update-quit.sh` as it is (this build
-  updates itself), and with `SM_OLD_BIN` naming a test build of 1.10.2 (that version's own
-  updater and helper install this build, as an installed release will). Neither ran yet.
-- **An old version's install that opens the new one.** The script installs at the user's
-  Quit, which opens nothing: the old helper's wait for the new version's `ctl ping` and the
-  new version's first launch after an update are not on it.
+- **The update script's two failing checks (12-12).** Both modes (this build updating
+  itself, and with `SM_OLD_BIN` a test build of 1.10.2 installing this one) passed every
+  functional check, 18 of 20; the two log checks of the exit path failed ("does not install
+  at this quit", "installing at the user's Quit"), with the 1.10.2 binary as the running copy
+  too. The checks now read the whole log (no SIGPIPE under `pipefail`); run both modes again
+  with `SM_KEEP_LOGS` and read the logs if they still fail.
+- **Step 4, the install that opens the new one** (the helper's wait for the new version's
+  `ctl ping`, the new version's first launch after an update), both modes: not run yet.
 
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**

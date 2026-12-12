@@ -277,12 +277,16 @@ topmost along the whole path, and the pointer is put back afterwards.
 fake release: a test build (`--features update-test`) runs from a scratch folder, a copy
 relabelled 99.0.0 sits on a local disk image, and the script checks that `ctl quit` installs
 nothing, the next launch keeps the left-behind copy and owes an early check, and the
-menu's Quit (`ctl debug-menu-quit`) installs 99.0.0 without reopening it. It manages no app
-and refuses to run beside a running Stage Manager; run it while at the Mac (an automatic
-install goes by itself after 120 s with no input). `SM_OLD_BIN=<binary>` bundles the copy
-that runs from an older checkout's test build (`--features update-test`) while the fake
-release stays this checkout's: an old version's own updater and helper installing a new one,
-as an installed release does.
+menu's Quit (`ctl debug-menu-quit`) installs 99.0.0 without reopening it. A fourth step puts
+the old version back and installs as Install and Relaunch does (`ctl debug-update` without
+`STAGE_MANAGER_UPDATE_AUTO`): the helper opens 99.0.0 and waits for its `ctl ping` answer,
+nothing is rolled back and no note is left. It manages no app and refuses to run beside a
+running Stage Manager; run it while at the Mac (an automatic install goes by itself after
+120 s with no input). `SM_OLD_BIN=<binary>` bundles the copy that runs from an older
+checkout's test build (`--features update-test`) while the fake release stays this
+checkout's: an old version's own updater and helper installing a new one, as an installed
+release does. `SM_KEEP_LOGS=<dir>` copies the scratch home's logs, the helper's note if any
+and a listing of the scratch apps folder into `<dir>` before the scratch folder goes.
 
 ### Measuring cost
 
