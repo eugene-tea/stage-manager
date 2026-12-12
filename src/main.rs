@@ -8,7 +8,8 @@
 //!   `log path [DATE]` prints its file.
 //! - `stage-manager --guardian <pid>` is the guardian process the app spawns at launch.
 //! - `stage-manager --update-helper <pid> <app> <staged> <version> <requirement>` installs a
-//!   verified update once the app at `pid` has quit (the app starts it; `platform::updater`).
+//!   verified update once the app at `pid` has quit (the app starts it; the crate
+//!   `mac_app_updater` installs it, `self_update` says who the app is to it).
 //! - `stage-manager config check [file] | --print-defaults | --explain <section.key> |
 //!   --reference` validates a file (errors with line numbers), prints the commented default
 //!   config, explains a key, or prints the configuration table of `docs/CONFIG.md`.
@@ -55,6 +56,8 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    stage_manager::self_update::identify();
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         #[cfg(target_os = "macos")]
@@ -75,7 +78,10 @@ fn main() -> ExitCode {
         #[cfg(target_os = "macos")]
         Some("--guardian") => stage_manager::platform::guardian::run(&args[2..]),
         #[cfg(target_os = "macos")]
-        Some("--update-helper") => stage_manager::platform::updater::run_helper(&args[2..]),
+        Some(mac_app_updater::HELPER_FLAG) => {
+            stage_manager::platform::logging::init(stage_manager::platform::logging::Process::Tool { name: "updater", echo: false });
+            mac_app_updater::updater::run_helper(&args[2..])
+        }
         #[cfg(target_os = "macos")]
         Some("probe-windows") => app::probe_windows(&args[2..]),
         #[cfg(target_os = "macos")]
@@ -503,7 +509,7 @@ mod app {
         // thread only (the signal watcher's exit installs nothing).
         stage_manager::ui::shell::install_on_quit(user_quit, ok || safety::only_ordered_out(), head_start || logout_reason);
         // An update ready to install: its helper waits for this process to exit (8C).
-        stage_manager::platform::updater::launch_pending_helper();
+        mac_app_updater::updater::launch_pending_helper();
         // A capture still in flight at exit makes macOS alert about screen access. Before the
         // counts, so the captures it waits for are in them.
         capture::quiesce(CAPTURE_QUIESCE);

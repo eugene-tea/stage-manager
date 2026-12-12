@@ -6,7 +6,7 @@
 //!
 //! Updates (8C): a newer release is offered as "Install and Relaunch / Later / Skip This
 //! Version" (or Download where this copy cannot replace itself). Install downloads and
-//! verifies it in the background (`platform::updater`), waits for a quiet moment (never
+//! verifies it in the background (`mac_app_updater::updater`), waits for a quiet moment (never
 //! mid-drag or mid-transition; an automatic install also waits for the user to be away),
 //! then quits through the app's quit path, which starts the installer helper last. A ready
 //! update also installs at the user's own Quit, without reopening the app
@@ -29,6 +29,9 @@ use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
+use mac_app_updater::install::{self, Refusal, StaleWork};
+use mac_app_updater::release::{self, Outcome, Release, Version};
+use mac_app_updater::updater::{self, PrepareError, Prepared};
 use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEvent, NSPasteboard, NSPasteboardTypeString, NSRunningApplication, NSWorkspace};
 use objc2_core_graphics::{CGDisplayIsAsleep, CGEventSource, CGEventSourceStateID, CGEventType, CGMainDisplayID};
@@ -50,10 +53,8 @@ use crate::platform::login_item::{self, Service};
 use crate::platform::native_settings::{self, RawSettings};
 use crate::platform::permissions::{self, Approval, PermissionState};
 use crate::platform::wm_thread::{WmCommand, WmHandle};
-use crate::platform::updater::{self, PrepareError, Prepared};
-use crate::platform::{capture, instance, paths, session, update_check};
-use crate::self_update::{self, Moment, QuitFacts, Refusal, StaleWork};
-use crate::updates::{self, Outcome, Release};
+use crate::platform::{capture, instance, paths, session};
+use crate::self_update::{self, Moment, QuitFacts};
 
 /// The agent notes on GitHub (the "Copy Instructions for Agents" prompt points here).
 pub const AGENTS_URL: &str = "https://github.com/eugene-tea/stage-manager/blob/HEAD/docs/AGENTS.md";
@@ -117,7 +118,7 @@ enum Install {
     /// Nothing under way.
     Idle,
     /// Downloading and verifying `version`; `by`: who started it (or joined it).
-    Preparing { version: updates::Version, by: Asker },
+    Preparing { version: Version, by: Asker },
     /// Verified and staged; waiting for a quiet moment. `told`: the wait for an unlock (or
     /// the display's wake) was logged, once per ready update.
     Ready { prepared: Prepared, by: Asker, timer: Retained<NSTimer>, told: bool },
@@ -851,7 +852,7 @@ pub fn capture_on() -> bool {
 /// earlier run left behind is owed a check).
 fn auto_check() {
     let due = with(|s| {
-        s.config.app.check_for_updates && self_update::check_due(s.left_behind, updates::due(s.state.last_update_check, now_secs()))
+        s.config.app.check_for_updates && install::check_due(s.left_behind, release::due(s.state.last_update_check, now_secs()))
     })
     .unwrap_or(false);
     if due && unattended_allowed() {
@@ -870,7 +871,7 @@ fn first_check() {
 /// once when that came already; never trusted from the old folder (it is gone, or kept for
 /// an automatic install and judged whole again before it is used).
 fn stale_work_found(found: StaleWork) {
-    if !self_update::checks_early(found) {
+    if !install::checks_early(found) {
         return;
     }
     let Some(first_done) = with(|s| {
@@ -913,7 +914,7 @@ pub fn check(by: Asker) {
     // The app's own signature is read meanwhile, off this thread (once; at launch already
     // when automatic checks are on): the answer's offer then runs no `codesign` here.
     updater::warm();
-    update_check::check(move |outcome| later(move || on_checked(serial, outcome)));
+    mac_app_updater::check::check(move |outcome| later(move || on_checked(serial, outcome)));
     let when = dispatch2::DispatchTime::try_from(CHECK_WATCHDOG).unwrap_or(dispatch2::DispatchTime::NOW);
     let _ = dispatch2::DispatchQueue::main().after(when, move || on_checked(serial, Outcome::Failed("GitHub did not answer".into())));
 }
@@ -937,11 +938,11 @@ fn on_checked(serial: u64, outcome: Outcome) {
         return;
     };
     let manual = by.asked();
-    let current = updates::current();
+    let current = release::current();
     match outcome {
         Outcome::Available(release) => {
             tracing::info!(version = %release.version, manual, "an update is available");
-            let worth = updates::worth_telling(&release, skipped.as_deref());
+            let worth = release::worth_telling(&release, skipped.as_deref());
             if !manual && worth && auto_install && updater::can_install().is_ok() {
                 // "Install updates automatically": no prompt; installed once the user is away.
                 begin_install(release, Asker::Nobody);
@@ -952,7 +953,7 @@ fn on_checked(serial: u64, outcome: Outcome) {
         Outcome::UpToDate => {
             tracing::info!(manual, "up to date");
             if manual {
-                let (title, text) = updates::up_to_date_text(&current);
+                let (title, text) = release::up_to_date_text(&current);
                 present(mtm, by, AlertSpec { key: "update", title, text, buttons: vec!["OK".into()], cancel: Some(0), warning: false, activate: true }, |_| {});
             }
         }
@@ -987,9 +988,9 @@ fn on_checked(serial: u64, outcome: Outcome) {
 
 /// The update alert's spec (also the preview's): Install and Relaunch when this copy can
 /// replace itself (`install` is `Ok`), else Download with the reason.
-pub fn offer_spec(release: &Release, current: &updates::Version, install: &Result<std::path::PathBuf, Refusal>) -> AlertSpec {
+pub fn offer_spec(release: &Release, current: &Version, install: &Result<std::path::PathBuf, Refusal>) -> AlertSpec {
     let why = install.as_ref().err().map(Refusal::sentence);
-    let (title, text) = updates::available_text(release, current, why.as_deref().map_or(Ok(()), Err));
+    let (title, text) = release::available_text(release, current, why.as_deref().map_or(Ok(self_update::INSTALL_SENTENCE), Err));
     let first = if install.is_ok() { "Install and Relaunch" } else { "Download" };
     AlertSpec {
         key: "update",
@@ -1005,7 +1006,7 @@ pub fn offer_spec(release: &Release, current: &updates::Version, install: &Resul
 /// Offers `release`. A user's check brings the alert to the front; an automatic one never
 /// takes the focus from what the user is doing (R8 V2): the alert comes up above other
 /// windows without activating the app, and keyboard focus stays where it was.
-fn offer(mtm: MainThreadMarker, release: Release, current: &updates::Version, by: Asker) {
+fn offer(mtm: MainThreadMarker, release: Release, current: &Version, by: Asker) {
     let install = updater::can_install();
     let mut spec = offer_spec(&release, current, &install);
     spec.activate = by.asked();
@@ -1028,7 +1029,7 @@ fn offer(mtm: MainThreadMarker, release: Release, current: &updates::Version, by
 }
 
 /// "Skip This Version": automatic checks stay quiet about `version` and older.
-fn skip_version(version: &updates::Version) {
+fn skip_version(version: &Version) {
     let v = version.to_string();
     tracing::info!(version = %v, "update skipped");
     later(move || {
@@ -1050,7 +1051,7 @@ pub const TEST_AUTO_ENV: &str = "STAGE_MANAGER_UPDATE_AUTO";
 #[cfg(feature = "update-test")]
 pub fn debug_install() {
     let auto = std::env::var(TEST_AUTO_ENV).is_ok_and(|v| v == "1");
-    update_check::check(move |outcome| {
+    mac_app_updater::check::check(move |outcome| {
         later(move || match outcome {
             Outcome::Available(release) => {
                 tracing::warn!(version = %release.version, auto, "debug-update: installing as Install and Relaunch (or, auto, an automatic install) does");
@@ -1108,7 +1109,7 @@ fn prepared(release: Release, result: Result<Prepared, PrepareError>) {
         return;
     };
     let asked = by.asked();
-    let current = updates::current();
+    let current = release::current();
     match result {
         Ok(prepared) => {
             let tick = RcBlock::new(|_t: NonNull<NSTimer>| install_if_quiet());
@@ -1150,7 +1151,7 @@ fn prepared(release: Release, result: Result<Prepared, PrepareError>) {
 }
 
 /// The alert when a download or verification failed: Download or OK, never Skip This Version.
-pub fn install_failed_spec(release: &Release, why: &str, current: &updates::Version, asked: bool) -> AlertSpec {
+pub fn install_failed_spec(release: &Release, why: &str, current: &Version, asked: bool) -> AlertSpec {
     AlertSpec {
         key: "update",
         title: format!("Stage Manager {} couldn't be installed", release.version),
@@ -1163,7 +1164,7 @@ pub fn install_failed_spec(release: &Release, why: &str, current: &updates::Vers
 }
 
 /// The text when a download or verification failed: why, and that nothing changed.
-pub fn install_failed_text(why: &str, current: &updates::Version) -> String {
+pub fn install_failed_text(why: &str, current: &Version) -> String {
     let mut why = why.trim().trim_end_matches('.').to_string();
     if let Some(first) = why.get(..1) {
         why = first.to_uppercase() + &why[1..];
@@ -1512,8 +1513,8 @@ mod tests {
 
     #[test]
     fn the_prompts_say_what_the_owner_asked() {
-        let r = updates::parse_release(r#"{"tag_name":"v1.1.0","html_url":"https://github.com/eugene-tea/stage-manager/releases/tag/v1.1.0"}"#).expect("parses");
-        let old = updates::Version::parse("1.0.0").expect("version");
+        let r = release::parse_release(r#"{"tag_name":"v1.1.0","html_url":"https://github.com/eugene-tea/stage-manager/releases/tag/v1.1.0"}"#).expect("parses");
+        let old = Version::parse("1.0.0").expect("version");
         let o = offer_spec(&r, &old, &Ok(PathBuf::from("/Applications/Stage Manager.app")));
         assert_eq!(o.buttons, vec!["Install and Relaunch", "Later", "Skip This Version"], "the owner's words, 10-13");
         assert_eq!(o.cancel, Some(1), "Escape is Later");

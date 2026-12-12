@@ -826,10 +826,11 @@ one-line explanation. That table drives parsing, the commented default file, `co
 
 - `src/engine`, `src/config.rs` — the pure engine and configuration: stages, rules,
   placement, Desktops, persistence, safety decisions. Unit tested.
-- `src/logbook`, `src/updates.rs`, `src/self_update.rs`, `src/app_state.rs` — the daily log,
-  update checks, update installs (what a new version must prove, the swap and its rollback)
-  and the app's own memory, also pure. `src/platform/updater.rs` downloads, verifies and
-  hands the swap to `stage-manager --update-helper` at quit.
+- `src/logbook`, `src/app_state.rs` — the daily log and the app's own memory, also pure.
+- `src/self_update.rs` — the app's side of updating itself: who the app is to the crate
+  `mac_app_updater` (which checks, downloads, verifies and hands the swap to
+  `stage-manager --update-helper` at quit), when a ready update installs, and the tests that
+  hold every name an update shares across versions.
 - `src/platform` — macOS glue: Accessibility, the window server, ScreenCaptureKit, hotkeys,
   input, displays, the WM thread, safety (registry, signals, guardian), ctl, login item.
   `src/platform/fake.rs` and `src/platform/controller/bench.rs` are test only (the bench).
