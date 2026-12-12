@@ -276,10 +276,13 @@ topmost along the whole path, and the pointer is put back afterwards.
 `scripts/test-update-quit.sh` checks an update installed at the user's Quit with a local
 fake release: a test build (`--features update-test`) runs from a scratch folder, a copy
 relabelled 99.0.0 sits on a local disk image, and the script checks that `ctl quit` installs
-nothing, the next launch removes the left-behind copy and owes an early check, and the
+nothing, the next launch keeps the left-behind copy and owes an early check, and the
 menu's Quit (`ctl debug-menu-quit`) installs 99.0.0 without reopening it. It manages no app
 and refuses to run beside a running Stage Manager; run it while at the Mac (an automatic
-install goes by itself after 120 s with no input).
+install goes by itself after 120 s with no input). `SM_OLD_BIN=<binary>` bundles the copy
+that runs from an older checkout's test build (`--features update-test`) while the fake
+release stays this checkout's: an old version's own updater and helper installing a new one,
+as an installed release does.
 
 ### Measuring cost
 

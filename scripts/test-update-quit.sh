@@ -17,6 +17,12 @@
 # beside a running Stage Manager. Needs the local signing identity (scripts/make-cert.sh).
 # An automatic install also goes by itself once the Mac had no input for 120 s: run it while
 # at the Mac (step 1 says so if that happened).
+#
+# SM_OLD_BIN=<binary> (off by default): the copy that runs, and updates itself with its own
+# updater and helper, is bundled from that binary (a test build of an older checkout, built
+# with --features update-test; a path relative to this checkout, or absolute), while the fake
+# release is still this checkout's build: an old version installing a new one, as an
+# installed release does. Unset, both are this checkout's build.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -28,6 +34,7 @@ APP="$SCRATCH/apps/Stage Manager.app"
 BIN="$APP/Contents/MacOS/stage-manager"
 WORK="$SCRATCH/apps/.Stage Manager update"
 NEW_DIR="$SCRATCH/new"
+OLD_BIN="${SM_OLD_BIN:-}"
 DMG="$SCRATCH/Stage-Manager.dmg"
 mkdir -p "$HOME_DIR" "$SCRATCH/apps" "$NEW_DIR"
 export STAGE_MANAGER_HOME="$HOME_DIR"
@@ -62,10 +69,19 @@ done
 
 echo "-- building a test copy (--features update-test) and a fake $NEW_VERSION release"
 CARGO_TARGET_DIR=target/update-test nice -n 18 cargo build --release --features update-test || exit 1
-SM_APP="$APP" SM_BIN=target/update-test/release/stage-manager scripts/bundle.sh app || exit 1
+NEW_BIN=target/update-test/release/stage-manager
+if [ -n "$OLD_BIN" ]; then
+  [ -x "$OLD_BIN" ] || { echo "error: SM_OLD_BIN is not an executable: $OLD_BIN" >&2; exit 1; }
+  echo "-- the copy that runs is bundled from $OLD_BIN; the fake release from this checkout"
+fi
+SM_APP="$APP" SM_BIN="${OLD_BIN:-$NEW_BIN}" scripts/bundle.sh app || exit 1
 scripts/sign.sh "$APP" || exit 1
 OLD_VERSION="$(version_of "$APP")"
-ditto "$APP" "$NEW_DIR/Stage Manager.app"
+if [ -n "$OLD_BIN" ]; then
+  SM_APP="$NEW_DIR/Stage Manager.app" SM_BIN="$NEW_BIN" scripts/bundle.sh app || exit 1
+else
+  ditto "$APP" "$NEW_DIR/Stage Manager.app"
+fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $NEW_VERSION" "$NEW_DIR/Stage Manager.app/Contents/Info.plist"
 scripts/sign.sh "$NEW_DIR/Stage Manager.app" || exit 1
 hdiutil create -quiet -volname "Stage Manager" -srcfolder "$NEW_DIR" -fs HFS+ -format UDZO -ov "$DMG" || exit 1
@@ -82,7 +98,7 @@ start_app() {
   for k in "STAGE_MANAGER_HOME=$HOME_DIR" "STAGE_MANAGER_ONLY=dev.eugene.stagemanager.nothing" \
     "STAGE_MANAGER_NO_PROMPT=1" "STAGE_MANAGER_NO_CAPTURE=1" "STAGE_MANAGER_NO_LOGIN_ITEM=1" \
     "STAGE_MANAGER_TEST=1" "STAGE_MANAGER_UPDATE_VERSION=$NEW_VERSION" "STAGE_MANAGER_UPDATE_DMG=$DMG" \
-    "STAGE_MANAGER_UPDATE_AUTO=1" "RUST_LOG=info,stage_manager=debug"; do
+    "STAGE_MANAGER_UPDATE_AUTO=1" "RUST_LOG=info,stage_manager=debug,mac_app_updater=debug"; do
     args+=(--env "$k")
   done
   "${args[@]}" || return 1

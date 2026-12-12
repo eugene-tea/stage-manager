@@ -93,6 +93,15 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   not shown, and the user went there) goes by the arrival's rules as before, and its app's
   entries go then (`launch_with`). Not seen in the logs.
 
+**The update code is the crate `mac_app_updater` (12-12):**
+
+- **The live update run, both ways.** `scripts/test-update-quit.sh` as it is (this build
+  updates itself), and with `SM_OLD_BIN` naming a test build of 1.10.2 (that version's own
+  updater and helper install this build, as an installed release will). Neither ran yet.
+- **An old version's install that opens the new one.** The script installs at the user's
+  Quit, which opens nothing: the old helper's wait for the new version's `ctl ping` and the
+  new version's first launch after an update are not on it.
+
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**
 
