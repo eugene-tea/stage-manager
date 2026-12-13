@@ -851,10 +851,23 @@ def ensure_something_parked():
     return check(any(w["parked"] for w in state()["windows"]), "drill setup: a window is parked")
 
 
+def parked_on_screen():
+    """True once the window server lists a fixture window where the engine under test keeps
+    hidden windows (`tucked`). The model marks a window parked before its move lands."""
+    wins, d = fixture_windows()
+    return any(tucked(w, d) for w in wins)
+
+
 def drill(name, kill, evidence):
     say(f"-- drill: {name}")
     start_app(1, extra_env={"STAGE_MANAGER_TEST": "1"})
     ensure_something_parked()
+    # The exit comes once a window is really hidden, not only marked so: a kill -9 about
+    # 150 ms after the launch came before the park landed (12-12, a busy Mac), the guardian's
+    # scan had nothing to bring back, and its watch brought the window back a moment later
+    # by another line than the drill reads.
+    check(bool(wait_until(parked_on_screen, 5, "a fixture window where hidden windows are kept")),
+          f"{name}: a window is hidden on screen before the exit")
     pid = app_pid()
     guards = guardian_pids(pid)
     kill(pid)
