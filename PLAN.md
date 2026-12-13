@@ -106,10 +106,6 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 - **Step 5, a new version that never answers** (`STAGE_MANAGER_UPDATE_NO_ANSWER`; without
   `SM_OLD_BIN` only): the helper's roll back and the app's own sentence for its note, not
   run yet.
-- **The crate 0.2.0 is not on crates.io yet.** The branch builds against a local copy (a
-  `[patch.crates-io]` outside git) and its `Cargo.lock` names 0.2.0 with no registry source:
-  not for `dev` before the crate is published. Then remove the patch, `cargo update -p
-  mac-app-updater`, and compare the registry's source with the copy built here (`diff -r`).
 - **Download after a refused update.** The failure alert offers Download for every cause;
   another app on the crate offers only OK when the update was refused (the release page has
   the same file). Undecided for Stage Manager.
