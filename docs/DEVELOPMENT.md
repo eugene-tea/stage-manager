@@ -276,10 +276,27 @@ topmost along the whole path, and the pointer is put back afterwards.
 `scripts/test-update-quit.sh` checks an update installed at the user's Quit with a local
 fake release: a test build (`--features update-test`) runs from a scratch folder, a copy
 relabelled 99.0.0 sits on a local disk image, and the script checks that `ctl quit` installs
-nothing, the next launch removes the left-behind copy and owes an early check, and the
-menu's Quit (`ctl debug-menu-quit`) installs 99.0.0 without reopening it. It manages no app
-and refuses to run beside a running Stage Manager; run it while at the Mac (an automatic
-install goes by itself after 120 s with no input).
+nothing, the next launch keeps the left-behind copy and owes an early check, and the
+menu's Quit (`ctl debug-menu-quit`) installs 99.0.0 without reopening it. A fourth step puts
+the old version back and installs as Install and Relaunch does (`ctl debug-update` without
+`STAGE_MANAGER_UPDATE_AUTO`): the helper opens 99.0.0 and waits for its `ctl ping` answer,
+nothing is rolled back and no note is left (a test build answers `ping` with its bundle's
+version, so the relabelled copy answers 99.0.0; a copy that answers another version is
+taken as not started, stopped after 45 s, and the old version comes back with a note). A
+fifth step, only without `SM_OLD_BIN`, does that on purpose: the old version again, started
+with `STAGE_MANAGER_UPDATE_NO_ANSWER`, installs as Install and Relaunch does; the helper
+opens 99.0.0, hears no answer, stops it after 45 s, puts the old version back and opens it,
+and the old version shows the helper's note in its own words (the sentence 1.10.2's helper
+wrote) and leaves no note file; `ctl quit` then ends it with the note's alert open. It
+manages no app and refuses to run beside a running Stage Manager; run it while at the Mac
+(an automatic install goes by itself after 120 s with no input). macOS shows its own
+Accessibility request for the test copy, which is signed with the local identity and was
+never given access: the test needs none, and the request can be left alone or denied.
+`SM_OLD_BIN=<binary>` bundles the copy that runs from an older
+checkout's test build (`--features update-test`) while the fake release stays this
+checkout's: an old version's own updater and helper installing a new one, as an installed
+release does. `SM_KEEP_LOGS=<dir>` copies the scratch home's logs, the helper's note if any
+and a listing of the scratch apps folder into `<dir>` before the scratch folder goes.
 
 ### Measuring cost
 
@@ -408,6 +425,7 @@ The installed app is never started with any of them, so none acts on a user's co
 | `STAGE_MANAGER_UPDATE_VERSION` | builds with `--features update-test` only | the update check offers this version instead of asking GitHub |
 | `STAGE_MANAGER_UPDATE_DMG` | builds with `--features update-test` only | an update installs from this local disk image instead of downloading one (a locally signed app then trusts its own designated requirement) |
 | `STAGE_MANAGER_UPDATE_AUTO` | builds with `--features update-test` only | `1` makes `ctl debug-update` ready the update as an automatic install (it waits for the user to be away, or installs at the user's Quit) |
+| `STAGE_MANAGER_UPDATE_NO_ANSWER` | builds with `--features update-test` only | set and not empty, the installer helper hears no `ctl ping` answer from the new version (as if it never came up): it stops it after 45 s and puts the old version back |
 | `STAGE_MANAGER_THUMBNAIL_MS` | `strip-demo` only | the demo's capture interval |
 | `STAGE_MANAGER_DEMO_LAYOUT` | `strip-demo` only | `chunks`: each app's windows in stages of 1, 2, 3 (default `native`, one stage per app) |
 | `STAGE_MANAGER_DEMO_NUMBERS` | `strip-demo` only | `1`: number badges on the cards |
@@ -826,10 +844,12 @@ one-line explanation. That table drives parsing, the commented default file, `co
 
 - `src/engine`, `src/config.rs` — the pure engine and configuration: stages, rules,
   placement, Desktops, persistence, safety decisions. Unit tested.
-- `src/logbook`, `src/updates.rs`, `src/self_update.rs`, `src/app_state.rs` — the daily log,
-  update checks, update installs (what a new version must prove, the swap and its rollback)
-  and the app's own memory, also pure. `src/platform/updater.rs` downloads, verifies and
-  hands the swap to `stage-manager --update-helper` at quit.
+- `src/logbook`, `src/app_state.rs` — the daily log and the app's own memory, also pure.
+- `src/self_update.rs` — the app's side of updating itself: who the app is to the crate
+  `mac_app_updater` (which checks, downloads, verifies and hands the swap to
+  `stage-manager --update-helper` at quit), when a ready update installs, and the tests that
+  hold every name an update shares across versions. `src/update_words.rs` — every sentence a
+  person reads about an update (the crate words nothing for a person: it gives values).
 - `src/platform` — macOS glue: Accessibility, the window server, ScreenCaptureKit, hotkeys,
   input, displays, the WM thread, safety (registry, signals, guardian), ctl, login item.
   `src/platform/fake.rs` and `src/platform/controller/bench.rs` are test only (the bench).

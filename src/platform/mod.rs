@@ -91,8 +91,6 @@ pub(crate) mod switcher_notes;
 pub(crate) mod switcher_probe;
 pub(crate) mod tap_switch;
 pub mod test_press;
-pub(crate) mod update_check;
-pub mod updater;
 pub(crate) mod wallpaper;
 pub mod window_look;
 pub mod window_engine;

@@ -565,14 +565,15 @@ impl LogLevel {
     }
 
     /// The filter directives it stands for (`RUST_LOG` syntax): other crates stay at
-    /// `info` while ours are at `debug` or `trace`.
+    /// `info` while ours are at `debug` or `trace`: the app's own code and its update code
+    /// (the crate `mac_app_updater`, Stage Manager's update code made into a crate).
     pub fn directives(self) -> &'static str {
         match self {
             Self::Error => "error",
             Self::Warn => "warn",
             Self::Info => "info",
-            Self::Debug => "info,stage_manager=debug",
-            Self::Trace => "info,stage_manager=trace",
+            Self::Debug => "info,stage_manager=debug,mac_app_updater=debug",
+            Self::Trace => "info,stage_manager=trace,mac_app_updater=trace",
         }
     }
 }
@@ -1609,7 +1610,7 @@ mod tests {
         assert_eq!(c.level.directives(), "info");
         let p = parse("[log]\nlevel = \"debug\"\ndays = 3\nmax_mb_per_day = 5\nmax_mb_total = 0\ntitles = true\n");
         assert_eq!(p.config.log, LogConfig { level: LogLevel::Debug, days: 3, max_mb_per_day: 5, max_mb_total: 1, titles: true });
-        assert_eq!(p.config.log.level.directives(), "info,stage_manager=debug");
+        assert_eq!(p.config.log.level.directives(), "info,stage_manager=debug,mac_app_updater=debug");
         assert_eq!(p.warnings.len(), 1, "max_mb_total clamped: {:?}", p.warnings);
         assert!(Config::parse("[log]\nlevel = \"loud\"\n").is_err());
     }

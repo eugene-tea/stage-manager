@@ -93,6 +93,19 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   not shown, and the user went there) goes by the arrival's rules as before, and its app's
   entries go then (`launch_with`). Not seen in the logs.
 
+**The update code is the crate `mac_app_updater` (12-12):**
+
+- **A real release's proof through the crate has not run live.** The update script's copies
+  are signed with the local identity, so the checks a Developer ID copy makes are skipped
+  there: the disk image's own signature, Gatekeeper's word that the app is notarized, the
+  Developer ID and the team. They are held by unit tests and by the code being the one
+  1.10.2 runs. A live check before the next release: a Developer ID build of this code with
+  a lower version, in a scratch folder and home and managing no app, installs the released
+  disk image from GitHub by Install and Relaunch.
+- **Download after a refused update.** The failure alert offers Download for every cause;
+  another app on the crate offers only OK when the update was refused (the release page has
+  the same file). Undecided for Stage Manager.
+
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**
 
