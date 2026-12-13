@@ -430,13 +430,6 @@ pub fn build(mtm: MainThreadMarker, spec: AlertSpec, on_button: impl Fn(usize) +
     }
     alert.layout();
     let window = alert.window();
-    // An alert's window is an NSPanel, and a panel's `hidesOnDeactivate` is true by default
-    // (it is removed from the screen when the app becomes inactive: NSWindow's
-    // documentation); the app's other panels set it false, and so does this one. It did not
-    // by itself put a free-standing alert shown while the app was in the background on
-    // screen (the test alert, a run with nobody at the Mac, 12-13: listed at layer 0 with
-    // its frame, not on screen; cause not known, PLAN).
-    window.setHidesOnDeactivate(false);
     SHOWN.with(|s| s.borrow_mut().push(Shown { id, alert, _target: Some(target), key: spec.key, sheet: None, escape }));
     window
 }

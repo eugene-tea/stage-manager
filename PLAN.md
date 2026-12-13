@@ -114,20 +114,21 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   The step now presses the alert's top margin with `debug-click` first; the safety check
   takes a press inside an alert of ours that is topmost there (`alert::shown_windows`).
   Open: the step's run, which waits on the item below.
-- **A free-standing alert shown while the app is in the background is not on screen.** Live
-  run 12-13 (`test-stages.sh alert`, nobody at the Mac, the app started by the suite and
-  never active, another app's window in front): the test alert, shown as a notice is
-  (`orderFrontRegardless`, `hidesOnDeactivate` false), was listed by the window server at
-  layer 0 with its frame and not on screen for the whole 3 s, four times out of four; the
-  press on it was refused, another app's window the topmost on screen there. With the app active the same
-  alerts show (seen 12-12). Cause not known; whether an automatic notice in real use (an
-  update found while the app is in the background) is affected is not known. The next run
-  prints, when the alert is not on screen, what AppKit says of its window and of the app
-  (`ctl debug-alert` `facts`: `isVisible`, `isOnActiveSpace`, `occlusionState`, `level`,
-  `hidesOnDeactivate`, `canHide`, `collectionBehavior`, `screen`, `alphaValue`,
-  `isMiniaturized`; the app's `isActive`, `isHidden`, `activationPolicy`; and whether
-  Apple's Stage Manager is on): on another Space, the app hidden, Apple's Stage Manager
-  holding it out of the stage in front, or none of these.
+- **The test alert of a suite run is never on screen; an alert's keys are not checked live.**
+  `scripts/test-stages.sh alert`, run 12-13 with nobody at the Mac (the app started by the
+  suite, captures off, another app's window in front), eight runs: the test alert
+  (`ctl debug-alert`, shown as a notice is, `orderFrontRegardless`) was listed by the window
+  server at layer 0 with its frame and not on screen every time, for the 3 s the step
+  waits, so its press was refused (another app's window the topmost on screen there) and no
+  key was typed. AppKit said of that window: visible, on the active Space, alpha 1, level 0,
+  not minimized, the app not hidden; `occlusionState` without its visible bit. The same with
+  `hidesOnDeactivate` false, and the same with the app the active one (opened again, its
+  Settings window up). An alert of the same code was seen on screen 12-12 in a copy launched
+  in front. Not known: why the suite's alert stays off screen, and whether a notice shown by
+  the app itself in real use (an update found while it is in the background) is on screen.
+  To settle with someone at the Mac: run the step and look (does the alert show?), then in
+  the installed app ask for an alert from the menu (Check for Updates) and press Return and
+  Escape; and have the app show a notice from the background and look.
 
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**
