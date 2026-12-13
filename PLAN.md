@@ -109,7 +109,13 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   hold the rule; nothing has run live. `scripts/test-stages.sh alert` (captures off, keys
   posted to the app's own pid only) checks a one-button alert closing by Return and by
   Escape and a two-button alert's Return and Escape, and settles whether Return really did
-  nothing before (the CHANGELOG line says it did).
+  nothing before (the CHANGELOG line says it did). Run unattended 12-12 it never reached
+  the keys: the alert was not the key window (the app is not let to the front by itself).
+  The step now presses the alert's top margin with `debug-click` first, but `debug-click`
+  refuses any point on an alert of ours: `input::path_refusal` reads our windows wider than
+  the edge tab as strip panes that let a press off a card through (pinned by
+  `a_press_on_an_alert_of_ours_is_read_through_as_a_strip_pane_is`). Open: whether the
+  safety check should know the app's own alert windows.
 
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**

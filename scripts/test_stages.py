@@ -12178,8 +12178,10 @@ def phase_alert():
     one-button alert closes by Return and, shown again, by Escape, its only button answering
     both; a two-button alert's Return answers the first button and its Escape the cancel one.
     `ctl debug-alert` shows the test alert and types each key to the app's own pid, only
-    while that alert is the key window, so no other app gets a key. No fixture, captures
-    off. The buttons' VoiceOver titles are read back unchanged (their own titles)."""
+    while that alert is the key window, so no other app gets a key; with nobody at the Mac
+    the app does not come to the front by itself, so a press (`ctl debug-click`) on the
+    alert's top margin, clear of every button (`press_at`), makes it key first. No fixture,
+    captures off. The buttons' VoiceOver titles are read back unchanged (their own titles)."""
     say("\n== alert: Return and Escape on the app's own alert ==")
     s = start_app(0, extra_env={"STAGE_MANAGER_TEST": "1"})
     if not check(s is not None, "alert: the app starts (test run)"):
@@ -12189,13 +12191,36 @@ def phase_alert():
         r = ctl("debug-alert")
         return r if r.get("ok") else None
 
+    def poll(fn, timeout):
+        """`fn()` until true or `timeout` s; the last answer either way (no timeout line)."""
+        end = time.time() + timeout
+        while True:
+            y = fn()
+            if y or time.time() >= end:
+                return y
+            time.sleep(0.2)
+
     def show(which):
         r = ctl("debug-alert", which)
         if not check(bool(r.get("ok")), f"alert {which}: shown ({r.get('error', 'ok')})"):
             return None
-        x = wait_until(lambda: (lambda y: y if y and y.get("open") and y.get("key_window") else None)(look()), 5,
-                       f"the {which}-button test alert as the key window")
-        check(x is not None, f"alert {which}: open and the key window")
+        x = poll(lambda: (lambda y: y if y and y.get("open") else None)(look()), 3)
+        if not check(x is not None, f"alert {which}: open"):
+            return None
+        if not x.get("key_window"):
+            # With nobody at the Mac the app is not let to the front by itself: a press on
+            # the alert's top margin, clear of every button, makes it key as a person's does.
+            at = x.get("press_at")
+            if not check(at is not None, f"alert {which}: a point on the alert clear of its buttons to press (frame {x.get('frame')})"):
+                return None
+            r = ctl("debug-click", f"{at['x']:.0f}", f"{at['y']:.0f}")
+            if not check(bool(r.get("ok")), f"alert {which}: debug-click pressed the alert at {at['x']:.0f},{at['y']:.0f} ({r.get('error', 'ok')})"):
+                return None
+            x = poll(lambda: (lambda y: y if y and (y.get("key_window") or not y.get("open")) else None)(look()), 3) or look() or {}
+            if not check(x.get("open") and x.get("answer") is None, f"alert {which}: the press answered nothing (open {x.get('open')}, answer {x.get('answer')})"):
+                return None
+            if not check(bool(x.get("key_window")), f"alert {which}: the key window after the press at {at['x']:.0f},{at['y']:.0f}"):
+                return None
         return x
 
     def press(which, key, want):

@@ -910,6 +910,23 @@ mod tests {
         assert!(path_refusal(&list, &across[1..], &pids, false, own, &card, &no_dock).is_some(), "a hover never is either");
     }
 
+    /// Pins what a test's press on an alert of ours meets today (round alert-return): our
+    /// windows wider than the edge tab are read as strip panes, which let a press off a card
+    /// through, so the alert does not count and what lies beneath decides: a refusal.
+    #[test]
+    fn a_press_on_an_alert_of_ours_is_read_through_as_a_strip_pane_is() {
+        let (own, fixture) = (7, 70);
+        let w = |pid: i32, layer: i64, bounds: Rect| windows::CgWindow { id: 1, pid, owner: String::new(), name: None, layer, bounds, onscreen: true, alpha: 1.0 };
+        let wallpaper = w(300, -2_147_483_624, Rect::new(0.0, 0.0, 1440.0, 900.0));
+        let no_dock = |_: &windows::CgWindow, _: Point| false;
+        let at = [Point::new(720.0, 310.0)];
+        for layer in [0, 8] {
+            let alert = w(own, layer, Rect::new(590.0, 300.0, 260.0, 150.0));
+            let refusal = path_refusal(&[alert.clone(), wallpaper.clone()], &at, &[own, fixture], true, own, &[], &no_dock);
+            assert!(refusal.is_some_and(|e| e.contains("no window at")), "layer {layer}: the alert read through, the bare desktop beneath");
+        }
+    }
+
     /// Notification Center's full-screen window over the main screen (layer 23; 11-09 14:45 it
     /// refused every card click of the suite) is looked through where the Accessibility
     /// element at the point is not its own; on a banner drawn inside it (11-09 18:0x: the

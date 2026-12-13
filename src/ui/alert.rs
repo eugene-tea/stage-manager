@@ -37,9 +37,11 @@ use objc2_app_kit::{
     NSAccessibility, NSAlert, NSAlertStyle, NSApplication, NSButton, NSEvent, NSEventMask, NSEventModifierFlags, NSModalResponse,
     NSWindow, NSWindowWillCloseNotification,
 };
-use objc2_foundation::{MainThreadMarker, NSNotification, NSNotificationCenter, NSOperationQueue, NSString};
+use objc2_foundation::{MainThreadMarker, NSNotification, NSNotificationCenter, NSOperationQueue, NSRect, NSString};
 
 use super::form::{self, ActionTarget};
+use crate::engine::geometry::{Point, Rect};
+use crate::platform::desktop;
 
 /// The code a sheet ends with when an alert under the same key replaces it (no answer).
 const ENDED_REPLACED: NSModalResponse = -1000; // NSModalResponseStop
@@ -255,7 +257,7 @@ fn escape_answered(mtm: MainThreadMarker, event: &NSEvent) -> bool {
 }
 
 /// One button of a shown alert, as a test reads it (`ctl debug-alert`).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ButtonLook {
     /// Its title.
     pub title: String,
@@ -266,17 +268,58 @@ pub struct ButtonLook {
     /// Its accessibility title and label, what VoiceOver reads.
     pub ax_title: Option<String>,
     pub ax_label: Option<String>,
+    /// Its frame on screen (global, top-left origin).
+    pub frame: Rect,
 }
 
-/// The alert shown under `key`, as a test reads it: whether its window is the key window,
-/// and its buttons in order. `None` when no alert shows under `key`.
-pub fn look(mtm: MainThreadMarker, key: &str) -> Option<(bool, Vec<ButtonLook>)> {
+/// A shown alert, as a test reads it (`ctl debug-alert`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Look {
+    /// Its window is the key window.
+    pub key_window: bool,
+    /// Its window's frame on screen (global, top-left origin).
+    pub frame: Rect,
+    /// A point inside its window clear of every button ([`clear_point`]), where a press
+    /// only makes the window key and the app active; `None` when none was found.
+    pub press_at: Option<Point>,
+    /// Its buttons, in order.
+    pub buttons: Vec<ButtonLook>,
+}
+
+/// How far in from the window's top edge [`clear_point`] presses: the margin above the
+/// alert's icon and text.
+const PRESS_INSET: f64 = 10.0;
+
+/// A point inside an alert window's `frame` that no button's frame (in `buttons`, grown by
+/// [`PRESS_INSET`]) holds: the middle of its top margin, else that margin's left or right
+/// part. Only the buttons carry an action in an alert built here (no accessory view, no
+/// suppression or help button), so a press there answers nothing.
+pub fn clear_point(frame: Rect, buttons: &[Rect]) -> Option<Point> {
+    let y = frame.y + PRESS_INSET;
+    [frame.x + frame.w / 2.0, frame.x + 2.0 * PRESS_INSET, frame.x + frame.w - 2.0 * PRESS_INSET]
+        .into_iter()
+        .map(|x| Point::new(x, y))
+        .find(|p| {
+            frame.contains(*p)
+                && !buttons.iter().any(|b| Rect::new(b.x - PRESS_INSET, b.y - PRESS_INSET, b.w + 2.0 * PRESS_INSET, b.h + 2.0 * PRESS_INSET).contains(*p))
+        })
+}
+
+/// A Cocoa screen rect in global top-left coordinates.
+fn on_screen(r: NSRect, primary_height: f64) -> Rect {
+    desktop::to_top_left(Rect::new(r.origin.x, r.origin.y, r.size.width, r.size.height), primary_height)
+}
+
+/// The alert shown under `key`, as a test reads it. `None` when no alert shows under `key`.
+pub fn look(mtm: MainThreadMarker, key: &str) -> Option<Look> {
+    let primary = desktop::primary_height(mtm);
     SHOWN.with(|s| {
         let list = s.borrow();
         let a = list.iter().find(|a| a.key == key)?;
         let window = a.alert.window();
         let key_window = NSApplication::sharedApplication(mtm).keyWindow().is_some_and(|w| std::ptr::eq(&*w, &*window));
-        let buttons = a
+        let frame = on_screen(window.frame(), primary);
+        let buttons: Vec<ButtonLook> = a
             .alert
             .buttons()
             .iter()
@@ -286,9 +329,11 @@ pub fn look(mtm: MainThreadMarker, key: &str) -> Option<(bool, Vec<ButtonLook>)>
                 escape: a.escape.as_ref().is_some_and(|e| std::ptr::eq(&**e, &*b)),
                 ax_title: b.accessibilityTitle().map(|t| t.to_string()),
                 ax_label: b.accessibilityLabel().map(|t| t.to_string()),
+                frame: on_screen(window.convertRectToScreen(b.convertRect_toView(b.bounds(), None)), primary),
             })
             .collect();
-        Some((key_window, buttons))
+        let press_at = clear_point(frame, &buttons.iter().map(|b| b.frame).collect::<Vec<_>>());
+        Some(Look { key_window, frame, press_at, buttons })
     })
 }
 
@@ -491,5 +536,21 @@ mod tests {
         assert!(!plain_escape(ESCAPE_KEY, NSEventModifierFlags::Control));
         assert!(!plain_escape(ESCAPE_KEY, NSEventModifierFlags::Option));
         assert!(!plain_escape(36, none), "Return is the button's own key");
+    }
+
+    #[test]
+    fn the_press_that_makes_an_alert_key_lands_clear_of_every_button() {
+        // An alert of 260 x 150 pt at 100,100 (top-left), OK across its bottom.
+        let frame = Rect::new(100.0, 100.0, 260.0, 150.0);
+        let ok = Rect::new(116.0, 210.0, 228.0, 28.0);
+        assert_eq!(clear_point(frame, &[ok]), Some(Point::new(230.0, 110.0)), "the middle of the top margin");
+        // A button up there (never in an alert of ours): the margin's left part, else its right.
+        let middle = Rect::new(200.0, 100.0, 60.0, 20.0);
+        assert_eq!(clear_point(frame, &[ok, middle]), Some(Point::new(120.0, 110.0)));
+        let left = Rect::new(100.0, 100.0, 40.0, 20.0);
+        assert_eq!(clear_point(frame, &[ok, middle, left]), Some(Point::new(340.0, 110.0)));
+        let right = Rect::new(320.0, 100.0, 40.0, 20.0);
+        assert_eq!(clear_point(frame, &[ok, middle, left, right]), None, "nowhere clear: no press");
+        assert_eq!(clear_point(Rect::new(0.0, 0.0, 0.0, 0.0), &[]), None, "no window");
     }
 }

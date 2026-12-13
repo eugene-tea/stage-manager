@@ -2,7 +2,10 @@
 //! kind ([`super::alert`], free-standing, the app activated) shown on demand, what it shows and
 //! which button answered it, so a live check can type Return and Escape to it and see the
 //! answer (`scripts/test-stages.sh alert`). The key itself is posted by the ctl thread, to the
-//! app's own pid, only while [`key_window`] says this alert is the key window.
+//! app's own pid, only while [`key_window`] says this alert is the key window. With nobody at
+//! the Mac an accessory app started by a test is not let to the front by `activate`, so the
+//! test makes the alert key as a person does: a press (`ctl debug-click`) at `press_at`, in
+//! the alert's top margin, where no button is.
 
 use std::cell::Cell;
 
@@ -52,17 +55,26 @@ pub fn close() {
 /// Whether the test alert shows and its window is the key window (a key posted to the app
 /// then goes to it).
 pub fn key_window(mtm: MainThreadMarker) -> bool {
-    alert::look(mtm, KEY).is_some_and(|(key, _)| key)
+    alert::look(mtm, KEY).is_some_and(|l| l.key_window)
 }
 
 /// What `ctl debug-alert` answers: whether the test alert is open and the key window, the
-/// button that answered it last, and its buttons (title, key, Escape through the monitor,
-/// VoiceOver's title and label).
+/// button that answered it last, its window's frame, the point a press makes it key at
+/// (`press_at`, clear of every button: [`alert::clear_point`]), and its buttons (title, key,
+/// Escape through the monitor, VoiceOver's title and label, frame).
 pub fn look(mtm: MainThreadMarker) -> serde_json::Value {
     let answer = ANSWER.with(Cell::get);
     match alert::look(mtm, KEY) {
-        Some((key_window, buttons)) => json!({ "ok": true, "open": true, "key_window": key_window, "answer": answer, "buttons": buttons }),
-        None => json!({ "ok": true, "open": false, "key_window": false, "answer": answer, "buttons": [] }),
+        Some(l) => json!({
+            "ok": true,
+            "open": true,
+            "key_window": l.key_window,
+            "answer": answer,
+            "frame": l.frame,
+            "press_at": l.press_at,
+            "buttons": l.buttons,
+        }),
+        None => json!({ "ok": true, "open": false, "key_window": false, "answer": answer, "frame": null, "press_at": null, "buttons": [] }),
     }
 }
 

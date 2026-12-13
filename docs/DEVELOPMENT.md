@@ -255,7 +255,9 @@ scripts/test-stages.sh alert              # by name only: an alert of the app's 
                                           # two, Return answers the first and Escape the cancel
                                           # one; each button's key and VoiceOver title read
                                           # back (`ctl debug-alert`; keys posted to the app's
-                                          # own pid only, no fixture, captures off)
+                                          # own pid only, no fixture, captures off); with
+                                          # nobody at the Mac it presses the alert's top
+                                          # margin first (`debug-click`) to make it key
 scripts/test-stages.sh spaces             # the two-Desktop check, guided (you switch Desktops)
 scripts/test-stages.sh spaces --auto      # the same, hands-free, on an unlocked idle Mac
 SM_DESKTOPS=guess scripts/test-stages.sh spaces --auto   # the same with the Desktops guessed
@@ -525,7 +527,8 @@ plays it (`switch N` plays none; `test-stages.sh key-landing`): it acts on stage
 (the topmost window at the point ours, a fixture's or the desktop itself; `test-stages.sh
 click-in-switch`). `debug-alert one|two` shows a test alert of the app's ordinary kind
 (one button, OK; or OK and Not Now, Not Now the cancel one), `debug-alert` says whether it
-is open and key, which button answered, and each button's title, key and VoiceOver title,
+is open and key, which button answered, its window's frame, a point on it clear of every
+button to press (`press_at`) and each button's title, key, VoiceOver title and frame,
 `debug-alert return|escape` types that key to the app's own pid, only while the test alert
 is the key window, and `debug-alert close` closes it (`test-stages.sh alert`). See
 `src/platform/ctl.rs`.
