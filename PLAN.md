@@ -95,14 +95,18 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 
 **The update code is the crate `mac_app_updater` (12-12):**
 
-- **The real-release check as a script, and a step of a release.** Run once by hand on
-  12-12: a Developer ID test build of this code with a lower version (1.10.1), in a scratch
-  folder and home and managing no app, checked GitHub, downloaded the released 1.10.2,
-  proved it as a release is proved (the disk image's signature, Developer ID and team,
-  notarization, a newer version), installed it by Install and Relaunch and had the released
-  app answer: 20 checks passing, no request of macOS's on screen. It is not in `scripts/`
-  yet (the signing identity comes from `CERT_NAME`, as in `make install`), and
-  `docs/RELEASING.md` does not ask for it.
+- **`scripts/test-update-release.sh` has not run.** It is the 12-12 check by hand as a
+  script (a release step in `docs/RELEASING.md`), with `STAGE_MANAGER_UPDATE_CURRENT` in
+  place of a build relabelled 1.10.1; written, not run live yet.
+- **The release check proves the release already published, never the one being made.** It
+  installs GitHub's newest release, so the new release's own disk image (its signature,
+  notarization, the stapled ticket) is checked by `make release`'s Gatekeeper step alone, and
+  an installed copy updating to it is first seen after it is published. The same script
+  could check the new disk image before it is published: `STAGE_MANAGER_UPDATE_VERSION` and
+  `STAGE_MANAGER_UPDATE_DMG` set to `make release`'s `target/release/Stage-Manager.dmg`, with
+  `STAGE_MANAGER_UPDATE_CURRENT` below it. The crate checks a disk image's signature by the
+  copy's trust whatever its source, so a Developer ID copy's proof stays strict (read in the
+  source, not run).
 - **Return on a one-button alert.** `ui::alert` sets Escape on the cancel button, and with
   one button that is its only button: Return may no longer answer it (seven alerts, among
   them the helper's note and a refused update). Not checked at a Mac.
