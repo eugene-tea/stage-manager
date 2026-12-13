@@ -95,13 +95,17 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 
 **The update code is the crate `mac_app_updater` (12-12):**
 
-- **A real release's proof through the crate has not run live.** The update script's copies
-  are signed with the local identity, so the checks a Developer ID copy makes are skipped
-  there: the disk image's own signature, Gatekeeper's word that the app is notarized, the
-  Developer ID and the team. They are held by unit tests and by the code being the one
-  1.10.2 runs. A live check before the next release: a Developer ID build of this code with
-  a lower version, in a scratch folder and home and managing no app, installs the released
-  disk image from GitHub by Install and Relaunch.
+- **The real-release check as a script, and a step of a release.** Run once by hand on
+  12-12: a Developer ID test build of this code with a lower version (1.10.1), in a scratch
+  folder and home and managing no app, checked GitHub, downloaded the released 1.10.2,
+  proved it as a release is proved (the disk image's signature, Developer ID and team,
+  notarization, a newer version), installed it by Install and Relaunch and had the released
+  app answer: 20 checks passing, no request of macOS's on screen. It is not in `scripts/`
+  yet (the signing identity comes from `CERT_NAME`, as in `make install`), and
+  `docs/RELEASING.md` does not ask for it.
+- **Return on a one-button alert.** `ui::alert` sets Escape on the cancel button, and with
+  one button that is its only button: Return may no longer answer it (seven alerts, among
+  them the helper's note and a refused update). Not checked at a Mac.
 
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**
