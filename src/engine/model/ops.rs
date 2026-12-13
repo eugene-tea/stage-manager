@@ -505,11 +505,10 @@ impl Model {
     /// `n == count + 1`, else is a no-op for a missing stage. Sending the last window out
     /// leaves the active stage empty.
     pub fn send_window(&mut self, id: WindowId, target: Target, obs: &Observation) -> Vec<Action> {
-        let mut actions = Vec::new();
+        let actions = Vec::new();
         let Some(id) = self.resolve_standard(id) else {
             return actions;
         };
-        let src = self.windows[&id].home;
         let mut space = self.windows[&id].space;
         if !self.is_shown_space(space) && self.windows[&id].sticky {
             // On every Desktop: it is on the one shown too, so it is sent from there (round
@@ -539,6 +538,16 @@ impl Model {
                 None => self.create_stage(space, Some(name)),
             },
         };
+        self.send_into(id, space, dest, false, obs)
+    }
+
+    /// The body of [`Model::send_window`]: standard window `id` of shown Space `space`, with
+    /// its children, into stage `dest` of that Space. `behind` puts it after `dest`'s windows,
+    /// whose key stays (a minimize joining its group's card, [`Model::minimize_joins`]);
+    /// otherwise it goes in front as the key window.
+    fn send_into(&mut self, id: WindowId, space: SpaceId, dest: StageId, behind: bool, obs: &Observation) -> Vec<Action> {
+        let mut actions = Vec::new();
+        let src = self.windows[&id].home;
         let src_display = self.space_display(space);
         if src == Home::Stage(dest) {
             return actions;
@@ -561,8 +570,13 @@ impl Model {
         }
         let dest_display = self.stage(dest).map_or(src_display, |s| s.display);
         if let Some(stage) = self.stage_mut(dest) {
-            stage.windows.insert(0, id);
-            stage.key = Some(id);
+            if behind {
+                stage.windows.push(id);
+                stage.key = stage.key.or(Some(id));
+            } else {
+                stage.windows.insert(0, id);
+                stage.key = Some(id);
+            }
         }
         self.set_home(id, Home::Stage(dest), dest_display);
 
@@ -857,26 +871,38 @@ impl Model {
 
     /// A minimize of a shown window (`[windows] minimize_to_strip`): instead of the Dock, the
     /// window goes to the strip as a stage of its own, as Apple's does; the view does not
-    /// switch. Its card takes the top slot and the other cards move down one, as Apple's
-    /// (recorded 11-09; in place, `[strip] order`, it takes its own place). Caught before
-    /// macOS's genie (the yellow button, ⌘M: [`crate::engine::minimize_press`]) nothing else
-    /// is needed; after it, the platform un-minimizes the window once parked. A no-op for
-    /// pinned, parked or unknown windows.
+    /// switch. With `[windows] minimize_keeps_group` (the default) a window minimized out of
+    /// a stage whose windows were minimized before it goes into their card instead, behind
+    /// them ([`Model::minimize_joins`]). Its card takes the top slot and the other cards move
+    /// down one, as Apple's (recorded 11-09; in place, `[strip] order`, it takes its own
+    /// place). Caught before macOS's genie (the yellow button, ⌘M:
+    /// [`crate::engine::minimize_press`]) nothing else is needed; after it, the platform
+    /// un-minimizes the window once parked. A no-op for pinned, parked or unknown windows.
     pub fn minimize_to_strip(&mut self, id: WindowId, obs: &Observation) -> Vec<Action> {
         let Some(id) = self.resolve_standard(id) else { return Vec::new() };
         let Some(w) = self.windows.get(&id) else { return Vec::new() };
-        if w.parked || w.home == Home::Pinned {
+        let Home::Stage(source) = w.home else { return Vec::new() };
+        if w.parked {
             return Vec::new();
         }
         let space = w.space;
-        let actions = self.send_window(id, Target::New, obs);
+        // A window on every Desktop is sent from the one shown ([`Model::send_window`]): it
+        // never joins a card.
+        let joins = if w.sticky || !self.is_shown_space(space) { None } else { self.minimize_joins(source) };
+        let actions = match joins {
+            Some(card) => self.send_into(id, space, card, true, obs),
+            None => self.send_window(id, Target::New, obs),
+        };
+        let Some(Home::Stage(stage)) = self.windows.get(&id).map(|w| w.home) else { return actions };
         if !self.options.strip.order.in_place()
-            && let Some(Home::Stage(stage)) = self.windows.get(&id).map(|w| w.home)
             && let Some(slots) = self.slots.get_mut(&space)
             && let Some(i) = slots.iter().position(|&s| s == stage)
         {
             let s = slots.remove(i);
             slots.insert(0, s);
+        }
+        if stage != source {
+            self.note_minimized(source, stage);
         }
         actions
     }

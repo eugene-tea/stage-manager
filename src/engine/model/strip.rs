@@ -491,7 +491,8 @@ impl Model {
     /// (evicting least recently used), and free room refilled with the most recent stages
     /// that are out of view. A stage whose apps are all hidden leaves its slot to the most
     /// recent stage out of view, in place, and the slot is noted for its return
-    /// ([`Model::app_unhidden`]; Apple's, measured 11-09).
+    /// ([`Model::app_unhidden`]; Apple's, measured 11-09). The cards minimizes made that are no
+    /// longer as they left them are forgotten here ([`Model::forget_changed_minimized`]).
     pub(crate) fn normalize_slots(&mut self) {
         let spaces: Vec<SpaceId> = self.spaces.iter().map(|s| s.id).collect();
         self.slots.retain(|d, _| spaces.contains(d));
@@ -556,6 +557,7 @@ impl Model {
             }
             self.slots.insert(space, slots);
         }
+        self.forget_changed_minimized();
     }
 
     /// Stage IDs in the strip's slots for a display's current Space (native order), top to

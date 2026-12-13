@@ -1721,7 +1721,8 @@ impl Controller {
     }
 
     /// Keeps the model's stage-area fitting in step with the strip, Apple's settings and
-    /// config, and its park request and `[restore] saved_size` with config.
+    /// config, and its park request, `[restore] saved_size`, `[stages]
+    /// restore_after_relaunch` and `[windows] minimize_keeps_group` with config.
     fn sync_fit(&mut self) {
         let (strip_visible, settings) = (self.strip_visible, self.settings);
         let config = self.store.config();
@@ -1736,6 +1737,7 @@ impl Controller {
             m.set_park_request(ParkRequest { inside: config.windows.park_inside, drop: config.windows.park_drop });
             m.set_saved_size(config.restore.saved_size);
             m.set_restore_after_relaunch(config.stages.restore_after_relaunch);
+            m.set_minimize_keeps_group(config.windows.minimize_keeps_group);
         }
     }
 

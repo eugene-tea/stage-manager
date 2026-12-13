@@ -37,6 +37,7 @@ pub(crate) mod desks;
 mod dock_cycle;
 mod hidden;
 mod hiding;
+mod minimize_group;
 mod ops;
 mod pending;
 mod pool;
@@ -340,6 +341,11 @@ pub struct ModelOptions {
     /// Apple's plain behaviour); by default its windows go back to the stages they were in
     /// ([`quit`]).
     pub relaunch_fresh: bool,
+    /// Every minimized window gets a card of its own (`[windows] minimize_keeps_group =
+    /// false`, Apple's as recorded for one window); by default a window minimized out of a
+    /// stage joins the card of the windows minimized out of it before ([`minimize_group`]).
+    /// The default lives in the config schema; this is its opposite, so `false` here is it.
+    pub minimize_alone: bool,
 }
 
 /// State of a desktop reveal, so a second reveal brings the stage back.
@@ -525,6 +531,9 @@ pub struct Model {
     /// Stages that left their strip slot because their apps were hidden, with that slot's
     /// index: unhidden, they come back there (`hidden.rs`).
     pub(crate) hidden_slots: HashMap<StageId, usize>,
+    /// The cards minimizes made, one per stage the windows came out of, as the last minimize
+    /// left each ([`minimize_group`]; not saved).
+    pub(crate) minimized: Vec<minimize_group::MinimizedCard>,
     /// Logical clock for stage recency.
     pub(crate) clock: u64,
     /// Next stage ID.
@@ -605,6 +614,7 @@ impl Model {
             dock: Vec::new(),
             hidden_apps: HashSet::new(),
             hidden_slots: HashMap::new(),
+            minimized: Vec::new(),
             clock: 0,
             next_stage: 1,
             desks: BTreeMap::new(),

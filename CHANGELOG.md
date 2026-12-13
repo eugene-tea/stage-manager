@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Windows minimized one after another out of the same stage now share one card, and the
+  stage comes back whole when that card is clicked. Before, each minimized window got a card
+  of its own, and the group had to be put together again by hand. It is on by default;
+  `[windows] minimize_keeps_group = false` gives every minimized window a card of its own.
 - A click on a window that is still flying into place during a stage switch now goes to that
   window. Before, it went to the desktop beneath: Finder became the active app, and when
   Finder had a window in a stage, that stage came in front and took the next keystroke.

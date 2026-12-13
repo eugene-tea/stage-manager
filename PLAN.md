@@ -141,6 +141,18 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   bar's order, and a disabled one passed over); an app that changes its menus without a new
   menu bar or a new number of menus is read again only after it relaunches.
 
+**Windows minimized out of one stage share a card (`[windows] minimize_keeps_group`,
+round minimize-group, 12-13):**
+
+- **The live step has not run:** `scripts/test-stages.sh minimize-group` (fixture windows,
+  no captures; the key on, then off), and the phase `parity`, whose second minimize now
+  joins the first one's card.
+- **Not measured: what Apple's does with the second window minimized out of a group**
+  (`scripts/probe_apple.py`; 11-09 recorded one window). If it gives each window a card of
+  its own, UX-SPEC's "Minimize" says so as a deliberate difference.
+- **Not on the bench:** no bench scenario minimizes (the genie's way reads the Dock), so the
+  two ways a minimize comes are checked by the model's tests and the live step only.
+
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**
 
