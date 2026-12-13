@@ -738,6 +738,13 @@ window-server call per Desktop (one at a time they came one by one during the op
 windows over 237 ms, and Mission Control laid them out again at each: a log, 11-19). In
 `"shown"` mode its keyboard shortcut already starts the parks; the windows go onto the
 Desktop once it is listed, and get their frames back unseen when nothing shows within 1.5 s.
+A window parked at the key and still listed at its frame then is not put home with the
+others: on the Desktop at its frame Mission Control would fly it from there, not from its
+card. It follows on its retry, 60 to 90 ms after them (`mission`, 12-02 and 12-09: 64 and
+74 ms, once in a few runs), and Mission Control lays the windows out again as it comes. The
+log's `a hidden window tried again went home` line says whether the retry found it listed
+parked with its app asked nothing (the move listed late) or asked its app again, and the
+round's `lent` line counts such windows (`tried_again`, `misses`).
 Apple's starts a hidden stage's window's flight at its strip thumbnail (Bravo at 16,280
 76x109), grows it over about 330 ms and settles it in a column on the left (28,90 188x153);
 the stage in front flies from its own frames (`scripts/probe_apple.py mission-open`, fixtures,

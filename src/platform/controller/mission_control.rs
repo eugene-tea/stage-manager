@@ -610,6 +610,8 @@ impl Controller {
                 move_ms = done.move_ms,
                 apps = done.apps,
                 first_to_last_ms,
+                tried_again = done.tried_again,
+                misses = done.misses,
                 "mission-control: lent {} windows in {} ms",
                 done.lent,
                 ms(done.took)
@@ -675,6 +677,18 @@ impl Controller {
         let homes = self.engine.home_round(&parked);
         self.spaces.mission.lends.homes_made(homes.ms, homes.calls);
         for (id, at, at_card) in homes.lent {
+            let misses = self.spaces.mission.lends.misses_of(id);
+            if misses > 0 {
+                // What the try found tells a park listed late from one the app did not make.
+                let found = parks.found.contains(&id);
+                tracing::info!(
+                    window = id.0,
+                    misses,
+                    found,
+                    "mission-control: a hidden window tried again went home: {}",
+                    if found { "listed at its park since its last try, its app not asked again" } else { "its app asked to park it again, listed there this time" }
+                );
+            }
             if let Some(pid) = pid_of(id) {
                 self.spaces.mission.lends.lent(Out { id, pid, parked: at, at_card });
             }

@@ -430,16 +430,20 @@ order of events, can still go wrong. The bench first, then the live suite
   restore_after_relaunch`, not to the empty front). After an undo the next snapshot of that Desktop
   logs a "stage switch" and counts one, though nothing switched (`seen_active` holds the
   stage that went).
-- **A live check that depends on timing (12-02: failed once in four runs; 12-09: once in
-  one).** `mission` under the Spaces engine, "every hidden window put home at once": 64 ms
-  and 74 ms (the limit is 20; 0.05 to 0.13 ms in the other runs), the windows parked at the
-  key first. The log of 12-09 has the cause: one window's park at the key did not take
-  (`a hidden window left hidden: its park did not take: listed at its frame; tried again`,
-  `retry_ms=60`), so that window was put home after its retry and the other two at once. A
-  person would see one hidden window appear in Mission Control about four frames after the
-  others, inside its opening motion. To do: either the lend waits for no retry (the window
-  is listed at its frame already: put it home with the others), or the check allows the
-  retry's 60 ms when that line is in the log.
+- **A hidden window whose park is listed late comes into Mission Control after the others
+  (Spaces engine; 12-02 and 12-09, `mission`: 64 and 74 ms first to last, once in a few
+  runs).** One window parked at the key was still listed at its frame when Mission Control
+  showed and the other two went home; it followed on its retry. Put home at once it would be
+  on the Desktop at its frame (all that is known of it then), Mission Control would fly it
+  from there instead of its card, and a move listed after that would move it inside
+  Mission Control's layout, so it stays hidden until listed parked. The live check allows
+  the retry's gap only when that line is in the log (`THE CASE`). Open: whether the window
+  server shows such a window at its park or at its frame when it is put home (the listing
+  is all a check sees, and no fixture lists a move late on demand); how long after its move
+  such a park is listed, from the `a hidden window tried again went home` line's `found`
+  (true: the retry found it parked, its app asked nothing). Should the parks be only listed
+  late, the home call could wait for them a bounded time (every window later, all together):
+  measure first how long they take, against Mission Control's opening.
 - **A handed-over window with no confident saved entry loses its own frame when the model
   meets it first (Spaces engine).** The frame an old guardian hands over stays with the taken
   watch; the model, meeting the window in the park corner before the watch's look, takes its

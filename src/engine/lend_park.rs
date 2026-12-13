@@ -207,6 +207,9 @@ pub struct Parking {
     /// Where the window server listed the window after the move (`None`: not listed, or the
     /// move was not taken): what the log says of a park that did not take.
     pub landed: Option<Rect>,
+    /// Its app was asked to move the window. False: listed at its park already (an earlier
+    /// park's move listed since: a retry's look), or judged as listed ([`Self::now`]).
+    pub asked: bool,
 }
 
 impl Parking {
@@ -219,7 +222,7 @@ impl Parking {
     /// a while ago and still hidden ([`super::lend_round`]: parked at Mission Control's key,
     /// put home once it shows): an app may have moved it since.
     pub fn now(parked: Parked, listed: Option<Rect>) -> Self {
-        Self { parked, took: listed.is_some_and(|r| parked.holds(r)), moved: listed.is_some_and(|r| !at_origin(r, parked.frame)), must: false, landed: listed }
+        Self { parked, took: listed.is_some_and(|r| parked.holds(r)), moved: listed.is_some_and(|r| !at_origin(r, parked.frame)), must: false, landed: listed, asked: false }
     }
 }
 
@@ -233,11 +236,9 @@ pub fn park(mac: &mut impl Moves, ask: ParkAsk) -> Parking {
     let parked = Parked { at: ask.at, zone: ask.zone, frame: before.unwrap_or(ask.frame), display: ask.display };
     // Listed at its park already (an earlier park's move, listed since: a retry's look): its
     // app is asked nothing.
-    let landed = match listed {
-        Some(r) if parked.holds(r) => Some(r),
-        _ => mac.move_to(ask.at),
-    };
-    Parking { parked, took: landed.is_some_and(|r| parked.holds(r)), moved: landed.is_some_and(|r| !at_origin(r, parked.frame)), must: ask.must, landed }
+    let found = listed.filter(|r| parked.holds(*r));
+    let landed = if found.is_some() { found } else { mac.move_to(ask.at) };
+    Parking { parked, took: landed.is_some_and(|r| parked.holds(r)), moved: landed.is_some_and(|r| !at_origin(r, parked.frame)), must: ask.must, landed, asked: found.is_none() }
 }
 
 /// The lend after its park, `home` saying whether the window went home. Not lent (the park
@@ -548,6 +549,13 @@ mod tests {
         let done = lend(&mut mac, Some(a));
         assert_eq!(done.owed.map(|p| p.frame), Some(frame()), "never the park as its frame");
         assert!(done.home);
+        // Its app is asked nothing (a retry's look); one listed elsewhere is asked to move.
+        let mut mac = Fake::new(a.at);
+        let p = park(&mut mac, a);
+        assert!(p.took && !p.asked && mac.calls.is_empty(), "{:?}", mac.calls);
+        let mut mac = Fake::new(frame());
+        assert!(park(&mut mac, a).asked);
+        assert!(!Parking::now(p.parked, Some(a.at)).asked, "judged as listed: nothing asked");
     }
 
     /// Listed at another size before the park (Mission Control's layout shrinks the windows

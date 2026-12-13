@@ -572,6 +572,10 @@ pub struct Desk {
     /// after its close: six apps answered their parks in ~4 ms each and all six windows were
     /// still listed at their frames 20 ms later (`engine/mission_control.rs`, the retries).
     pub lists_moves_ms: Option<f64>,
+    /// The same for one window, over [`Self::lists_moves_ms`] (live 12-09, `mission`: one
+    /// window of three parked at Mission Control's key still listed at its frame when the
+    /// others went home).
+    pub lists_moves_of: BTreeMap<u32, f64>,
     /// Windows moved whose new place is not listed yet ([`Self::lists_moves_ms`]): until when,
     /// and where they are listed until then.
     late_moves: BTreeMap<u32, (Instant, Rect)>,
@@ -821,6 +825,7 @@ impl Desk {
             tap_keys: None,
             tap_armed: false,
             lists_moves_ms: None,
+            lists_moves_of: BTreeMap::new(),
             late_moves: BTreeMap::new(),
             own_frames: BTreeMap::new(),
             flip_leads_notice: false,
@@ -1217,6 +1222,12 @@ impl Desk {
         out
     }
 
+    /// Where the window server lists window `id` now, as a scenario reads it: no read
+    /// counted, no time spent.
+    pub fn listed_now(&self, id: u32) -> Option<Rect> {
+        self.windows.get(&id).map(|w| self.listed(w).bounds)
+    }
+
     /// The windows `ids` as the window server describes them.
     pub fn describe(&mut self, ids: &[u32]) -> Vec<CgWindow> {
         self.read(|r| r.described += 1);
@@ -1416,7 +1427,7 @@ impl Desk {
         let visible = self.screens[screen].display.visible;
         let (theirs, shown) = (self.screens[screen].desktops.clone(), self.screens[screen].shown);
         let desktops: Vec<u64> = self.screens.iter().flat_map(|s| s.desktops.iter().copied()).collect();
-        let late = self.lists_moves_ms.map(|ms| clock::now() + self.at_load(ms));
+        let late = self.lists_moves_of.get(&id).copied().or(self.lists_moves_ms).map(|ms| clock::now() + self.at_load(ms));
         let listed = self.windows.get(&id).map(|w| self.listed(w).bounds);
         let Some(w) = self.windows.get_mut(&id) else { return };
         let to = Rect::new(frame.x, frame.y.min(visible.max_y() - crate::engine::corner::park::MACOS_KEEPS_TITLE), frame.w, frame.h);
