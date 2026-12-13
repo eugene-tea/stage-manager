@@ -298,6 +298,25 @@ checkout's: an old version's own updater and helper installing a new one, as an 
 release does. `SM_KEEP_LOGS=<dir>` copies the scratch home's logs, the helper's note if any
 and a listing of the scratch apps folder into `<dir>` before the scratch folder goes.
 
+`scripts/test-update-release.sh` checks what the script above cannot: a real release's proof.
+For a copy signed with the local identity the update code skips it (the copy is not strict),
+so this script needs `CERT_NAME` set to a Developer ID Application identity (its name, as
+`security find-identity -p codesigning` lists it) and refuses without one. It signs the same
+test build (`target/update-test`) with that identity, runs it from a scratch folder with
+`STAGE_MANAGER_UPDATE_CURRENT=0.0.1` (so the newest release on GitHub is newer) and nothing
+local, and `ctl debug-update` installs the newest release as Install and Relaunch does: the
+script checks that the copy proves updates strictly with its team, that GitHub offers the
+release, that the disk image is downloaded and it and the app on it are verified (the disk
+image's signature, Developer ID and team, notarization, a newer version), that the helper
+installs it and the released version answers `ctl ping` from another process, and that the
+installed copy is the release and not the test copy (Gatekeeper accepts it as a notarized
+Developer ID app, where it does not take the test copy for notarized; another build or
+commit in `ping`; another executable), whole, with no working folder, note, rollback or
+failed proof left and nothing running. When GitHub cannot be reached it says so in one line
+and exits with 2. A Developer ID copy is the installed app to macOS, so no request of
+macOS's shows. It installs the release already published, never the one being made.
+`SM_KEEP_LOGS=<dir>` as above.
+
 ### Measuring cost
 
 `scripts/measure.sh` measures what the app costs, the same way each time, under each window
@@ -426,6 +445,7 @@ The installed app is never started with any of them, so none acts on a user's co
 | `STAGE_MANAGER_UPDATE_DMG` | builds with `--features update-test` only | an update installs from this local disk image instead of downloading one (a locally signed app then trusts its own designated requirement) |
 | `STAGE_MANAGER_UPDATE_AUTO` | builds with `--features update-test` only | `1` makes `ctl debug-update` ready the update as an automatic install (it waits for the user to be away, or installs at the user's Quit) |
 | `STAGE_MANAGER_UPDATE_NO_ANSWER` | builds with `--features update-test` only | set and not empty, the installer helper hears no `ctl ping` answer from the new version (as if it never came up): it stops it after 45 s and puts the old version back |
+| `STAGE_MANAGER_UPDATE_CURRENT` | builds with `--features update-test` only | a version (X.Y.Z): the app takes itself to be it for updates, the version a release must be newer than in the check and the proof (the bundle's and `ping`'s stay the build's) |
 | `STAGE_MANAGER_THUMBNAIL_MS` | `strip-demo` only | the demo's capture interval |
 | `STAGE_MANAGER_DEMO_LAYOUT` | `strip-demo` only | `chunks`: each app's windows in stages of 1, 2, 3 (default `native`, one stage per app) |
 | `STAGE_MANAGER_DEMO_NUMBERS` | `strip-demo` only | `1`: number badges on the cards |

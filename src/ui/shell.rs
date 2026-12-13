@@ -1051,13 +1051,16 @@ pub const TEST_AUTO_ENV: &str = "STAGE_MANAGER_UPDATE_AUTO";
 #[cfg(feature = "update-test")]
 pub fn debug_install() {
     let auto = std::env::var(TEST_AUTO_ENV).is_ok_and(|v| v == "1");
+    // `current`: the version a release must be newer than (the build's, or
+    // `self_update::TEST_CURRENT_ENV`'s).
+    let current = release::current();
     mac_app_updater::check::check(move |outcome| {
         later(move || match outcome {
             Outcome::Available(release) => {
-                tracing::warn!(version = %release.version, auto, "debug-update: installing as Install and Relaunch (or, auto, an automatic install) does");
+                tracing::warn!(version = %release.version, auto, %current, "debug-update: installing as Install and Relaunch (or, auto, an automatic install) does");
                 begin_install(release, if auto { Asker::Nobody } else { Asker::User });
             }
-            other => tracing::warn!(?other, "debug-update: nothing to install"),
+            other => tracing::warn!(?other, %current, "debug-update: nothing to install"),
         })
     });
 }
