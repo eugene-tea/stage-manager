@@ -556,13 +556,20 @@ mod crate_tests {
             (failed(Cause::DiskImage, "hdiutil attach failed: corrupt image."), "Hdiutil attach failed: corrupt image."),
             (failed(Cause::Local, "no folder for the copy"), "No folder for the copy."),
             (failed(Cause::Local, "NoOwnSignature(\"codesign failed\")"), "NoOwnSignature(\"codesign failed\")."),
+        ];
+        for (text, why) in cases {
+            assert_eq!(text, format!("{why}{tail}"));
+        }
+        // A refused update: no word of downloading it from GitHub, which has the same file.
+        let refused_tail = " Nothing was changed: you still have Stage Manager 1.1.0.";
+        let refused = [
             (failed(Cause::Rejected { what: Refused::DiskImage, why: Rejection::Signature("not signed at all".into()) }, ""), "The disk image is not signed by us: not signed at all."),
             (failed(Cause::Rejected { what: Refused::App, why: Rejection::Team(Some("XYZ".into())) }, ""), "It is signed by another developer team (Some(\"XYZ\"))."),
             (failed(Cause::Rejected { what: Refused::App, why: Rejection::NotNewer("1.1.0".into()) }, ""), "Its version 1.1.0 is not newer than this one."),
             (failed(Cause::Rejected { what: Refused::StagedCopy, why: Rejection::NotDeveloperId }, ""), "The copy did not verify: it is not signed with a Developer ID."),
         ];
-        for (text, why) in cases {
-            assert_eq!(text, format!("{why}{tail}"));
+        for (text, why) in refused {
+            assert_eq!(text, format!("{why}{refused_tail}"));
         }
 
         // The helper's note, each way it left things.

@@ -101,14 +101,30 @@ pub fn failure_title(version: &Version) -> String {
     format!("Stage Manager {version} couldn't be installed")
 }
 
+/// Whether a person may fetch the release by hand after `failure`: the alert then says so and
+/// offers Download (the release page). Not for a refused update: the release page has the
+/// same file that was just refused. The one place this is decided, for the alert's text, its
+/// buttons and its click.
+pub fn may_download_instead(failure: &Failure) -> bool {
+    match failure.cause {
+        Cause::Download | Cause::DiskImage | Cause::Local => true,
+        Cause::Rejected { .. } => false,
+    }
+}
+
 /// The alert's text when a download or verification failed: why, and that nothing changed
-/// (`current` is still installed).
+/// (`current` is still installed); then, unless the update was refused, that the release can
+/// be downloaded instead.
 pub fn failure_text(failure: &Failure, current: &Version) -> String {
     let mut why = failure_reason(failure).trim().trim_end_matches('.').to_string();
     if let Some(first) = why.get(..1) {
         why = first.to_uppercase() + &why[1..];
     }
-    format!("{why}. Nothing was changed: you still have Stage Manager {current}. You can download the new version from GitHub instead.")
+    let mut text = format!("{why}. Nothing was changed: you still have Stage Manager {current}.");
+    if may_download_instead(failure) {
+        text.push_str(" You can download the new version from GitHub instead.");
+    }
+    text
 }
 
 /// The title of the alert for the helper's note.
@@ -206,6 +222,19 @@ mod tests {
             failure_reason(&failure(Cause::Rejected { what: Refused::App, why: Rejection::NoVersion }, "a word for the log")),
             "it has no version"
         );
+    }
+
+    /// A refused update is never fetched by hand (the release page has the same file); a
+    /// failed download, disk image or step on this Mac may be.
+    #[test]
+    fn only_an_update_not_refused_may_be_downloaded_instead() {
+        let may = |cause: Cause| may_download_instead(&failure(cause, "x"));
+        assert!(may(Cause::Download));
+        assert!(may(Cause::DiskImage));
+        assert!(may(Cause::Local));
+        for what in [Refused::DiskImage, Refused::App, Refused::StagedCopy] {
+            assert!(!may(Cause::Rejected { what, why: Rejection::NotNewer("1.0.0".into()) }), "{what:?}");
+        }
     }
 
     /// Each reason an update is refused, as 1.10.2 showed it. The words are held here and
