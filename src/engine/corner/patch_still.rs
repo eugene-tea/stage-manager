@@ -28,8 +28,9 @@
 //!   the icons in the corner changed, a bigger block, [`AGAIN_AFTER_TOUCH`] after a press on
 //!   the desktop or a release in the corner (a selection, a dropped icon), [`FADE`] after the
 //!   wallpaper changed or the frame the clock predicts is due, after an unlock or a wake,
-//!   else every 10 s while slivers show (30 s through ScreenCaptureKit where no icon lies
-//!   in the corner).
+//!   else on the timer while slivers show, at the pace [`super::still_pace`] gives: 10 s
+//!   (30 s through ScreenCaptureKit where no icon lies in the corner), a minute where the
+//!   wallpaper alone lies in the corner and its every change is heard.
 //!
 //! Pure: the WM thread and the patch's panel ask it with what they know.
 

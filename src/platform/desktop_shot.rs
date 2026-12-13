@@ -10,8 +10,14 @@
 //! after a press on the desktop or a release in the corner ([`touched`]), [`FADE`] after the
 //! wallpaper changed ([`wallpaper_changed`]) or the frame the clock predicts is due
 //! ([`set_frame_due`]), and once more after the screen was unlocked or the display woke, else
-//! every [`REFRESH_EVERY`] ([`refresh_every`]: less often through ScreenCaptureKit where the
-//! wallpaper alone lies in the corner).
+//! on the timer at the pace [`sp::pace`] gives (round corner-still-pace): every
+//! [`REFRESH_EVERY`] where anything in the corner can change unheard (an icon, a widget, a
+//! wallpaper that changes by itself, another app's window at the desktop's level, or any of
+//! them not known; [`REFRESH_FALLBACK`] through ScreenCaptureKit with no icon there), and
+//! only every [`REST_BACKSTOP`] where the wallpaper alone lies there and its every change is
+//! heard ([`set_wallpaper`]; the desktop-level windows in the block looked at every
+//! [`sp::DESK_EVERY`] meanwhile, [`keep_fresh`]). A pace that ends a rest takes a still at
+//! once, and the pace is logged when it changes.
 //!
 //! The corner patch draws the desktop picture from its file, so it cannot stand for a corner
 //! with icons on it ([`crate::engine::corner::corner_patch`]), and 8L2 gave such a desktop the instant
@@ -25,7 +31,8 @@
 //!
 //! A still stands for the corner ([`usable`]) only for the Desktop it was taken on (the WM
 //! thread's count of Space changes), the same display frame, the same icons in the corner
-//! ([`zone`]; when they are not known, by its age alone), and at most [`MAX_AGE`] old; an
+//! ([`zone`]; when they are not known, by its age alone), and at most as old as its pace
+//! allows ([`sp::Pace::max_age`]: [`MAX_AGE`], longer at rest); an
 //! appearance or display change drops it ([`forget`]). Quiet as every capture is: nothing is
 //! taken while captures are off, Screen Recording is missing or window captures have not
 //! worked yet ([`super::capture::desktop_may_capture`]); then a switch has no still and an
@@ -44,6 +51,7 @@ use super::{pixels, wallpaper};
 use crate::engine::geometry::Rect;
 use crate::engine::corner::park::Corner;
 use crate::engine::corner::patch_still::{self as ps, AGAIN_AFTER_TOUCH, Block, FADE, Still};
+use crate::engine::corner::still_pace::{self as sp, DeskTrack, Pace, PaceFacts, Widgets};
 use crate::engine::wallpaper as wp;
 
 /// The side (points) of the square at the display's bottom-right corner always captured: the
@@ -56,32 +64,9 @@ pub const BLOCK: f64 = crate::engine::corner::corner_patch::COVER_CAP;
 /// any cover lies inside it with room to spare.
 pub const ZONE: f64 = 640.0;
 
-/// A still this old is taken again while it is wanted: what lies in the corner can change
-/// with no cause the app hears (a widget's content, an icon's preview, label or badge, a
-/// selection made from the keyboard), and this is the longest such a change waits.
-pub const REFRESH_EVERY: Duration = Duration::from_secs(10);
-
-/// The same for a still that came through ScreenCaptureKit (about 0.4 s of the window
-/// server's time each, UX-SPEC "Window engines measured") where Finder's icons are known and
-/// none lies in the corner's [`zone`]: the wallpaper's own changes are heard (its read every
-/// 2 s, the frame the clock predicts, the appearance, a Desktop's arrival), so the timer is
-/// only the backstop there. Under [`MAX_AGE`] with a failed try and its retry to spare.
-pub const REFRESH_FALLBACK: Duration = Duration::from_secs(30);
-
-/// How old a still that came `route` may get before it is taken again with no cause, with
-/// Finder's `icons` in the corner's zone as known now (`None`: not known): [`REFRESH_EVERY`],
-/// or [`REFRESH_FALLBACK`] through ScreenCaptureKit with no icon there. A widget in the
-/// corner is not known to the app: through ScreenCaptureKit it waits the longer time.
-pub fn refresh_every(route: Way, icons: Option<&[Rect]>) -> Duration {
-    match (route, icons) {
-        (Way::ScreenCaptureKit, Some([])) => REFRESH_FALLBACK,
-        _ => REFRESH_EVERY,
-    }
-}
-
-/// A still older than this never stands for the corner (the picture may have moved on: a
-/// dynamic desktop, an icon's label).
-pub const MAX_AGE: Duration = Duration::from_secs(45);
+/// The timer's paces and the age a still may stand for the corner: the rule's
+/// ([`sp::pace`], round corner-still-pace).
+pub use sp::{MAX_AGE, REFRESH_EVERY, REFRESH_FALLBACK, REST_BACKSTOP};
 
 /// After a capture that could not be taken or failed, the next try waits this long.
 pub const RETRY: Duration = Duration::from_secs(3);
@@ -176,14 +161,14 @@ pub fn block(display: Rect, rect: Option<Rect>, corner: Corner) -> Rect {
 }
 
 /// Whether a new still is due for `key` and `region`: none yet, another Desktop, display or
-/// icons, a smaller block, as old as its way allows ([`refresh_every`]), or taken before one
-/// of the moments `again` that has come (a press on the desktop, a wallpaper change or a
-/// predicted frame change and its fade, an unlock).
-pub fn due(meta: Option<&Meta>, key: &Key, region: Rect, again: &[Instant], now: Instant) -> bool {
+/// icons, a smaller block, as old as the timer's pace `every` ([`sp::pace`]), or taken before
+/// one of the moments `again` that has come (a press on the desktop, a wallpaper change or a
+/// predicted frame change and its fade, an unlock, a rest ended).
+pub fn due(meta: Option<&Meta>, key: &Key, region: Rect, again: &[Instant], now: Instant, every: Duration) -> bool {
     let Some(m) = meta else { return true };
     m.key != *key
         || !m.region.contains_rect(&region)
-        || now.saturating_duration_since(m.taken) >= refresh_every(m.route, key.icons.as_deref())
+        || now.saturating_duration_since(m.taken) >= every
         || again.iter().any(|a| now >= *a && m.taken < *a)
 }
 
@@ -195,8 +180,9 @@ pub fn may_try(tried: Option<Instant>, failed: bool, now: Instant) -> bool {
 }
 
 /// Whether the still `meta` stands for the desktop at `rect` (global, top-left) now, for `key`
-/// (what the WM thread knows now), and how ([`Layers`]); why not.
-pub fn usable(meta: Option<&Meta>, rect: Rect, key: &Key, now: Instant) -> Result<Layers, &'static str> {
+/// (what the WM thread knows now), at most `max_age` old ([`Pace::max_age`]), and how
+/// ([`Layers`]); why not.
+pub fn usable(meta: Option<&Meta>, rect: Rect, key: &Key, now: Instant, max_age: Duration) -> Result<Layers, &'static str> {
     let m = meta.ok_or(NO_STILL)?;
     if m.key.space != key.space || m.key.display != key.display {
         return Err("the desktop's still is of another Desktop or display");
@@ -204,7 +190,7 @@ pub fn usable(meta: Option<&Meta>, rect: Rect, key: &Key, now: Instant) -> Resul
     if key.icons.is_some() && m.key.icons != key.icons {
         return Err("the desktop's icons changed since its still");
     }
-    if now.saturating_duration_since(m.taken) > MAX_AGE {
+    if now.saturating_duration_since(m.taken) > max_age {
         return Err("the desktop's still is too old");
     }
     wp::crop_px(m.region, rect, m.scale).ok_or("the desktop's still does not hold the corner")?;
@@ -321,6 +307,13 @@ struct State {
     away: bool,
     /// Finder's icons in the corner at the last still asked for ([`icons_differ`]).
     asked_icons: Option<Option<Vec<Rect>>>,
+    /// The timer's pace at the last plan with a still kept ([`set_pace`]).
+    pace: Option<Pace>,
+    /// The looks at the desktop-level windows in the block ([`sp::DeskTrack`]).
+    desk: DeskTrack,
+    /// The wallpaper's last read (main thread, [`set_wallpaper`]): when, and why what the
+    /// screen shows may change unheard (`None`: every change heard).
+    wall: Option<(Instant, Option<&'static str>)>,
 }
 
 /// Every screen's state, by its `CGDirectDisplayID` (round displays-2).
@@ -354,20 +347,90 @@ fn marks(s: &State) -> Vec<Instant> {
     s.again.iter().copied().chain(s.frame_at).collect()
 }
 
+/// What the timer's pace is decided from for `key` ([`sp::pace`]): the way the still kept
+/// came, Finder's icons in the zone, whether `widgets` show on the desktop, the looks at the
+/// desktop-level windows in the block, the wallpaper's last read.
+fn pace_facts(s: &State, key: &Key, widgets: Widgets, now: Instant) -> PaceFacts {
+    let kept = s.shot.as_ref().map(|x| &x.meta);
+    PaceFacts {
+        fallback: kept.is_some_and(|m| m.route == Way::ScreenCaptureKit),
+        icons: sp::Icons::of(key.icons.as_deref()),
+        widgets,
+        desk: s.desk.desk(kept.map(|m| m.taken), now),
+        wallpaper: sp::Wallpaper::of(s.wall, now),
+    }
+}
+
+/// Keeps the timer's `pace` (WM thread, at a plan with a still kept): a rest ended takes a
+/// still at once ([`sp::rest_ended`]: what ended it may already show in the corner), and a
+/// change is logged once (at info when the period changes, the reason alone at debug).
+fn set_pace(s: &mut State, screen: u32, pace: Pace, now: Instant) {
+    if sp::rest_ended(s.pace, pace) {
+        add_mark(s, now);
+    }
+    match s.pace {
+        Some(was) if was == pace => {}
+        Some(was) if was.every == pace.every && was.rest == pace.rest => {
+            tracing::debug!(screen, every_s = pace.every.as_secs(), rest = pace.rest, why = pace.why, "the desktop's still: the timer's pace in the park corner, for another reason");
+        }
+        _ => tracing::info!(screen, every_s = pace.every.as_secs(), rest = pace.rest, why = pace.why, "the desktop's still: the timer's pace in the park corner"),
+    }
+    s.pace = Some(pace);
+}
+
+/// The max age of `s`'s still at its pace ([`Pace::max_age`]; [`MAX_AGE`] before the first).
+fn max_age(s: &State) -> Duration {
+    s.pace.map_or(MAX_AGE, Pace::max_age)
+}
+
+/// The window server's list of what lies at the desktop's level on screen now, read into
+/// [`sp::desk_seen`] for `region` (global, top-left) of `display` (WM thread, a window list).
+fn look_at_desk(region: Rect, display: Rect) -> sp::DeskSeen {
+    super::costs::bump(super::costs::Cost::DesktopLook);
+    let own = std::process::id() as i32;
+    let listed = super::windows::on_screen_with_desktop();
+    let desk: Vec<sp::DeskWindow> = listed.iter().map(|w| desk_window(w, own)).collect();
+    sp::desk_seen(&desk, region, display)
+}
+
+/// One listed window as [`sp::desk_seen`] reads it (`own`: this process).
+fn desk_window(w: &super::windows::CgWindow, own: i32) -> sp::DeskWindow<'_> {
+    sp::DeskWindow { id: w.id, owner: &w.owner, layer: w.layer, bounds: w.bounds, onscreen: w.onscreen, ours: w.pid == own }
+}
+
 /// Keeps a still of `region` (global, top-left; [`block`]) fresh for `key` (WM thread, at every
-/// corner patch plan while the patch or a switch's cover would need it, `wants`): starts a
-/// capture when one is [`due`], none is in flight, the last try allows it ([`may_try`]), and
-/// it may be taken now (the capture gate, the Mac not at [`rest`], `safety` from the WM
-/// thread: [`ps::may_take`]).
-pub fn keep_fresh(screen: u32, key: Key, region: Rect, moment: Moment, wants: Wants, safety: Result<(), Block>, now: Instant) {
+/// corner patch plan while the patch or a switch's cover would need it, `wants`; `widgets`:
+/// whether widgets show on the desktop): starts a capture when one is [`due`] at the timer's
+/// pace ([`sp::pace`]), none is in flight, the last try allows it ([`may_try`]), and it may be
+/// taken now (the capture gate, the Mac not at [`rest`], `safety` from the WM thread:
+/// [`ps::may_take`]). While only the desktop-level windows in the block stand between the
+/// corner and its rest ([`sp::wants_desk_look`]) they are looked at every [`sp::DESK_EVERY`]
+/// (a window list, read outside the lock); a change there takes a still at once.
+#[allow(clippy::too_many_arguments)]
+pub fn keep_fresh(screen: u32, key: Key, region: Rect, moment: Moment, wants: Wants, widgets: Widgets, safety: Result<(), Block>, now: Instant) {
     if !(wants.cover || wants.patch) {
         return;
     }
+    // The capture gate first (pure and cheap): with captures off that is the reason the
+    // switch logs, whatever else holds (the scripts expect exactly it).
+    let gate = take_now(moment, wants.patch, safety);
+    let look = gate.is_ok()
+        && with_state(screen, |s| sp::wants_desk_look(&pace_facts(s, &key, widgets, now)) && s.desk.due(region, now)).unwrap_or(false);
+    let seen = look.then(|| look_at_desk(region, key.display));
     let start = with_state(screen, |s| {
         back(s, moment.locked || moment.asleep, now);
-        // The capture gate first (pure and cheap): with captures off that is the reason the
-        // switch logs, whatever else holds (the scripts expect exactly it).
-        if let Err(block) = take_now(moment, wants.patch, safety) {
+        if let Some(seen) = seen
+            && s.desk.look(seen, region, now)
+        {
+            tracing::debug!(screen, "the desktop's still: the desktop-level windows in the corner changed; a still at once");
+            add_mark(s, now);
+        }
+        // With no still kept a still is due anyway: the pace waits for one.
+        if s.shot.is_some() {
+            set_pace(s, screen, sp::pace(&pace_facts(s, &key, widgets, now)), now);
+        }
+        let every = s.pace.map_or(REFRESH_EVERY, |p| p.every);
+        if let Err(block) = gate {
             if let Block::No(why) = block {
                 s.why_none = Some(why);
             }
@@ -377,7 +440,7 @@ pub fn keep_fresh(screen: u32, key: Key, region: Rect, moment: Moment, wants: Wa
         if s.taking.is_some_and(|t| now.saturating_duration_since(t) < STALL) {
             return None;
         }
-        if !due(s.shot.as_ref().map(|x| &x.meta), &key, region, &marks(s), now) {
+        if !due(s.shot.as_ref().map(|x| &x.meta), &key, region, &marks(s), now, every) {
             return None;
         }
         if !may_try(s.tried, s.failed, now) {
@@ -417,7 +480,7 @@ pub fn for_patch(screen: u32, rect: Rect, key: &Key, moment: Moment, safety: Res
     let take = take_now(moment, true, safety);
     with_state(screen, |s| {
         let meta = s.shot.as_ref().map(|x| &x.meta);
-        let ready = match usable(meta, rect, key, now) {
+        let ready = match usable(meta, rect, key, now, max_age(s)) {
             Ok(Layers::Alone) => meta.map(|m| m.serial),
             // A still of the icons only is laid over the file's picture by a switch's cover;
             // the patch draws the file's picture then, as without one.
@@ -538,6 +601,14 @@ pub fn next_frame_mark(kept: Option<Instant>, new: Option<Instant>, now: Instant
     }
 }
 
+/// The wallpaper read (main thread, at every read of `screen`'s; `at`: when): why what the
+/// screen shows may change with no cause the read hears (`unheard`; `None`: its every change
+/// is heard, [`crate::engine::wallpaper::changes_unheard`]), for the timer's pace
+/// ([`sp::Wallpaper`]: not known once [`sp::WALL_FRESH`] old, as when the reads stop).
+pub fn set_wallpaper(screen: u32, unheard: Option<&'static str>, at: Instant) {
+    with_state(screen, |s| s.wall = Some((at, unheard)));
+}
+
 /// Since the still was last dropped (a Space, appearance, display or picture change), for
 /// [`ps::TakeFacts::since_dropped`].
 pub fn since_dropped(screen: u32, now: Instant) -> Option<Duration> {
@@ -588,7 +659,7 @@ fn arrived(screen: u32, still: DesktopStill, route: Way, key: Key, region: Rect,
 /// with `wallpaper` (whether the patch's picture holds `rect`) for a still that holds the
 /// icons only. With no still at all, why none was taken ([`decide`]).
 pub fn ready(screen: u32, rect: Rect, key: &Key, wallpaper: impl FnOnce(Rect) -> Result<(), &'static str>) -> Result<(), &'static str> {
-    let (found, why_none) = with_state(screen, |s| (usable(s.shot.as_ref().map(|x| &x.meta), rect, key, Instant::now()), s.why_none))
+    let (found, why_none) = with_state(screen, |s| (usable(s.shot.as_ref().map(|x| &x.meta), rect, key, Instant::now(), max_age(s)), s.why_none))
         .ok_or("the desktop's still is not readable")?;
     decide(found, why_none, || wallpaper(rect))
 }
@@ -646,14 +717,73 @@ pub fn forget() {
     with_every_state(forget_one);
 }
 
-/// [`forget`] for one screen's state.
+/// [`forget`] for one screen's state. The looks at the desktop-level windows start afresh
+/// too (another Desktop's may be other windows): the next is taken with the next still, so
+/// the rest goes on from it.
 fn forget_one(s: &mut State) {
     s.shot = None;
+    s.desk = DeskTrack::default();
     s.generation = s.generation.wrapping_add(1);
     s.tried = None;
     s.failed = false;
     s.dropped_at = Some(Instant::now());
     s.missing_since = None;
+}
+
+/// `stage-manager probe-desktop` (round corner-still-pace): what lies at the desktop's level
+/// on screen now, for one run to settle how a desktop widget shows in the window server's
+/// list (a window of its own with the widget's frame, or drawn inside one of the
+/// whole-display windows). Every window listed on screen below layer 0 with its owner's
+/// process name, pid, layer, frame and alpha (never a title), and the display it covers if
+/// any; for each display, what a still of each corner's block would show and whether the
+/// timer could rest on it ([`sp::desk_seen`]: the desktop's own windows only, or why not);
+/// and `StandardHideWidgets` as `com.apple.WindowManager` holds it (absent: widgets shown).
+/// Reads only: no window moves, nothing is captured.
+pub fn probe() -> serde_json::Value {
+    use serde_json::json;
+    let own = std::process::id() as i32;
+    let listed = super::windows::on_screen_with_desktop();
+    let displays = super::desktop::cg_displays();
+    let desk: Vec<sp::DeskWindow> = listed.iter().map(|w| desk_window(w, own)).collect();
+    let windows: Vec<serde_json::Value> = listed
+        .iter()
+        .filter(|w| w.layer < 0)
+        .map(|w| {
+            json!({
+                "id": w.id,
+                "pid": w.pid,
+                "owner": w.owner,
+                "ours": w.pid == own,
+                "layer": w.layer,
+                "bounds": w.bounds,
+                "onscreen": w.onscreen,
+                "alpha": w.alpha,
+                "covers_display": displays.iter().find(|(_, d)| sp::covers(w.bounds, *d)).map(|(id, _)| *id),
+            })
+        })
+        .collect();
+    let screens: Vec<serde_json::Value> = displays
+        .iter()
+        .map(|(id, frame)| {
+            let corners: Vec<serde_json::Value> = [Corner::BottomRight, Corner::BottomLeft, Corner::TopRight, Corner::TopLeft]
+                .into_iter()
+                .map(|c| {
+                    let b = block(*frame, None, c);
+                    let seen = sp::desk_seen(&desk, b, *frame);
+                    json!({ "corner": format!("{c:?}"), "block": b, "windows": seen.ids, "desktop_only": seen.other.is_none(), "other": seen.other })
+                })
+                .collect();
+            json!({ "id": id, "frame": frame, "corners": corners })
+        })
+        .collect();
+    let settings = super::native_settings::read();
+    json!({
+        "ok": true,
+        "standard_hide_widgets": settings.get("StandardHideWidgets"),
+        "desktop_owners": sp::DESKTOP_OWNERS,
+        "windows": windows,
+        "displays": screens,
+    })
 }
 
 /// The still of `screen` for `ctl state` (tests): its block, age, whether it stands alone,
@@ -670,6 +800,12 @@ pub fn status(screen: u32) -> serde_json::Value {
             "taking": s.taking.is_some(),
             "why_none": s.why_none,
             "serial": s.shot.as_ref().map(|x| x.meta.serial),
+            // The timer's pace (round corner-still-pace): its period, whether at rest, why.
+            "pace": s.pace.map(|p| serde_json::json!({ "every_s": p.every.as_secs(), "rest": p.rest, "why": p.why })),
+            // The last look at the desktop-level windows in the block: how many, and why
+            // something but the desktop's own lies there.
+            "desk": s.desk.seen().map(|d| serde_json::json!({ "windows": d.ids.len(), "other": d.other })),
+            "wallpaper": s.wall.map(|(_, why)| why.unwrap_or("every change heard")),
             // What the corner patch found at the last plan: ready (drawn from the still),
             // coming (held) or absent (the file's picture, as without Screen Recording).
             "patch": s.patch.map(|p| match p {
@@ -732,39 +868,119 @@ mod tests {
         let now = Instant::now();
         let key = Key::new(1, MAIN, Corner::BottomRight, Some(&[]));
         let region = block(MAIN, None, Corner::BottomRight);
-        assert!(due(None, &key, region, &[], now));
+        assert!(due(None, &key, region, &[], now, REFRESH_EVERY));
         let m = meta(key.clone(), now);
-        assert!(!due(Some(&m), &key, region, &[], now + Duration::from_secs(2)));
-        assert!(due(Some(&m), &key, region, &[], now + REFRESH_EVERY));
-        assert!(due(Some(&m), &Key { space: 2, ..key.clone() }, region, &[], now));
+        assert!(!due(Some(&m), &key, region, &[], now + Duration::from_secs(2), REFRESH_EVERY));
+        assert!(due(Some(&m), &key, region, &[], now + REFRESH_EVERY, REFRESH_EVERY));
+        assert!(due(Some(&m), &Key { space: 2, ..key.clone() }, region, &[], now, REFRESH_EVERY));
         let moved = Key::new(1, MAIN, Corner::BottomRight, Some(&[Rect::new(2400.0, 1300.0, 100.0, 100.0)]));
-        assert!(due(Some(&m), &moved, region, &[], now), "an icon came into the corner");
-        assert!(due(Some(&m), &key, Rect::new(2000.0, 1120.0, 560.0, 320.0), &[], now), "a bigger block");
+        assert!(due(Some(&m), &moved, region, &[], now, REFRESH_EVERY), "an icon came into the corner");
+        assert!(due(Some(&m), &key, Rect::new(2000.0, 1120.0, 560.0, 320.0), &[], now, REFRESH_EVERY), "a bigger block");
     }
 
-    /// Round desktop-still: the timer's pace follows what a still costs and what can change
-    /// unheard. The window server's still keeps 10 s everywhere; ScreenCaptureKit's rests
-    /// 30 s only where the icons are known and none lies in the corner.
+    /// Round corner-still-pace: the timer's pace is the rule's, and a still is due as old as
+    /// it; a cause takes one at once whatever the pace.
     #[test]
-    fn a_still_through_screencapturekit_rests_longer_where_the_wallpaper_alone_lies() {
-        let icon = Rect::new(2400.0, 1300.0, 100.0, 100.0);
-        assert_eq!(refresh_every(Way::WindowServer, Some(&[])), REFRESH_EVERY);
-        assert_eq!(refresh_every(Way::WindowServer, Some(&[icon])), REFRESH_EVERY);
-        assert_eq!(refresh_every(Way::ScreenCaptureKit, Some(&[])), REFRESH_FALLBACK);
-        assert_eq!(refresh_every(Way::ScreenCaptureKit, Some(&[icon])), REFRESH_EVERY, "an icon's preview or label changes unheard");
-        assert_eq!(refresh_every(Way::ScreenCaptureKit, None), REFRESH_EVERY, "the icons not known");
-        assert!(REFRESH_FALLBACK + RETRY * 2 < MAX_AGE, "a failed try and its retry before the still is too old");
+    fn a_still_is_due_at_the_timers_pace_and_at_once_for_a_cause() {
         let now = Instant::now();
         let calm = Key::new(1, MAIN, Corner::BottomRight, Some(&[]));
         let region = block(MAIN, None, Corner::BottomRight);
-        let slow = Meta { route: Way::ScreenCaptureKit, ..meta(calm.clone(), now) };
-        assert!(!due(Some(&slow), &calm, region, &[], now + REFRESH_EVERY));
-        assert!(due(Some(&slow), &calm, region, &[], now + REFRESH_FALLBACK));
-        // A cause still takes one at once, whatever the way.
+        let m = meta(calm.clone(), now);
+        assert!(!due(Some(&m), &calm, region, &[], now + REFRESH_EVERY, REST_BACKSTOP), "at rest");
+        assert!(due(Some(&m), &calm, region, &[], now + REST_BACKSTOP, REST_BACKSTOP), "the backstop");
+        assert!(!due(Some(&m), &calm, region, &[], now + REFRESH_EVERY, REFRESH_FALLBACK));
+        assert!(due(Some(&m), &calm, region, &[], now + REFRESH_FALLBACK, REFRESH_FALLBACK));
         let touch = now + Duration::from_secs(1);
-        assert!(due(Some(&slow), &calm, region, &[touch], touch));
-        let fast = meta(calm.clone(), now);
-        assert!(due(Some(&fast), &calm, region, &[], now + REFRESH_EVERY));
+        assert!(due(Some(&m), &calm, region, &[touch], touch, REST_BACKSTOP), "a press on the desktop at rest");
+        let icon = Key::new(1, MAIN, Corner::BottomRight, Some(&[Rect::new(2400.0, 1300.0, 100.0, 100.0)]));
+        assert!(due(Some(&m), &icon, region, &[], now + Duration::from_secs(1), REST_BACKSTOP), "an icon came into the corner");
+        assert!(due(Some(&m), &Key { space: 2, ..calm.clone() }, region, &[], now, REST_BACKSTOP), "a Desktop arrived");
+    }
+
+    fn calm_facts() -> PaceFacts {
+        PaceFacts { fallback: false, icons: sp::Icons::Clear, widgets: Widgets::Hidden, desk: sp::Desk::DesktopOnly, wallpaper: sp::Wallpaper::Heard }
+    }
+
+    /// A rest ended (an icon, widgets switched on, a wallpaper that changes by itself, a
+    /// window at the desktop's level in the corner) takes a still at once, however young the
+    /// one kept; a rest begun waits for its backstop.
+    #[test]
+    fn a_rest_ended_takes_a_still_at_once() {
+        let t0 = Instant::now();
+        let calm = Key::new(1, MAIN, Corner::BottomRight, Some(&[]));
+        let region = block(MAIN, None, Corner::BottomRight);
+        let mut s = State { shot: None, ..State::default() };
+        let rest = sp::pace(&calm_facts());
+        set_pace(&mut s, 1, rest, t0);
+        assert!(s.again.is_empty(), "the first pace");
+        let kept = meta(calm.clone(), t0);
+        let quick = [
+            PaceFacts { widgets: Widgets::Shown, ..calm_facts() },
+            PaceFacts { icons: sp::Icons::InZone, ..calm_facts() },
+            PaceFacts { wallpaper: sp::Wallpaper::Unheard("a shuffling wallpaper"), ..calm_facts() },
+            PaceFacts { desk: sp::Desk::Changed, ..calm_facts() },
+            PaceFacts { desk: sp::Desk::NotKnown, ..calm_facts() },
+        ];
+        for (n, f) in quick.iter().enumerate() {
+            let at = t0 + Duration::from_secs(2 + n as u64 * 100);
+            let mut s = State { pace: Some(rest), ..State::default() };
+            let p = sp::pace(f);
+            set_pace(&mut s, 1, p, at);
+            assert_eq!(s.again, vec![at], "{f:?}");
+            let young = Meta { taken: at - Duration::from_secs(1), ..kept.clone() };
+            assert!(due(Some(&young), &calm, region, &marks(&s), at, p.every), "a still at once: {f:?}");
+            // The still a moment old stands while the new one comes only if its age allows.
+            assert_eq!(max_age(&s), MAX_AGE);
+        }
+        let mut s = State { pace: Some(sp::pace(&quick[0])), ..State::default() };
+        set_pace(&mut s, 1, rest, t0);
+        assert!(s.again.is_empty(), "a rest begun: no still at once");
+        assert_eq!(max_age(&s), REST_BACKSTOP + sp::AGE_SPARE, "a still at rest stands past MAX_AGE");
+        assert_eq!(max_age(&State::default()), MAX_AGE, "before the first pace");
+    }
+
+    /// A still at rest stands for the corner past MAX_AGE, up to its pace's age; the
+    /// timer's stills as before.
+    #[test]
+    fn a_still_at_rest_stands_past_the_timers_age() {
+        let now = Instant::now();
+        let key = Key::new(1, MAIN, Corner::BottomRight, Some(&[]));
+        let m = meta(key.clone(), now);
+        let corner = Rect::new(2499.0, 1348.0, 61.0, 92.0);
+        let rest = sp::pace(&calm_facts());
+        let late = now + MAX_AGE + Duration::from_secs(5);
+        assert_eq!(usable(Some(&m), corner, &key, late, rest.max_age()), Ok(Layers::Alone));
+        assert_eq!(usable(Some(&m), corner, &key, late, MAX_AGE), Err("the desktop's still is too old"));
+        assert_eq!(usable(Some(&m), corner, &key, now + rest.max_age() + Duration::from_secs(1), rest.max_age()), Err("the desktop's still is too old"));
+    }
+
+    /// Another Desktop, picture, appearance or display: the looks start afresh with the next
+    /// still, so the rest goes on from it (no still and no pace change for the old looks).
+    #[test]
+    fn a_dropped_still_starts_the_looks_afresh() {
+        let t0 = Instant::now();
+        let region = block(MAIN, None, Corner::BottomRight);
+        let mut s = State::default();
+        s.desk.look(sp::DeskSeen { ids: vec![1, 2, 3], other: None }, region, t0);
+        assert!(!s.desk.due(region, t0 + Duration::from_secs(1)));
+        forget_one(&mut s);
+        assert!(s.desk.due(region, t0 + Duration::from_secs(1)), "looked at again before the next still");
+        assert_eq!(s.desk.desk(Some(t0), t0), sp::Desk::NotKnown);
+    }
+
+    #[test]
+    fn the_wallpaper_read_reaches_the_pace_until_it_goes_stale() {
+        let t0 = Instant::now();
+        let key = Key::new(1, MAIN, Corner::BottomRight, Some(&[]));
+        let mut s = State::default();
+        assert_eq!(pace_facts(&s, &key, Widgets::Hidden, t0).wallpaper, sp::Wallpaper::NotKnown);
+        s.wall = Some((t0, None));
+        let f = pace_facts(&s, &key, Widgets::Hidden, t0 + Duration::from_secs(2));
+        assert_eq!((f.wallpaper, f.icons, f.fallback, f.desk), (sp::Wallpaper::Heard, sp::Icons::Clear, false, sp::Desk::NotKnown));
+        assert_eq!(pace_facts(&s, &key, Widgets::Hidden, t0 + sp::WALL_FRESH * 2).wallpaper, sp::Wallpaper::NotKnown);
+        s.shot = None;
+        let none = Key::new(1, MAIN, Corner::BottomRight, None);
+        assert_eq!(pace_facts(&s, &none, Widgets::Shown, t0).icons, sp::Icons::NotKnown);
     }
 
     #[test]
@@ -801,19 +1017,19 @@ mod tests {
         let key = Key::new(1, MAIN, Corner::BottomRight, Some(&[icon]));
         let m = meta(key.clone(), now);
         let corner = Rect::new(2499.0, 1348.0, 61.0, 92.0);
-        assert_eq!(usable(Some(&m), corner, &key, now), Ok(Layers::Alone));
-        assert_eq!(usable(Some(&Meta { opaque: false, ..m.clone() }), corner, &key, now), Ok(Layers::OverWallpaper), "the icons only");
-        assert_eq!(usable(None, corner, &key, now), Err("no still of the desktop yet"));
+        assert_eq!(usable(Some(&m), corner, &key, now, MAX_AGE), Ok(Layers::Alone));
+        assert_eq!(usable(Some(&Meta { opaque: false, ..m.clone() }), corner, &key, now, MAX_AGE), Ok(Layers::OverWallpaper), "the icons only");
+        assert_eq!(usable(None, corner, &key, now, MAX_AGE), Err("no still of the desktop yet"));
         assert_eq!(
-            usable(Some(&m), corner, &Key { space: 2, ..key.clone() }, now),
+            usable(Some(&m), corner, &Key { space: 2, ..key.clone() }, now, MAX_AGE),
             Err("the desktop's still is of another Desktop or display")
         );
-        assert_eq!(usable(Some(&m), corner, &Key::new(1, MAIN, Corner::BottomRight, Some(&[])), now), Err("the desktop's icons changed since its still"));
+        assert_eq!(usable(Some(&m), corner, &Key::new(1, MAIN, Corner::BottomRight, Some(&[])), now, MAX_AGE), Err("the desktop's icons changed since its still"));
         // Icons not known now: its age alone.
-        assert_eq!(usable(Some(&m), corner, &Key::new(1, MAIN, Corner::BottomRight, None), now), Ok(Layers::Alone));
-        assert_eq!(usable(Some(&m), corner, &key, now + MAX_AGE + Duration::from_secs(1)), Err("the desktop's still is too old"));
+        assert_eq!(usable(Some(&m), corner, &Key::new(1, MAIN, Corner::BottomRight, None), now, MAX_AGE), Ok(Layers::Alone));
+        assert_eq!(usable(Some(&m), corner, &key, now + MAX_AGE + Duration::from_secs(1), MAX_AGE), Err("the desktop's still is too old"));
         let outside = Rect::new(1900.0, 1348.0, 660.0, 92.0);
-        assert_eq!(usable(Some(&m), outside, &key, now), Err("the desktop's still does not hold the corner"));
+        assert_eq!(usable(Some(&m), outside, &key, now, MAX_AGE), Err("the desktop's still does not hold the corner"));
     }
 
     #[test]
@@ -845,15 +1061,15 @@ mod tests {
         let soon = t0 + Duration::from_secs(1);
         // A press on the desktop at t0 + 1 s: due once its moment came, not before.
         let touch = soon + crate::engine::corner::patch_still::AGAIN_AFTER_TOUCH;
-        assert!(!due(Some(&m), &key, region, &[touch], soon));
-        assert!(due(Some(&m), &key, region, &[touch], touch));
+        assert!(!due(Some(&m), &key, region, &[touch], soon, REFRESH_EVERY));
+        assert!(due(Some(&m), &key, region, &[touch], touch, REFRESH_EVERY));
         // Taken after the moment: not due again for it.
         let after = meta(key.clone(), touch + Duration::from_millis(1));
-        assert!(!due(Some(&after), &key, region, &[touch], touch + Duration::from_secs(2)));
+        assert!(!due(Some(&after), &key, region, &[touch], touch + Duration::from_secs(2), REFRESH_EVERY));
         // A predicted frame change in an hour, its fade after it.
         let frame = t0 + Duration::from_secs(3600) + crate::engine::corner::patch_still::FADE;
-        assert!(!due(Some(&m), &key, region, &[frame], t0 + Duration::from_secs(5)));
-        assert!(due(Some(&m), &key, region, &[frame], frame));
+        assert!(!due(Some(&m), &key, region, &[frame], t0 + Duration::from_secs(5), REFRESH_EVERY));
+        assert!(due(Some(&m), &key, region, &[frame], frame, REFRESH_EVERY));
     }
 
     #[test]

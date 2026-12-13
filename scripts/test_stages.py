@@ -113,7 +113,9 @@ phase: a click or key press ends the restore window early). Run by name only: st
 corner patch drawn from a still of the desktop, with window captures on: a disk image of the
 test's own mounted and its icon placed under the park corner; the patch shows over it, the
 icon opens with a double click through the patch and drags out, a new still follows; the
-volume is ejected after), and away (after a simulated restart the windows saved on one Desktop and
+volume is ejected after), still-rest (attended runs only, captures on: the still of the corner
+rests where the wallpaper alone lies there, and a disk image's icon put under the corner
+brings a still at once and the timer back; see `phase_still_rest`), and away (after a simulated restart the windows saved on one Desktop and
 shown on another are named in the restore's line, titles hashed, and nowhere else; an old
 config's `[stages] restore_notice` loads without a warning; hands off the Mac, as in
 restore; see `phase_away`).
@@ -6146,13 +6148,18 @@ def still_compare_check(label, what):
 def still_pace_check(label):
     """Round desktop-still: with a sliver showing and nothing touched, the next still comes
     the same way as the kept one and by that way alone (`costs`): the window server's with no
-    still asked of ScreenCaptureKit (10 s at most), or with SM_STILL=sck ScreenCaptureKit's
-    (30 s at most with no icon in the corner, 10 s with one)."""
+    still asked of ScreenCaptureKit, or with SM_STILL=sck ScreenCaptureKit's. It comes within
+    the timer's pace as `desktop_still.pace` gives it (round corner-still-pace: 10 s, 30 s
+    through ScreenCaptureKit with no icon in the corner, 60 s at rest where the wallpaper
+    alone lies there)."""
     s0 = state()
     c0, serial = s0.get("costs") or {}, (s0.get("desktop_still") or {}).get("serial")
+    pace = (s0.get("desktop_still") or {}).get("pace") or {}
+    every = pace.get("every_s") or (30 if STILL_SCK else 10)
+    say(f"    the timer's pace: every {every} s{' (at rest)' if pace.get('rest') else ''}: {pace.get('why')}")
     t0 = time.time()
     fresh = wait_until(lambda: (lambda x: x if (x.get("desktop_still") or {}).get("serial") not in (None, serial) else None)(state()),
-                       38 if STILL_SCK else 16, "the next still of the desktop")
+                       every + 8, "the next still of the desktop")
     c1 = (fresh or state()).get("costs") or {}
     fast = c1.get("desktop_stills_fast", 0) - c0.get("desktop_stills_fast", 0)
     sck = c1.get("desktop_stills_sck", 0) - c0.get("desktop_stills_sck", 0)
@@ -6163,6 +6170,167 @@ def still_pace_check(label):
         check(fresh is not None and fast >= 1 and sck == 0,
               f"{label}: at rest the next still is the window server's alone, no listing ({fast} window server, {sck} ScreenCaptureKit; "
               f"one asked of ScreenCaptureKit is a proof again: the wallpaper or an icon changed)")
+
+
+STILL_REST_S = float(os.environ.get("SM_STILL_REST_S", "50"))
+
+
+def still_now(s=None):
+    """`ctl state`'s `desktop_still` (the main screen's)."""
+    return (s or state()).get("desktop_still") or {}
+
+
+def stills_taken(s):
+    """Stills of the desktop asked for since the launch (`costs.desktop_stills`)."""
+    return (s.get("costs") or {}).get("desktop_stills") or 0
+
+
+def wait_next_still(serial, timeout, what):
+    """The state once a still other than `serial` is kept, or None after `timeout` s."""
+    return wait_until(lambda: (lambda x: x if still_now(x).get("serial") not in (None, serial) else None)(state()), timeout, what)
+
+
+def still_rest_span(label, span):
+    """Untouched for `span` s right after a still: no still of the desktop is taken (the
+    backstop is 60 s), the pace stays at rest, and the patch still draws the still kept,
+    past the 45 s a still on the timer may stand. True when it held."""
+    s0 = state()
+    c0, serial = stills_taken(s0), still_now(s0).get("serial")
+    time.sleep(span)
+    s1 = state()
+    taken, ds = stills_taken(s1) - c0, still_now(s1)
+    age = (ds.get("age_ms") or 0) / 1000.0
+    say(f"    {span:.0f} s at rest: {taken} stills taken, the still kept {age:.0f} s old, the patch {ds.get('patch')}, pace {ds.get('pace')}")
+    ok = check(taken == 0 and ds.get("serial") == serial, f"{label}: no still of the desktop for {span:.0f} s at rest ({taken} taken)")
+    check((ds.get("pace") or {}).get("rest") is True, f"{label}: the pace is still the rest ({ds.get('pace')})")
+    check(ds.get("patch") == "ready" and patch_plan(s1).get("still") == serial,
+          f"{label}: the patch draws the still kept, {age:.0f} s old ({ds.get('patch')}, plan {patch_plan(s1)})")
+    return ok
+
+
+def phase_still_rest():
+    """Round corner-still-pace: the still of the desktop in the park corner rests where the
+    wallpaper alone lies there. ATTENDED RUNS ONLY: window captures are on (as in the still
+    phase), and an unattended run must not raise macOS's screen-capture alert. With a fixture
+    window parked and nothing in the corner but the wallpaper, `desktop_still.pace` comes to
+    rest (a backstop of 60 s) and, right after a still, no still is taken for SM_STILL_REST_S
+    seconds (50) untouched, the patch drawing the still kept past the timer's 45 s. Then the
+    test's own disk image (made in the test's home, never a file of the owner's Desktop) is
+    mounted and its icon moved under the corner with Finder's `desktop position`, as in the
+    still phase: a still follows at once (within the plan after the app reads the icon), the
+    pace is the timer's 10 s for the icon, and the next still comes within it. The image
+    ejected, the rest comes back and no still is taken for 30 s. Needs widgets hidden on the
+    desktop (`StandardHideWidgets` 1): with them shown the timer keeps its pace by design,
+    which is checked, and the rest is skipped; SM_STILL_REST_HIDE_WIDGETS=1 sets the value for
+    the phase and puts the old one back after (com.apple.WindowManager, restored whatever
+    happens). A wallpaper that changes by itself (a shuffle, an aerial, a dynamic picture by
+    the clock) or a desktop icon of the owner's in the corner keeps the timer too: skipped
+    with the app's reason. Run by name only."""
+    say("\n== still-rest: no still of the desktop on the timer where the wallpaper alone lies in the corner ==")
+    old_hide = wm_default("StandardHideWidgets")
+    wrote = False
+    name = f"SM Fixture Icon {os.getpid()}"
+    dmg = os.path.join(HOME, "icon-rest.dmg")
+    mount = None
+    try:
+        if old_hide != "1" and os.environ.get("SM_STILL_REST_HIDE_WIDGETS") == "1":
+            r = subprocess.run(["defaults", "write", "com.apple.WindowManager", "StandardHideWidgets", "-int", "1"], capture_output=True, text=True)
+            wrote = check(r.returncode == 0, f"still-rest: widgets hidden on the desktop for the phase ({r.stderr.strip() or 'ok'})")
+        stop_app()
+        stop_fixture()
+        p = os.path.join(HOME, "state.json")
+        if os.path.exists(p):
+            os.remove(p)
+        start_fixture(2)
+        s = start_app(2, extra_env={"STAGE_MANAGER_TEST": "1"}, capture=True)
+        if not check(s is not None, "still-rest: app up with captures on"):
+            return
+        t = by_title(s)
+        do("send", 2, t["Fixture 1"]["id"])
+        ready = wait_until(lambda: (lambda x: x if still_now(x).get("patch") == "ready"
+                                    and patch_plan(x).get("show") and patch_plan(x).get("still") is not None else None)(state()),
+                           20, "the corner patch drawn from a still of the desktop")
+        if not check(ready is not None, f"still-rest: the patch is drawn from a still ({still_now()})"):
+            return
+        if wm_default("StandardHideWidgets") != "1":
+            time.sleep(12)
+            pace = still_now().get("pace") or {}
+            check(pace.get("rest") is False and "widgets" in (pace.get("why") or ""),
+                  f"still-rest: widgets shown on the desktop keep the timer ({pace})")
+            skip("still-rest: the rest", "widgets are shown on the desktop (StandardHideWidgets); SM_STILL_REST_HIDE_WIDGETS=1 hides them for the phase")
+            return
+        rested = wait_until(lambda: (lambda x: x if (still_now(x).get("pace") or {}).get("rest") else None)(state()), 30, "the timer at rest")
+        if rested is None:
+            pace = still_now().get("pace") or {}
+            why = pace.get("why") or ""
+            if any(w in why for w in ("wallpaper", "picture", "shuffl", "aerial", "video", "clock", "icon")):
+                skip("still-rest: the rest", f"the app keeps the timer here: {why}")
+            else:
+                check(False, f"still-rest: the timer comes to rest with the wallpaper alone in the corner ({pace}; desk {still_now().get('desk')})")
+            return
+        say(f"    at rest: {still_now(rested).get('pace')}; desk {still_now(rested).get('desk')}; wallpaper {still_now(rested).get('wallpaper')}")
+        check(wait_next_still(still_now(rested).get("serial"), 70, "the backstop's still") is not None, "still-rest: the backstop takes a still within its minute")
+        still_rest_span("still-rest", STILL_REST_S)
+
+        say("-- a desktop icon put under the corner: a still at once, the timer back")
+        rect = patch_plan(state()).get("show") or patch_plan(ready)["show"]
+        display = ready["display"]["frame"]
+        r = subprocess.run(["hdiutil", "create", "-ov", "-size", "2m", "-fs", "HFS+", "-volname", name, dmg], capture_output=True, text=True)
+        if not check(r.returncode == 0, f"still-rest: a disk image made ({r.stderr.strip() or 'ok'})"):
+            return
+        r = subprocess.run(["hdiutil", "attach", dmg], capture_output=True, text=True)
+        mount = next((ln.split("\t")[-1].strip() for ln in r.stdout.splitlines() if "/Volumes/" in ln), None)
+        if not check(mount is not None, f"still-rest: the disk image mounted ({r.stderr.strip() or mount})"):
+            return
+        before = [tuple(i.values()) for i in still_now().get("icons") or []]
+
+        def new_icon():
+            fresh = [i for i in still_now().get("icons") or [] if tuple(i.values()) not in before]
+            return fresh[0] if len(fresh) == 1 else None
+
+        if wait_until(lambda: name in (finder_script("get name of every disk") or ""), 10, "Finder listing the disk image") is None:
+            skip("still-rest: an icon in the corner", "Finder does not list the disk image, or did not answer (the permission to control Finder)")
+            return
+        s_before = state()
+        serial = still_now(s_before).get("serial")
+        want = (display["x"] + display["w"] - 40, rect["y"] + rect["h"] / 2)
+        if finder_script(f'set desktop position of disk "{name}" to {{{want[0]:.0f}, {want[1]:.0f}}}') is None:
+            skip("still-rest: an icon in the corner", "Finder did not move the disk image's icon (are disks shown on the desktop?)")
+            return
+        icon = wait_until(new_icon, 8, "the app reading the icon")
+        seen_at = time.time()
+        if icon is None or not intersect(icon_image(icon), {"x": display["x"] + display["w"] - 640, "y": display["y"] + display["h"] - 640, "w": 640, "h": 640}):
+            skip("still-rest: an icon in the corner", f"the app read no icon in the corner's zone ({icon}; Sort By or Snap to Grid?)")
+            return
+        fresh = wait_next_still(serial, 4, "a still for the icon")
+        took = time.time() - seen_at
+        check(fresh is not None, f"still-rest: an icon come into the corner takes a still at once ({took:.1f} s after the app read it)")
+        pace = still_now().get("pace") or {}
+        check(pace.get("rest") is False and pace.get("every_s") == 10 and "icon" in (pace.get("why") or ""),
+              f"still-rest: an icon in the corner puts the timer back to 10 s ({pace})")
+        serial = still_now().get("serial")
+        check(wait_next_still(serial, 16, "the timer's next still") is not None, "still-rest: with the icon there the next still comes within 10 s")
+
+        say("-- the icon gone: the rest again")
+        subprocess.run(["hdiutil", "detach", mount, "-force"], capture_output=True)
+        mount = None
+        gone = wait_until(lambda: True if new_icon() is None else None, 10, "the icon gone from the app's read")
+        check(gone is not None, "still-rest: the icon ejected is gone from the app's read")
+        rested = wait_until(lambda: (lambda x: x if (still_now(x).get("pace") or {}).get("rest") else None)(state()), 30, "the timer at rest again")
+        if check(rested is not None, f"still-rest: the timer rests again once the icon left ({still_now().get('pace')})"):
+            still_rest_span("still-rest, the icon gone", 30)
+    finally:
+        if mount:
+            finder_script(f'close (every Finder window whose name is "{name}")')
+            subprocess.run(["hdiutil", "detach", mount, "-force"], capture_output=True)
+        if os.path.exists(dmg):
+            os.remove(dmg)
+        if wrote:
+            back = (["defaults", "delete", "com.apple.WindowManager", "StandardHideWidgets"] if old_hide is None
+                    else ["defaults", "write", "com.apple.WindowManager", "StandardHideWidgets", "-int", old_hide])
+            r = subprocess.run(back, capture_output=True, text=True)
+            check(r.returncode == 0 and wm_default("StandardHideWidgets") == old_hide,
+                  f"still-rest: StandardHideWidgets put back as it was ({old_hide}; {r.stderr.strip() or 'ok'})")
 
 
 def phase_still():
@@ -12192,7 +12360,7 @@ def main():
             {"visible": phase_visible, "m3": phase_m3, "safety": phase_safety, "m4": phase_m4, "m6": phase_m6, "strip": phase_strip,
              "native": phase_native, "relaunch": phase_relaunch, "dock-cycle": phase_dock_cycle, "parity": phase_parity, "motion": phase_motion, "slots": phase_slots,
              "expose": phase_expose, "capture": phase_capture, "restore": phase_restore, "raise": phase_raise,
-             "park": phase_park, "kept": phase_kept, "offscreen": phase_offscreen, "enhanced": phase_enhanced, "stale": phase_stale, "handles": phase_handles, "tabs": phase_tabs, "still": phase_still, "away": phase_away,
+             "park": phase_park, "kept": phase_kept, "offscreen": phase_offscreen, "enhanced": phase_enhanced, "stale": phase_stale, "handles": phase_handles, "tabs": phase_tabs, "still": phase_still, "still-rest": phase_still_rest, "away": phase_away,
              "glass": phase_glass, "cards": phase_cards, "displays": phase_displays, "screens": phase_screens, "crop": phase_crop, "behave": phase_behave, "engine": phase_engine, "reads": phase_reads, "rest": phase_rest,
              "launch": phase_launch, "landing": phase_landing, "landing-abort": phase_landing_abort, "landing-order": phase_landing_order, "landing-merge": phase_landing_merge,
              "cmdtab-probe": phase_cmdtab_probe, "edgeflat": phase_edgeflat, "panel": phase_panel,

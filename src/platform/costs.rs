@@ -13,6 +13,9 @@
 //! - `desktop_stills_fast`: stills of the desktop the window server's own call took, no
 //!   listing ([`super::desktop_fast`]); `desktop_stills_sck`: stills asked of ScreenCaptureKit
 //!   (a listing and a screenshot each: the fallback, and the first still's proof).
+//! - `desktop_looks`: looks at the desktop-level windows in the park corner while only they
+//!   stand between the still and its rest (a window list each, counted in `window_lists`
+//!   too; [`crate::engine::corner::still_pace`]).
 //! - `wallpaper_reads`: the desktop picture asked of NSWorkspace ([`super::wallpaper`]).
 //! - `lock_polls`: the login session asked whether the screen is locked ([`super::session`]).
 //! - `tap_events`: events through our event taps, the inert slivers', the minimize's and
@@ -48,6 +51,8 @@ pub enum Cost {
     DesktopStillFast,
     /// A still of the desktop asked of ScreenCaptureKit.
     DesktopStillSck,
+    /// A look at the desktop-level windows in the park corner, for the still's rest.
+    DesktopLook,
     /// A desktop picture read.
     WallpaperRead,
     /// The screen lock asked.
@@ -65,7 +70,7 @@ pub enum Cost {
 }
 
 /// Every cost, in the order `ctl state` prints them.
-pub const ALL: [Cost; 14] = [
+pub const ALL: [Cost; 15] = [
     Cost::WindowList,
     Cost::LaunchServices,
     Cost::DockRead,
@@ -73,6 +78,7 @@ pub const ALL: [Cost; 14] = [
     Cost::DesktopStill,
     Cost::DesktopStillFast,
     Cost::DesktopStillSck,
+    Cost::DesktopLook,
     Cost::WallpaperRead,
     Cost::LockPoll,
     Cost::TapEvent,
@@ -93,6 +99,7 @@ impl Cost {
             Cost::DesktopStill => "desktop_stills",
             Cost::DesktopStillFast => "desktop_stills_fast",
             Cost::DesktopStillSck => "desktop_stills_sck",
+            Cost::DesktopLook => "desktop_looks",
             Cost::WallpaperRead => "wallpaper_reads",
             Cost::LockPoll => "lock_polls",
             Cost::TapEvent => "tap_events",
