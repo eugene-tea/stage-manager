@@ -1314,7 +1314,8 @@ A window of a combined card lifts off as that picture from the first move, insid
 too, where Apple's leaves it on the card until the pointer is about 245 pt from the edge
 (Drag and drop, above).
 
-**Minimize** sends the window to the strip as a card of its own, as Apple's does. Apple's,
+**Minimize** sends the window to the strip as a card of its own, as Apple's does (one
+minimized out of a stage after another of its windows joins that one's card: below). Apple's,
 recorded 11-09 on the 5K at 60 fps (the yellow button on a 900×632 window): no genie and
 nothing in the Dock. From the first moving frame the window flies straight into a new card at
 the top of the strip (the other cards slide down one slot), turning and shrinking as a stage
@@ -1356,6 +1357,23 @@ The window then leaves as a stage does in a switch: its picture flies from its f
 its new card at the top of the strip, the others gliding one slot down; under Reduce Motion
 its picture fades out where it is while the card fades in. In place (`[strip] order`) the
 card takes its own place instead.
+
+**Windows minimized out of one stage share a card** (`[windows] minimize_keeps_group`, on
+by default; `engine::model::minimize_group`). A window minimized out of a stage joins the
+card of the windows minimized out of that same stage before it, behind them, while that card
+is still as those minimizes left it. So a stage whose windows are minimized one after
+another (two chat apps side by side, ⌘M on each) ends as one card, not one per window, and
+shown again it comes back in the order it had, front window first, each window at its own
+frame. The window's picture flies into that card as into a new one, and out of place the card
+takes the top slot again. The card stops taking minimizes when its stage is shown (by any
+way), when a window goes into it or out of it by anything else (a drag, a drop, a send, a new
+window opening there), when it is merged or a card is dropped on it, and once the stage the
+windows came out of holds none (a window that opens later in that stage, empty in front, is
+not of the group). A window of it closing does not end it, and no time does. Nothing of it is
+kept across a restart. The two ways a minimize comes (caught before the genie, heard after
+macOS's) follow the same rule. Not measured: what Apple's does with the second window of a
+group (11-09 recorded one window); `minimize_keeps_group = false` gives every minimized
+window a card of its own, as before.
 
 Everything else is macOS's minimize first: Window → Minimize from the menu bar, a
 double-click on the title bar set to minimize, an app minimizing its own window, ⌥⌘M, an

@@ -165,6 +165,7 @@ and `[drag]`. Their defaults are Apple's, measured.
 | `windows.fit` | `"off"` | "off", "move", "narrow" | Keep placed windows clear of the strip: "move" right just enough, "narrow" also too-wide ones. Apple: "off". |
 | `windows.fit_margin` | `16.0` | number, 0 to 500 | With fit: room kept between the strip column and the windows. |
 | `windows.minimize_to_strip` | `true` | true or false | Cmd-M (minimize) sends the window to the strip as a card of its own, as Apple does, instead of the Dock. |
+| `windows.minimize_keeps_group` | `true` | true or false | With minimize_to_strip: a window minimized out of a stage joins the card of the windows minimized out of that stage before it, behind them, while that card is unchanged (not shown, no window put in or taken out); false gives every minimized window a card of its own. |
 | `windows.focus_echo_ms` | `700` | whole number, 0 to 10000 | How long after an action of ours on a window or an app a further notice about it still counts as our own doing. The first answer to a focus or a move of ours is told by order, however late. |
 | `windows.park_inside` | `1.0` | number, -10000 to 32 | Points of a parked window asked to stay inside the display's side (0: none; negative: asked beyond it). macOS keeps what it keeps; scripts/probe_park.py measures it. |
 | `windows.park_drop` | `-1.0` | number, -32 to 10000 | How far below the display's bottom edge a parked window's top is asked (-1: one point above it). macOS keeps each app's title strip on screen; scripts/probe_park.py measures it. |

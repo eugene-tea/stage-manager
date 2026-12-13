@@ -6967,9 +6967,11 @@ def phase_parity():
     check(r.get("ok"), f"Cmd-M typed ({r.get('error', 'ok')})")
     s = wait_state(lambda x: by_title(x)["Alpha 2"]["parked"], "Alpha 2 to go to the strip")
     if check(s is not None, "Cmd-M sends the window to the strip"):
+        # Minimized out of the stage Alpha 1 was minimized out of: into Alpha 1's card, behind
+        # it ([windows] minimize_keeps_group, on in the generated config; round minimize-group).
         home = by_title(s)["Alpha 2"]["home"]
-        check(stage_titles(s)[home] == ["Alpha 2"] and s["strip"][:1] == [home],
-              f"as a card of its own, at the top of the strip ({s['strip']})")
+        check(stage_titles(s)[home] == ["Alpha 1", "Alpha 2"] and s["strip"][:1] == [home],
+              f"into Alpha 1's card, behind it, at the top of the strip ({stage_titles(s)}, strip {s['strip']})")
     direct_minimize_check(sampler_out(sampler, "Cmd-M"), a2["id"], a2["restore"], log_text()[before_min:], "Cmd-M")
     consistent("Cmd-M")
 
@@ -7022,6 +7024,91 @@ def phase_parity():
     consistent("icon click")
     stop_app()
     all_onscreen("parity quit")
+    stop_all_fixtures()
+
+
+# ----- minimize-group: windows minimized out of one stage share a card (round minimize-group) -
+
+
+def minimize_by_button(title):
+    """Gives `title` the keyboard at its own frame, clicks its yellow button (posted) and waits
+    for it to be parked; the state then, or None."""
+    w = by_title(state())[title]
+    r = ctl("debug-frame", w["id"], *(int(round(w["restore"][k])) for k in ("x", "y", "w", "h")))
+    check(r.get("ok"), f"{title} focused ({r.get('error', 'ok')})")
+    time.sleep(0.8)
+    r = ctl("debug-minimize-button", w["id"])
+    if not check(r.get("ok"), f"{title}'s minimize button read ({r.get('error', 'ok')})"):
+        return None
+    f = r["frame"]
+    r = ctl("debug-click", f["x"] + f["w"] / 2, f["y"] + f["h"] / 2)
+    check(r.get("ok"), f"{title}'s yellow button clicked ({r.get('error', 'ok')})")
+    s = wait_state(lambda x: by_title(x)[title]["parked"], f"{title} to go to the strip")
+    check(s is not None, f"{title} goes to the strip")
+    return s
+
+
+def phase_minimize_group():
+    """Round minimize-group. Alpha's two windows share a stage; each is minimized by its yellow
+    button, the stage's front window first. With [windows] minimize_keeps_group = true: one
+    card holding both, the first in front, at the top of the strip, each window at its own
+    frame, the view on the stage left (empty); clicked, the card brings both back in that
+    order. With false: two cards, as before. Fixture windows only, no captures; every fixture
+    window back on screen at the end."""
+    say("\n== minimize-group: windows minimized out of one stage share a card ==")
+    for keeps in (True, False):
+        word = "true" if keeps else "false"
+        say(f"-- [windows] minimize_keeps_group = {word}")
+        stop_app()
+        stop_all_fixtures()
+        write_config(f"[windows]\nminimize_keeps_group = {word}\n")
+        start_extra_frames("a", 2, "400,80,600,400;460,140,620,420")
+        start_extra_frames("b", 1, "420,100,640,420")
+        activate("a")
+        time.sleep(1.0)
+        s = start_app(3, extra_env={"STAGE_MANAGER_TEST": "1"})
+        if not check(s is not None, f"{word}: app up with Alpha (2 windows) and Bravo"):
+            continue
+        t = by_title(s)
+        if t["Alpha 1"]["home"] != s["active"]:
+            do("switch", t["Alpha 1"]["home"])
+            time.sleep(1.2)
+            s = state()
+            t = by_title(s)
+        if not check(t["Alpha 1"]["home"] == t["Alpha 2"]["home"] == s["active"],
+                     f"{word}: Alpha 1 and 2 in the stage in front ({stage_titles(s)})"):
+            continue
+        order = stage_titles(s)[s["active"]]
+        order = [n for n in order if n.startswith("Alpha")]
+        frames = {n: t[n]["restore"] for n in order}
+        if minimize_by_button(order[0]) is None or minimize_by_button(order[1]) is None:
+            continue
+        time.sleep(1.0)
+        s = state()
+        t = by_title(s)
+        homes = [t[n]["home"] for n in order]
+        check(all(close(t[n]["restore"], frames[n]) for n in order), f"{word}: each window keeps its own frame")
+        check(not any(n.startswith("Alpha") for n in active_titles(s)), f"{word}: the view stays on the stage left ({active_titles(s)})")
+        if keeps:
+            check(homes[0] == homes[1] and stage_titles(s)[homes[0]] == order,
+                  f"true: one card holding both, {order[0]} in front ({stage_titles(s)})")
+            check(s["strip"][:1] == [homes[0]], f"true: the card at the top of the strip ({s['strip']})")
+        else:
+            check(homes[0] != homes[1] and all(stage_titles(s)[h] == [n] for h, n in zip(homes, order)),
+                  f"false: a card for each, as before ({stage_titles(s)})")
+            check(s["strip"][:1] == [homes[1]], f"false: the last one's card at the top ({s['strip']})")
+        consistent(f"minimize-group, {word}, both minimized")
+        if keeps:
+            do("switch", homes[0])
+            s = wait_state(lambda x: set(order) <= active_titles(x), "the card's two windows shown")
+            if check(s is not None, "true: the card clicked brings both windows back"):
+                back = [n for n in stage_titles(s)[s["active"]] if n.startswith("Alpha")]
+                check(back == order, f"true: in the order the stage had ({back})")
+                t = by_title(s)
+                check(all(close(t[n]["restore"], frames[n]) for n in order), "true: each at its own frame")
+            consistent("minimize-group, the card shown")
+        stop_app()
+        all_onscreen(f"minimize-group {word} quit")
     stop_all_fixtures()
 
 
@@ -12687,7 +12774,8 @@ def main():
              "launch": phase_launch, "landing": phase_landing, "landing-abort": phase_landing_abort, "landing-order": phase_landing_order, "landing-merge": phase_landing_merge,
              "cmdtab-probe": phase_cmdtab_probe, "edgeflat": phase_edgeflat, "panel": phase_panel,
              "mission": phase_mission, "mission-probe": phase_mission_probe, "mission-desktop": phase_mission_desktop, "mc-desktop-move": phase_mc_desktop_move,
-             "looks": phase_looks, "alert": phase_alert, "cmd-m-menu": phase_cmd_m_menu}[p]()
+             "looks": phase_looks, "alert": phase_alert, "cmd-m-menu": phase_cmd_m_menu,
+             "minimize-group": phase_minimize_group}[p]()
     finally:
         stop_app()
         if pids_of(FIX_EXE) or any(pids_of(e[2]) for e in EXTRA.values()):

@@ -422,6 +422,9 @@ pub struct WindowsConfig {
     pub fit: FitMode,
     pub fit_margin: f64,
     pub minimize_to_strip: bool,
+    /// A window minimized out of a stage joins the card of the windows minimized out of it
+    /// before, while that card is as they left it ([`crate::engine::model::ModelOptions::minimize_alone`]).
+    pub minimize_keeps_group: bool,
     pub focus_echo_ms: u64,
     /// A press on a parked window's sliver does nothing (Apple's parked windows cannot be
     /// grabbed); off, it reaches the app and its stage comes on release.
@@ -1160,6 +1163,7 @@ impl Config {
                 },
                 fit_margin: v.num("windows.fit_margin"),
                 minimize_to_strip: v.flag("windows.minimize_to_strip"),
+                minimize_keeps_group: v.flag("windows.minimize_keeps_group"),
                 focus_echo_ms: v.uint("windows.focus_echo_ms"),
                 inert_slivers: v.flag("windows.inert_slivers"),
                 park_inside: v.num("windows.park_inside"),
@@ -1219,6 +1223,7 @@ impl Config {
             main_only: self.displays.main_only,
             keep_app_frames: !self.restore.saved_size,
             relaunch_fresh: !self.stages.restore_after_relaunch,
+            minimize_alone: !self.windows.minimize_keeps_group,
         }
     }
 }

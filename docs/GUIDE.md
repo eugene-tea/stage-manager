@@ -270,7 +270,10 @@ minutes of its quit goes back to the stages it was in.
 
 ⌘M (or the yellow window button) sends a window to the strip as a card of its own, not to
 the Dock. An app that uses ⌘M for a command of its own, such as Curves in an image editor,
-keeps it.
+keeps it. Windows minimized one after another out of the same stage share one card, so the
+stage comes back whole; once that card is shown or changed, the next window minimized gets
+a card of its own again (drop one card onto another to merge them).
+`[windows] minimize_keeps_group = false` gives every minimized window a card of its own.
 
 Clicking the wallpaper shows the desktop and clicking it again brings your stage back. This
 follows macOS's own setting in System Settings → Desktop & Dock → "Click wallpaper to reveal

@@ -54,6 +54,10 @@
 #                                          # to the app where it is on another item (an image editor's
 #                                          # Curves…), and to the strip for an app not read yet (round
 #                                          # cmd-m; not a default phase)
+#   scripts/test-stages.sh minimize-group  # two windows of one stage minimized by the yellow button:
+#                                          # one card holding both with [windows] minimize_keeps_group
+#                                          # on, two cards with it off (round minimize-group; not a
+#                                          # default phase)
 #   SM_ENGINE=spaces scripts/test-stages.sh cmdtab-probe    # ⌘Tab posted, Escape before ⌘'s release (nothing activated):
 #                                          # does the Dock show the switcher's selection, what the input
 #                                          # monitor and an event tap see (round cmd-tab; not a default phase)

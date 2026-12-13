@@ -380,6 +380,8 @@ pub const KEYS: &[KeyDef] = &[
     k("windows", "fit_margin", f(0.0, 500.0), "16.0", "With fit: room kept between the strip column and the windows."),
     k("windows", "minimize_to_strip", Kind::Bool, "true",
         "Cmd-M (minimize) sends the window to the strip as a card of its own, as Apple does, instead of the Dock."),
+    k("windows", "minimize_keeps_group", Kind::Bool, "true",
+        "With minimize_to_strip: a window minimized out of a stage joins the card of the windows minimized out of that stage before it, behind them, while that card is unchanged (not shown, no window put in or taken out); false gives every minimized window a card of its own."),
     k("windows", "focus_echo_ms", i(0, 10_000), "700",
         "How long after an action of ours on a window or an app a further notice about it still counts as our own doing. The first answer to a focus or a move of ours is told by order, however late."),
     k("windows", "park_inside", f(-10_000.0, 32.0), "1.0",
@@ -646,6 +648,7 @@ pub const LEGACY_DEFAULTS: &[&str] = &[
     include_str!("legacy/default-55.toml"),
     include_str!("legacy/default-56.toml"),
     include_str!("legacy/default-57.toml"),
+    include_str!("legacy/default-58.toml"),
 ];
 
 #[cfg(test)]
