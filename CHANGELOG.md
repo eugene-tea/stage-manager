@@ -19,6 +19,10 @@
   the Desktop shown, macOS goes to its Desktop, as for a running app. Before, such a window
   stayed on the Desktop where the app opened, in a stage made for it there, as it still
   does in Accessibility mode.
+- When a downloaded update is refused (its signature is not valid, it is not notarized, it
+  is not newer), the alert says why and offers OK alone. Before, it also offered Download
+  and suggested downloading the new version from GitHub, the same file that was just
+  refused.
 
 ## 1.10.2 — 2026-12-07
 

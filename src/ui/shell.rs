@@ -1141,8 +1141,9 @@ fn prepared(release: Release, result: Result<Prepared, PrepareError>) {
             tracing::warn!(version = %release.version, cause = ?failure.cause, detail = %failure.detail, "update: not installed: {failure}");
             // No Skip This Version here (review 8C #1): a failure may be a network blip, and
             // it must not silence the release; the next daily check offers it again.
-            present(mtm, by, install_failed_spec(&release, &failure, &current, asked), move |b| {
-                if b == 0 {
+            let spec = install_failed_spec(&release, &failure, &current, asked);
+            present(mtm, by, spec, move |b| {
+                if install_failed_opens_release(&failure, b) {
                     open_url(release.download_url());
                 }
             });
@@ -1151,16 +1152,28 @@ fn prepared(release: Release, result: Result<Prepared, PrepareError>) {
 }
 
 /// The alert when a download or verification failed: Download or OK, never Skip This Version.
+/// A refused update has OK alone ([`update_words::may_download_instead`]).
 pub fn install_failed_spec(release: &Release, failure: &Failure, current: &Version, asked: bool) -> AlertSpec {
+    let (buttons, cancel) = if update_words::may_download_instead(failure) {
+        (vec!["Download".into(), "OK".into()], Some(1))
+    } else {
+        (vec!["OK".into()], Some(0))
+    };
     AlertSpec {
         key: "update",
         title: update_words::failure_title(&release.version),
         text: update_words::failure_text(failure, current),
-        buttons: vec!["Download".into(), "OK".into()],
-        cancel: Some(1),
+        buttons,
+        cancel,
         warning: true,
         activate: asked,
     }
+}
+
+/// Whether button `b` of [`install_failed_spec`]'s alert opens the release page: Download,
+/// which only an update not refused offers (a refused one's button 0 is OK).
+fn install_failed_opens_release(failure: &Failure, b: usize) -> bool {
+    b == 0 && update_words::may_download_instead(failure)
 }
 
 /// Seconds since the last keyboard, mouse or trackpad event in this login session.
@@ -1523,6 +1536,12 @@ mod tests {
         assert_eq!(failed.title, "Stage Manager 1.1.0 couldn't be installed");
         assert!(failed.text.starts_with("Its code signature"));
         assert!(failed.text.contains("Nothing was changed: you still have Stage Manager 1.0.0."));
+        // A refused update: OK alone, and no word of downloading (the release page has the
+        // same file); OK opens nothing.
+        assert_eq!(failed.buttons, vec!["OK"]);
+        assert_eq!(failed.cancel, Some(0), "Escape is OK");
+        assert!(!failed.text.to_lowercase().contains("download"), "{}", failed.text);
+        assert!(!install_failed_opens_release(&refused, 0), "OK opens nothing");
         // Review 8C #1: a failed install (maybe a network blip) never offers to skip the release.
         let download = Failure { cause: Cause::Download, detail: "the download did not finish".into() };
         for asked in [true, false] {
@@ -1530,6 +1549,19 @@ mod tests {
             assert_eq!(f.buttons, vec!["Download", "OK"], "asked: {asked}");
             assert_eq!(f.cancel, Some(1));
             assert_eq!(f.activate, asked);
+        }
+        // Every cause that is not a refusal keeps Download, its old text, and its click.
+        for cause in [Cause::Download, Cause::DiskImage, Cause::Local] {
+            let f = Failure { cause, detail: "it failed".into() };
+            let spec = install_failed_spec(&r, &f, &old, true);
+            assert_eq!(spec.buttons, vec!["Download", "OK"], "{:?}", f.cause);
+            assert_eq!(spec.cancel, Some(1), "{:?}", f.cause);
+            assert_eq!(
+                spec.text,
+                "It failed. Nothing was changed: you still have Stage Manager 1.0.0. You can download the new version from GitHub instead."
+            );
+            assert!(install_failed_opens_release(&f, 0), "Download opens the release page");
+            assert!(!install_failed_opens_release(&f, 1), "OK opens nothing");
         }
         assert!(o.activate, "the spec activates; an automatic offer turns it off");
         assert_eq!(turn_off_wait(), Duration::from_secs(2));

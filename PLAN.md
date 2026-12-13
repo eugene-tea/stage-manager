@@ -102,9 +102,6 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   1.10.2 runs. A live check before the next release: a Developer ID build of this code with
   a lower version, in a scratch folder and home and managing no app, installs the released
   disk image from GitHub by Install and Relaunch.
-- **Download after a refused update.** The failure alert offers Download for every cause;
-  another app on the crate offers only OK when the update was refused (the release page has
-  the same file). Undecided for Stage Manager.
 
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**
