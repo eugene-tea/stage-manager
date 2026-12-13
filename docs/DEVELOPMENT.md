@@ -306,6 +306,25 @@ checkout's: an old version's own updater and helper installing a new one, as an 
 release does. `SM_KEEP_LOGS=<dir>` copies the scratch home's logs, the helper's note if any
 and a listing of the scratch apps folder into `<dir>` before the scratch folder goes.
 
+`scripts/test-update-release.sh` checks what the script above cannot: a real release's proof.
+For a copy signed with the local identity the update code skips it (the copy is not strict),
+so this script needs `CERT_NAME` set to a Developer ID Application identity (its name, as
+`security find-identity -p codesigning` lists it) and refuses without one. It signs the same
+test build (`target/update-test`) with that identity, runs it from a scratch folder with
+`STAGE_MANAGER_UPDATE_CURRENT=0.0.1` (so the newest release on GitHub is newer) and nothing
+local, and `ctl debug-update` installs the newest release as Install and Relaunch does: the
+script checks that the copy proves updates strictly with its team, that GitHub offers the
+release, that the disk image is downloaded and it and the app on it are verified (the disk
+image's signature, Developer ID and team, notarization, a newer version), that the helper
+installs it and the released version answers `ctl ping` from another process, and that the
+installed copy is the release and not the test copy (Gatekeeper accepts it as a notarized
+Developer ID app, where it does not take the test copy for notarized; another build or
+commit in `ping`; another executable), whole, with no working folder, note, rollback or
+failed proof left and nothing running. When GitHub cannot be reached it says so in one line
+and exits with 2. A Developer ID copy is the installed app to macOS, so no request of
+macOS's shows. It installs the release already published, never the one being made.
+`SM_KEEP_LOGS=<dir>` as above.
+
 ### Measuring cost
 
 `scripts/measure.sh` measures what the app costs, the same way each time, under each window
@@ -388,7 +407,9 @@ STAGE_MANAGER_ONLY=dev.eugene.stagemanager.fixture STAGE_MANAGER_NO_PROMPT=1 mak
 ms: `app-active`, `app-inactive`, and per window `key`, `not-key`, `main`, `not-main`,
 `visible`, `not-visible` (`test-stages.sh key-landing` reads them, with no screen capture),
 and each press one of its windows gets: `mouse-down` or `right-mouse-down`, the window and
-the click count (`test-stages.sh click-in-switch`).
+the click count (`test-stages.sh click-in-switch`). `--menu standard` gives the fixture a
+standard Window menu (Minimize on ⌘M) and `--menu other` an Image ▸ Adjustments ▸ Curves… on
+⌘M that writes `cmd-m-item` to the events file (`test-stages.sh cmd-m-menu`).
 Every option is listed at the top of `scripts/fixture/main.swift`.
 
 ## Environment variables
@@ -419,6 +440,7 @@ The installed app is never started with any of them, so none acts on a user's co
 | `STAGE_MANAGER_ENGINE` | yes, `ONLY` | `spaces`: the Spaces window engine, whatever the config says (`SM_ENGINE` sets it) |
 | `STAGE_MANAGER_PROBE_FAIL` | yes, `ONLY` | `hide` or `show`: that step of the Spaces engine's launch probe is not sent, as on a Mac that refuses it |
 | `STAGE_MANAGER_DEBUG_ACTIVATION_DELAY_MS` | yes, `ONLY` | activation notices reach the WM thread this late (as under load; `test-stages.sh stale`) |
+| `STAGE_MANAGER_DEBUG_MENU_READ_DELAY_MS` | yes, `ONLY` | an app's menu bar is read this much later after its activation: an app "not read yet" for ⌘M (`test-stages.sh cmd-m-menu`) |
 | `STAGE_MANAGER_CAPTURE_SCK` | yes, `ONLY` | every window picture and the desktop's still through ScreenCaptureKit, the window server's own source off (as before 1.9) |
 | `STAGE_MANAGER_STILL_SCK` | yes, `ONLY` | the still of the desktop in the park corner through ScreenCaptureKit alone, the window server's call off (as before round desktop-still; `SM_STILL=sck` sets it) |
 | `STAGE_MANAGER_DESKTOPS_GUESS` | yes, `ONLY` | the window server's Desktops are not read: Desktops by the windows on screen (as 1.9.2 under the Corner engine) |
@@ -434,6 +456,7 @@ The installed app is never started with any of them, so none acts on a user's co
 | `STAGE_MANAGER_UPDATE_DMG` | builds with `--features update-test` only | an update installs from this local disk image instead of downloading one (a locally signed app then trusts its own designated requirement) |
 | `STAGE_MANAGER_UPDATE_AUTO` | builds with `--features update-test` only | `1` makes `ctl debug-update` ready the update as an automatic install (it waits for the user to be away, or installs at the user's Quit) |
 | `STAGE_MANAGER_UPDATE_NO_ANSWER` | builds with `--features update-test` only | set and not empty, the installer helper hears no `ctl ping` answer from the new version (as if it never came up): it stops it after 45 s and puts the old version back |
+| `STAGE_MANAGER_UPDATE_CURRENT` | builds with `--features update-test` only | a version (X.Y.Z): the app takes itself to be it for updates, the version a release must be newer than in the check and the proof (the bundle's and `ping`'s stay the build's) |
 | `STAGE_MANAGER_THUMBNAIL_MS` | `strip-demo` only | the demo's capture interval |
 | `STAGE_MANAGER_DEMO_LAYOUT` | `strip-demo` only | `chunks`: each app's windows in stages of 1, 2, 3 (default `native`, one stage per app) |
 | `STAGE_MANAGER_DEMO_NUMBERS` | `strip-demo` only | `1`: number badges on the cards |
@@ -543,7 +566,7 @@ The probes, the strip demo and the previews below (`probe-spaces`, `probe-shadow
 `make install`, `make dmg` and `make release` build without it, and such a build answers
 each of them with one line and a non-zero exit. The feature adds only the probes' own modules
 and their dispatch, so the live suite tests the product code a release ships.
-`probe-windows`, `probe-screen` and `debug-post-space` are in every build.
+`probe-windows`, `probe-screen`, `probe-desktop` and `debug-post-space` are in every build.
 
 - `stage-manager preview settings|welcome|about|update|… [--dark|--light] [--pane PANE] [--mode MODE] [--png FILE]`
   opens one of the app's windows alone, or draws it to a PNG, without managing anything.
@@ -554,6 +577,11 @@ and their dispatch, so the live suite tests the product code a release ships.
   `--features debug-render`) are described in `src/ui/strip_demo.rs`.
 - `stage-manager probe-windows <bundle-id>…` (or `--all`), `probe-screen` and `probe-patch` print the
   window server's view of apps, of the screen, and what the corner patch would draw.
+- `stage-manager probe-desktop` prints what lies at the desktop's level on screen (each window
+  below layer 0 with its owner's process name, layer and frame, never a title), what a still
+  of each corner would show and whether the corner's timer could rest there, and
+  `StandardHideWidgets`: run with a widget placed in a corner, it shows how a widget lies in
+  the window server's list.
 - `scripts/probe_park.py` measures where macOS leaves a parked window.
 - `scripts/probe_apple.py [dock-front|mission-pick|mission-open|mission-close-key|…-ours|frames-setup]`
   measures Apple's Stage Manager on the fixtures (with `SM_TEST_TOGGLE_APPLE_SM=1`; it restores

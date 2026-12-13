@@ -423,7 +423,7 @@ mod tests {
         let parks = park_in_turn(&[1u32, 2, 3], t + Duration::from_millis(50), || clock.get(), |id| {
             clock.set(clock.get() + Duration::from_millis(30));
             let d = display();
-            Parking { parked: Parked { at: ask(d, id).at, zone: Zone::Corner, frame: frame(id), display: d }, took: true, moved: true, must: false, landed: Some(ask(d, id).at) }
+            Parking { parked: Parked { at: ask(d, id).at, zone: Zone::Corner, frame: frame(id), display: d }, took: true, moved: true, must: false, landed: Some(ask(d, id).at), asked: true }
         });
         assert_eq!(parks.iter().map(|(id, p)| (*id, p.is_some())).collect::<Vec<_>>(), [(1, true), (2, true), (3, false)]);
     }

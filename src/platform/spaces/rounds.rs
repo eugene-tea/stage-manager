@@ -258,6 +258,9 @@ impl SpacesEngine {
                     st.parked.insert(id.0, ParkedLend { park: p.parked, element: a.park.window.clone() });
                 }
                 parks.landed.push((id, p.landed));
+                if p.took && !p.asked {
+                    parks.found.push(id);
+                }
                 if p.took { parks.took.push(id) } else { parks.missed.push(id) }
             }
         }

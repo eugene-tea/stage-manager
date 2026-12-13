@@ -13,6 +13,9 @@
 //! - `desktop_stills_fast`: stills of the desktop the window server's own call took, no
 //!   listing ([`super::desktop_fast`]); `desktop_stills_sck`: stills asked of ScreenCaptureKit
 //!   (a listing and a screenshot each: the fallback, and the first still's proof).
+//! - `desktop_looks`: looks at the desktop-level windows in the park corner while only they
+//!   stand between the still and its rest (a window list each, counted in `window_lists`
+//!   too; [`crate::engine::corner::still_pace`]).
 //! - `wallpaper_reads`: the desktop picture asked of NSWorkspace ([`super::wallpaper`]).
 //! - `lock_polls`: the login session asked whether the screen is locked ([`super::session`]).
 //! - `tap_events`: events through our event taps, the inert slivers', the minimize's and
@@ -26,6 +29,10 @@
 //!   its key, brought forward of the poll's (each one is a window list too).
 //! - `mouse_moves`: mouse moves the global monitor handed the strip (each one wakes the main
 //!   thread).
+//! - `menu_checks`: an app's menu bar checked at its activation for a change since it was
+//!   read (two Accessibility messages, [`super::menu_read`]); `menu_reads`: menu bars read in
+//!   full to tell whether ⌘M is the app's Minimize; `menu_messages`: the Accessibility
+//!   messages both sent, every one to the app read.
 //!
 //! Process-wide atomics, cheap enough to bump from any thread.
 
@@ -48,6 +55,8 @@ pub enum Cost {
     DesktopStillFast,
     /// A still of the desktop asked of ScreenCaptureKit.
     DesktopStillSck,
+    /// A look at the desktop-level windows in the park corner, for the still's rest.
+    DesktopLook,
     /// A desktop picture read.
     WallpaperRead,
     /// The screen lock asked.
@@ -62,10 +71,16 @@ pub enum Cost {
     ServerNotice,
     /// A look for Mission Control brought forward of the poll's.
     TriggerLook,
+    /// An app's menu bar checked for a change.
+    MenuCheck,
+    /// An app's menu bar read in full.
+    MenuRead,
+    /// An Accessibility message of a menu bar's check or read.
+    MenuMessage,
 }
 
 /// Every cost, in the order `ctl state` prints them.
-pub const ALL: [Cost; 14] = [
+pub const ALL: [Cost; 18] = [
     Cost::WindowList,
     Cost::LaunchServices,
     Cost::DockRead,
@@ -73,6 +88,7 @@ pub const ALL: [Cost; 14] = [
     Cost::DesktopStill,
     Cost::DesktopStillFast,
     Cost::DesktopStillSck,
+    Cost::DesktopLook,
     Cost::WallpaperRead,
     Cost::LockPoll,
     Cost::TapEvent,
@@ -80,6 +96,9 @@ pub const ALL: [Cost; 14] = [
     Cost::DockNotice,
     Cost::ServerNotice,
     Cost::TriggerLook,
+    Cost::MenuCheck,
+    Cost::MenuRead,
+    Cost::MenuMessage,
 ];
 
 impl Cost {
@@ -93,6 +112,7 @@ impl Cost {
             Cost::DesktopStill => "desktop_stills",
             Cost::DesktopStillFast => "desktop_stills_fast",
             Cost::DesktopStillSck => "desktop_stills_sck",
+            Cost::DesktopLook => "desktop_looks",
             Cost::WallpaperRead => "wallpaper_reads",
             Cost::LockPoll => "lock_polls",
             Cost::TapEvent => "tap_events",
@@ -100,6 +120,9 @@ impl Cost {
             Cost::DockNotice => "dock_notices",
             Cost::ServerNotice => "server_notices",
             Cost::TriggerLook => "trigger_looks",
+            Cost::MenuCheck => "menu_checks",
+            Cost::MenuRead => "menu_reads",
+            Cost::MenuMessage => "menu_messages",
         }
     }
 

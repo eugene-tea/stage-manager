@@ -52,7 +52,30 @@ pub static APP: App = App {
 /// the process reaches the crate before it.
 #[cfg(target_os = "macos")]
 pub fn identify() {
-    mac_app_updater::set_app(&APP);
+    #[cfg(feature = "update-test")]
+    let app = identity(std::env::var(TEST_CURRENT_ENV).ok().as_deref());
+    #[cfg(not(feature = "update-test"))]
+    let app = &APP;
+    mac_app_updater::set_app(app);
+}
+
+/// Test builds only: the version the app takes itself to be for updates, in place of its
+/// own (X.Y.Z): the one a release must be newer than, in the check and in the proof of the
+/// downloaded app. Set low, the newest release on GitHub is newer than this build
+/// (`scripts/test-update-release.sh`); the bundle's version and `ping`'s stay the build's.
+#[cfg(all(target_os = "macos", feature = "update-test"))]
+pub const TEST_CURRENT_ENV: &str = "STAGE_MANAGER_UPDATE_CURRENT";
+
+/// Test builds only: [`APP`], or with a version in `current` ([`TEST_CURRENT_ENV`]'s value)
+/// a copy of it that differs in its version alone, kept for the life of the process. A value
+/// that is not a version is ignored.
+#[cfg(all(target_os = "macos", feature = "update-test"))]
+fn identity(current: Option<&str>) -> &'static App {
+    let Some(version) = current.map(str::trim).filter(|v| mac_app_updater::release::Version::parse(v).is_some()) else {
+        return &APP;
+    };
+    let version: &'static str = Box::leak(version.to_owned().into_boxed_str());
+    Box::leak(Box::new(App { version, ..APP }))
 }
 
 /// The folder the helper leaves its note in when an update did not go in
@@ -419,13 +442,33 @@ mod crate_tests {
         assert_eq!((APP.state_dir)().join("update-result.txt"), paths::app_state_file().with_file_name("update-result.txt"));
     }
 
-    /// The variables a test build reads (`scripts/test-update-quit.sh` sets them).
+    /// The variables a test build reads (`scripts/test-update-quit.sh` and
+    /// `scripts/test-update-release.sh` set them).
     #[cfg(feature = "update-test")]
     #[test]
     fn a_test_build_reads_the_same_variables() {
         assert_eq!(mac_app_updater::check::test_version_env(), "STAGE_MANAGER_UPDATE_VERSION");
         assert_eq!(mac_app_updater::updater::test_dmg_env(), "STAGE_MANAGER_UPDATE_DMG");
         assert_eq!(TEST_NO_ANSWER_ENV, "STAGE_MANAGER_UPDATE_NO_ANSWER");
+        assert_eq!(TEST_CURRENT_ENV, "STAGE_MANAGER_UPDATE_CURRENT");
+        assert_eq!(crate::ui::shell::TEST_AUTO_ENV, "STAGE_MANAGER_UPDATE_AUTO");
+    }
+
+    /// A test build with [`TEST_CURRENT_ENV`] set to a version takes itself to be that
+    /// version for updates and is the same app in every other name; unset, or set to
+    /// anything else, it is [`APP`] itself.
+    #[cfg(feature = "update-test")]
+    #[test]
+    fn a_test_build_takes_the_version_it_is_given_for_updates_and_nothing_else() {
+        let low = identity(Some("0.0.1"));
+        assert_eq!(low.version, "0.0.1");
+        assert_eq!(identity(Some(" 1.2.3\n")).version, "1.2.3");
+        let same = |a: &App| (a.name, a.repo, a.disk_image, a.executable, a.env_prefix, a.state_dir as usize, a.running as usize);
+        assert_eq!(same(low), same(&APP), "only the version differs");
+        for value in [None, Some(""), Some("soon"), Some("v")] {
+            assert!(std::ptr::eq(identity(value), &APP), "{value:?}");
+        }
+        assert_eq!(APP.version, env!("CARGO_PKG_VERSION"), "the build's own version is untouched");
     }
 
     /// Set, the run of this test binary is the child of

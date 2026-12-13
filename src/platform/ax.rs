@@ -11,11 +11,12 @@ use objc2_application_services::{
     AXCopyMultipleAttributeOptions, AXError as RawAxError, AXObserver, AXUIElement, AXValue, AXValueType,
 };
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFNumber, CFRetained, CFRunLoop, CFRunLoopSource, CFString, CFType, CFURL, CFURLPathStyle, CGPoint,
-    CGRect, CGSize, kCFRunLoopDefaultMode,
+    CFArray, CFBoolean, CFHash, CFIndex, CFNumber, CFRetained, CFRunLoop, CFRunLoopSource, CFString, CFType, CFURL, CFURLPathStyle,
+    CGPoint, CGRect, CGSize, kCFRunLoopDefaultMode,
 };
 
 use crate::engine::geometry::{Point, Rect, Size};
+use crate::engine::minimize_menu::ItemKeys;
 
 /// Attribute, action and value names used by the app.
 pub(crate) mod names {
@@ -55,6 +56,16 @@ pub(crate) mod names {
 
     pub const ROLE_WINDOW: &str = "AXWindow";
     pub const SUBROLE_STANDARD: &str = "AXStandardWindow";
+
+    /// An application's menu bar (`kAXMenuBarAttribute`).
+    pub const MENU_BAR: &str = "AXMenuBar";
+    /// A menu item's shortcut: its character, modifiers (`AXMenuItemModifiers`) and key code
+    /// (`kAXMenuItemCmdCharAttribute`, `…CmdModifiersAttribute`, `…CmdVirtualKeyAttribute`).
+    pub const MENU_ITEM_CMD_CHAR: &str = "AXMenuItemCmdChar";
+    pub const MENU_ITEM_CMD_MODIFIERS: &str = "AXMenuItemCmdModifiers";
+    pub const MENU_ITEM_CMD_VIRTUAL_KEY: &str = "AXMenuItemCmdVirtualKey";
+    /// An element's identifier (`kAXIdentifierAttribute`: a developer's, never localized).
+    pub const IDENTIFIER: &str = "AXIdentifier";
 }
 
 /// AX notification names observed by the app.
@@ -443,6 +454,60 @@ impl AxElement {
         let size: Option<CGSize> = values.get(4).and_then(|v| ax_value(&v, AXValueType::CGSize));
         let frame = position.zip(size).map(|(p, s)| Rect::new(p.x, p.y, s.width, s.height)).filter(Rect::is_finite);
         Ok(ButtonFacts { subrole, enabled, window, frame })
+    }
+
+    /// What the menu read needs of a menu item, in one message
+    /// (`AXUIElementCopyMultipleAttributeValues`): its shortcut, enabled state and identifier
+    /// ([`crate::engine::minimize_menu::ItemKeys`]), and its submenu (its first child, an
+    /// `AXMenu`, when it has one). No title is asked.
+    pub fn menu_item_keys(&self) -> AxResult<(ItemKeys, Option<AxElement>)> {
+        let attrs = [names::MENU_ITEM_CMD_CHAR, names::MENU_ITEM_CMD_MODIFIERS, names::MENU_ITEM_CMD_VIRTUAL_KEY, names::ENABLED, names::IDENTIFIER, names::CHILDREN]
+            .map(CFString::from_static_str);
+        let values = self.multiple(&attrs)?;
+        let text = |i: usize| values.get(i).and_then(|v| v.downcast_ref::<CFString>().map(|s| s.to_string()));
+        let number = |i: usize| values.get(i).and_then(|v| v.downcast_ref::<CFNumber>().and_then(|n| n.as_i64()));
+        let keys = ItemKeys {
+            cmd_char: text(0),
+            modifiers: number(1).and_then(|n| u32::try_from(n).ok()),
+            virtual_key: number(2).and_then(|n| u16::try_from(n).ok()),
+            enabled: values.get(3).and_then(|v| v.downcast_ref::<CFBoolean>().map(|b| b.as_bool())),
+            identifier: text(4),
+        };
+        let submenu = values.get(5).and_then(|v| v.downcast::<CFArray>().ok()).and_then(|array| {
+            // SAFETY: AXChildren is documented as an array of AXUIElements; the item is
+            // type-checked below.
+            let array: CFRetained<CFArray<CFType>> = unsafe { CFRetained::cast_unchecked(array) };
+            array.get(0).and_then(|item| item.downcast::<AXUIElement>().ok()).map(|e| AxElement(Repr::Real(e)))
+        });
+        Ok((keys, submenu))
+    }
+
+    /// `AXMenuBar` of an application element.
+    pub fn menu_bar(&self) -> AxResult<AxElement> {
+        self.element_attr(names::MENU_BAR)
+    }
+
+    /// How many values attribute `name` holds (`AXUIElementGetAttributeValueCount`): an
+    /// array's length without copying it.
+    pub fn count(&self, name: &str) -> AxResult<usize> {
+        faked!(self, |_d, _el| Err(AxError::ATTRIBUTE_UNSUPPORTED));
+        let attr = CFString::from_str(name);
+        let mut n: CFIndex = 0;
+        // SAFETY: valid element and attribute name; `n` is a valid out pointer.
+        AxError::check(unsafe { self.raw().attribute_value_count(&attr, NonNull::from(&mut n)) })?;
+        usize::try_from(n).map_err(|_| AxError::Value)
+    }
+
+    /// The element's `CFHash` (no message: equal elements hash alike).
+    pub fn cf_hash(&self) -> u64 {
+        #[cfg(test)]
+        if let Repr::Fake(el) = &self.0 {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            el.hash(&mut h);
+            return h.finish();
+        }
+        CFHash(Some(self.raw())) as u64
     }
 
     /// The values of `attrs` in one message, in order (an attribute the element lacks comes

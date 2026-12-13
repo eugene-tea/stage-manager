@@ -269,7 +269,8 @@ minutes of its quit goes back to the stages it was in.
 ### ⌘M and the wallpaper
 
 ⌘M (or the yellow window button) sends a window to the strip as a card of its own, not to
-the Dock.
+the Dock. An app that uses ⌘M for a command of its own, such as Curves in an image editor,
+keeps it.
 
 Clicking the wallpaper shows the desktop and clicking it again brings your stage back. This
 follows macOS's own setting in System Settings → Desktop & Dock → "Click wallpaper to reveal

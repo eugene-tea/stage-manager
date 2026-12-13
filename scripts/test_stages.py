@@ -113,7 +113,9 @@ phase: a click or key press ends the restore window early). Run by name only: st
 corner patch drawn from a still of the desktop, with window captures on: a disk image of the
 test's own mounted and its icon placed under the park corner; the patch shows over it, the
 icon opens with a double click through the patch and drags out, a new still follows; the
-volume is ejected after), and away (after a simulated restart the windows saved on one Desktop and
+volume is ejected after), still-rest (attended runs only, captures on: the still of the corner
+rests where the wallpaper alone lies there, and a disk image's icon put under the corner
+brings a still at once and the timer back; see `phase_still_rest`), and away (after a simulated restart the windows saved on one Desktop and
 shown on another are named in the restore's line, titles hashed, and nowhere else; an old
 config's `[stages] restore_notice` loads without a warning; hands off the Mac, as in
 restore; see `phase_away`).
@@ -851,10 +853,23 @@ def ensure_something_parked():
     return check(any(w["parked"] for w in state()["windows"]), "drill setup: a window is parked")
 
 
+def parked_on_screen():
+    """True once the window server lists a fixture window where the engine under test keeps
+    hidden windows (`tucked`). The model marks a window parked before its move lands."""
+    wins, d = fixture_windows()
+    return any(tucked(w, d) for w in wins)
+
+
 def drill(name, kill, evidence):
     say(f"-- drill: {name}")
     start_app(1, extra_env={"STAGE_MANAGER_TEST": "1"})
     ensure_something_parked()
+    # The exit comes once a window is really hidden, not only marked so: a kill -9 about
+    # 150 ms after the launch came before the park landed (12-12, a busy Mac), the guardian's
+    # scan had nothing to bring back, and its watch brought the window back a moment later
+    # by another line than the drill reads.
+    check(bool(wait_until(parked_on_screen, 5, "a fixture window where hidden windows are kept")),
+          f"{name}: a window is hidden on screen before the exit")
     pid = app_pid()
     guards = guardian_pids(pid)
     kill(pid)
@@ -6146,13 +6161,18 @@ def still_compare_check(label, what):
 def still_pace_check(label):
     """Round desktop-still: with a sliver showing and nothing touched, the next still comes
     the same way as the kept one and by that way alone (`costs`): the window server's with no
-    still asked of ScreenCaptureKit (10 s at most), or with SM_STILL=sck ScreenCaptureKit's
-    (30 s at most with no icon in the corner, 10 s with one)."""
+    still asked of ScreenCaptureKit, or with SM_STILL=sck ScreenCaptureKit's. It comes within
+    the timer's pace as `desktop_still.pace` gives it (round corner-still-pace: 10 s, 30 s
+    through ScreenCaptureKit with no icon in the corner, 60 s at rest where the wallpaper
+    alone lies there)."""
     s0 = state()
     c0, serial = s0.get("costs") or {}, (s0.get("desktop_still") or {}).get("serial")
+    pace = (s0.get("desktop_still") or {}).get("pace") or {}
+    every = pace.get("every_s") or (30 if STILL_SCK else 10)
+    say(f"    the timer's pace: every {every} s{' (at rest)' if pace.get('rest') else ''}: {pace.get('why')}")
     t0 = time.time()
     fresh = wait_until(lambda: (lambda x: x if (x.get("desktop_still") or {}).get("serial") not in (None, serial) else None)(state()),
-                       38 if STILL_SCK else 16, "the next still of the desktop")
+                       every + 8, "the next still of the desktop")
     c1 = (fresh or state()).get("costs") or {}
     fast = c1.get("desktop_stills_fast", 0) - c0.get("desktop_stills_fast", 0)
     sck = c1.get("desktop_stills_sck", 0) - c0.get("desktop_stills_sck", 0)
@@ -6163,6 +6183,167 @@ def still_pace_check(label):
         check(fresh is not None and fast >= 1 and sck == 0,
               f"{label}: at rest the next still is the window server's alone, no listing ({fast} window server, {sck} ScreenCaptureKit; "
               f"one asked of ScreenCaptureKit is a proof again: the wallpaper or an icon changed)")
+
+
+STILL_REST_S = float(os.environ.get("SM_STILL_REST_S", "50"))
+
+
+def still_now(s=None):
+    """`ctl state`'s `desktop_still` (the main screen's)."""
+    return (s or state()).get("desktop_still") or {}
+
+
+def stills_taken(s):
+    """Stills of the desktop asked for since the launch (`costs.desktop_stills`)."""
+    return (s.get("costs") or {}).get("desktop_stills") or 0
+
+
+def wait_next_still(serial, timeout, what):
+    """The state once a still other than `serial` is kept, or None after `timeout` s."""
+    return wait_until(lambda: (lambda x: x if still_now(x).get("serial") not in (None, serial) else None)(state()), timeout, what)
+
+
+def still_rest_span(label, span):
+    """Untouched for `span` s right after a still: no still of the desktop is taken (the
+    backstop is 60 s), the pace stays at rest, and the patch still draws the still kept,
+    past the 45 s a still on the timer may stand. True when it held."""
+    s0 = state()
+    c0, serial = stills_taken(s0), still_now(s0).get("serial")
+    time.sleep(span)
+    s1 = state()
+    taken, ds = stills_taken(s1) - c0, still_now(s1)
+    age = (ds.get("age_ms") or 0) / 1000.0
+    say(f"    {span:.0f} s at rest: {taken} stills taken, the still kept {age:.0f} s old, the patch {ds.get('patch')}, pace {ds.get('pace')}")
+    ok = check(taken == 0 and ds.get("serial") == serial, f"{label}: no still of the desktop for {span:.0f} s at rest ({taken} taken)")
+    check((ds.get("pace") or {}).get("rest") is True, f"{label}: the pace is still the rest ({ds.get('pace')})")
+    check(ds.get("patch") == "ready" and patch_plan(s1).get("still") == serial,
+          f"{label}: the patch draws the still kept, {age:.0f} s old ({ds.get('patch')}, plan {patch_plan(s1)})")
+    return ok
+
+
+def phase_still_rest():
+    """Round corner-still-pace: the still of the desktop in the park corner rests where the
+    wallpaper alone lies there. ATTENDED RUNS ONLY: window captures are on (as in the still
+    phase), and an unattended run must not raise macOS's screen-capture alert. With a fixture
+    window parked and nothing in the corner but the wallpaper, `desktop_still.pace` comes to
+    rest (a backstop of 60 s) and, right after a still, no still is taken for SM_STILL_REST_S
+    seconds (50) untouched, the patch drawing the still kept past the timer's 45 s. Then the
+    test's own disk image (made in the test's home, never a file of the owner's Desktop) is
+    mounted and its icon moved under the corner with Finder's `desktop position`, as in the
+    still phase: a still follows at once (within the plan after the app reads the icon), the
+    pace is the timer's 10 s for the icon, and the next still comes within it. The image
+    ejected, the rest comes back and no still is taken for 30 s. Needs widgets hidden on the
+    desktop (`StandardHideWidgets` 1): with them shown the timer keeps its pace by design,
+    which is checked, and the rest is skipped; SM_STILL_REST_HIDE_WIDGETS=1 sets the value for
+    the phase and puts the old one back after (com.apple.WindowManager, restored whatever
+    happens). A wallpaper that changes by itself (a shuffle, an aerial, a dynamic picture by
+    the clock) or a desktop icon of the owner's in the corner keeps the timer too: skipped
+    with the app's reason. Run by name only."""
+    say("\n== still-rest: no still of the desktop on the timer where the wallpaper alone lies in the corner ==")
+    old_hide = wm_default("StandardHideWidgets")
+    wrote = False
+    name = f"SM Fixture Icon {os.getpid()}"
+    dmg = os.path.join(HOME, "icon-rest.dmg")
+    mount = None
+    try:
+        if old_hide != "1" and os.environ.get("SM_STILL_REST_HIDE_WIDGETS") == "1":
+            r = subprocess.run(["defaults", "write", "com.apple.WindowManager", "StandardHideWidgets", "-int", "1"], capture_output=True, text=True)
+            wrote = check(r.returncode == 0, f"still-rest: widgets hidden on the desktop for the phase ({r.stderr.strip() or 'ok'})")
+        stop_app()
+        stop_fixture()
+        p = os.path.join(HOME, "state.json")
+        if os.path.exists(p):
+            os.remove(p)
+        start_fixture(2)
+        s = start_app(2, extra_env={"STAGE_MANAGER_TEST": "1"}, capture=True)
+        if not check(s is not None, "still-rest: app up with captures on"):
+            return
+        t = by_title(s)
+        do("send", 2, t["Fixture 1"]["id"])
+        ready = wait_until(lambda: (lambda x: x if still_now(x).get("patch") == "ready"
+                                    and patch_plan(x).get("show") and patch_plan(x).get("still") is not None else None)(state()),
+                           20, "the corner patch drawn from a still of the desktop")
+        if not check(ready is not None, f"still-rest: the patch is drawn from a still ({still_now()})"):
+            return
+        if wm_default("StandardHideWidgets") != "1":
+            time.sleep(12)
+            pace = still_now().get("pace") or {}
+            check(pace.get("rest") is False and "widgets" in (pace.get("why") or ""),
+                  f"still-rest: widgets shown on the desktop keep the timer ({pace})")
+            skip("still-rest: the rest", "widgets are shown on the desktop (StandardHideWidgets); SM_STILL_REST_HIDE_WIDGETS=1 hides them for the phase")
+            return
+        rested = wait_until(lambda: (lambda x: x if (still_now(x).get("pace") or {}).get("rest") else None)(state()), 30, "the timer at rest")
+        if rested is None:
+            pace = still_now().get("pace") or {}
+            why = pace.get("why") or ""
+            if any(w in why for w in ("wallpaper", "picture", "shuffl", "aerial", "video", "clock", "icon")):
+                skip("still-rest: the rest", f"the app keeps the timer here: {why}")
+            else:
+                check(False, f"still-rest: the timer comes to rest with the wallpaper alone in the corner ({pace}; desk {still_now().get('desk')})")
+            return
+        say(f"    at rest: {still_now(rested).get('pace')}; desk {still_now(rested).get('desk')}; wallpaper {still_now(rested).get('wallpaper')}")
+        check(wait_next_still(still_now(rested).get("serial"), 70, "the backstop's still") is not None, "still-rest: the backstop takes a still within its minute")
+        still_rest_span("still-rest", STILL_REST_S)
+
+        say("-- a desktop icon put under the corner: a still at once, the timer back")
+        rect = patch_plan(state()).get("show") or patch_plan(ready)["show"]
+        display = ready["display"]["frame"]
+        r = subprocess.run(["hdiutil", "create", "-ov", "-size", "2m", "-fs", "HFS+", "-volname", name, dmg], capture_output=True, text=True)
+        if not check(r.returncode == 0, f"still-rest: a disk image made ({r.stderr.strip() or 'ok'})"):
+            return
+        r = subprocess.run(["hdiutil", "attach", dmg], capture_output=True, text=True)
+        mount = next((ln.split("\t")[-1].strip() for ln in r.stdout.splitlines() if "/Volumes/" in ln), None)
+        if not check(mount is not None, f"still-rest: the disk image mounted ({r.stderr.strip() or mount})"):
+            return
+        before = [tuple(i.values()) for i in still_now().get("icons") or []]
+
+        def new_icon():
+            fresh = [i for i in still_now().get("icons") or [] if tuple(i.values()) not in before]
+            return fresh[0] if len(fresh) == 1 else None
+
+        if wait_until(lambda: name in (finder_script("get name of every disk") or ""), 10, "Finder listing the disk image") is None:
+            skip("still-rest: an icon in the corner", "Finder does not list the disk image, or did not answer (the permission to control Finder)")
+            return
+        s_before = state()
+        serial = still_now(s_before).get("serial")
+        want = (display["x"] + display["w"] - 40, rect["y"] + rect["h"] / 2)
+        if finder_script(f'set desktop position of disk "{name}" to {{{want[0]:.0f}, {want[1]:.0f}}}') is None:
+            skip("still-rest: an icon in the corner", "Finder did not move the disk image's icon (are disks shown on the desktop?)")
+            return
+        icon = wait_until(new_icon, 8, "the app reading the icon")
+        seen_at = time.time()
+        if icon is None or not intersect(icon_image(icon), {"x": display["x"] + display["w"] - 640, "y": display["y"] + display["h"] - 640, "w": 640, "h": 640}):
+            skip("still-rest: an icon in the corner", f"the app read no icon in the corner's zone ({icon}; Sort By or Snap to Grid?)")
+            return
+        fresh = wait_next_still(serial, 4, "a still for the icon")
+        took = time.time() - seen_at
+        check(fresh is not None, f"still-rest: an icon come into the corner takes a still at once ({took:.1f} s after the app read it)")
+        pace = still_now().get("pace") or {}
+        check(pace.get("rest") is False and pace.get("every_s") == 10 and "icon" in (pace.get("why") or ""),
+              f"still-rest: an icon in the corner puts the timer back to 10 s ({pace})")
+        serial = still_now().get("serial")
+        check(wait_next_still(serial, 16, "the timer's next still") is not None, "still-rest: with the icon there the next still comes within 10 s")
+
+        say("-- the icon gone: the rest again")
+        subprocess.run(["hdiutil", "detach", mount, "-force"], capture_output=True)
+        mount = None
+        gone = wait_until(lambda: True if new_icon() is None else None, 10, "the icon gone from the app's read")
+        check(gone is not None, "still-rest: the icon ejected is gone from the app's read")
+        rested = wait_until(lambda: (lambda x: x if (still_now(x).get("pace") or {}).get("rest") else None)(state()), 30, "the timer at rest again")
+        if check(rested is not None, f"still-rest: the timer rests again once the icon left ({still_now().get('pace')})"):
+            still_rest_span("still-rest, the icon gone", 30)
+    finally:
+        if mount:
+            finder_script(f'close (every Finder window whose name is "{name}")')
+            subprocess.run(["hdiutil", "detach", mount, "-force"], capture_output=True)
+        if os.path.exists(dmg):
+            os.remove(dmg)
+        if wrote:
+            back = (["defaults", "delete", "com.apple.WindowManager", "StandardHideWidgets"] if old_hide is None
+                    else ["defaults", "write", "com.apple.WindowManager", "StandardHideWidgets", "-int", old_hide])
+            r = subprocess.run(back, capture_output=True, text=True)
+            check(r.returncode == 0 and wm_default("StandardHideWidgets") == old_hide,
+                  f"still-rest: StandardHideWidgets put back as it was ({old_hide}; {r.stderr.strip() or 'ok'})")
 
 
 def phase_still():
@@ -6841,6 +7022,123 @@ def phase_parity():
     consistent("icon click")
     stop_app()
     all_onscreen("parity quit")
+    stop_all_fixtures()
+
+
+# ----- cmd-m-menu: Cmd-M is taken only where it is the app's Minimize (round cmd-m) ---------
+
+
+def menu_verdict(s, pid):
+    """What the app's Cmd-M was read as from its menu bar (`ctl state`'s menu_keys): none,
+    minimize, other, unanswered, unread; None when never looked at."""
+    return (((s or {}).get("menu_keys") or {}).get("apps") or {}).get(str(pid))
+
+
+def cmd_m_items(path):
+    """The fixture's "cmd-m-item" lines in its events file: its Curves… (on Cmd-M) acted."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return [line.split() for line in f if " cmd-m-item" in line]
+    except OSError:
+        return []
+
+
+def phase_cmd_m_menu():
+    """Round cmd-m. Alpha has a standard Window menu (Minimize on Cmd-M), Bravo an image
+    editor's (Image > Adjustments > Curves... on Cmd-M, its Minimize on no key). A posted
+    Cmd-M sends Alpha's window to the strip as before; in Bravo the key reaches the app (its
+    events file says so) and the window stays. An app not read yet (the read held back 8 s
+    in a second run) has its Cmd-M taken, as before. No captures."""
+    say("\n== cmd-m-menu: Cmd-M is taken only where it is the app's Minimize ==")
+    stop_app()
+    stop_all_fixtures()
+    write_config(None)
+    ev_a = os.path.join(HOME, "cmd-m-events-a.txt")
+    ev_b = os.path.join(HOME, "cmd-m-events-b.txt")
+    for path in (ev_a, ev_b):
+        if os.path.exists(path):
+            os.remove(path)
+    start_extra_args("a", 1, "--frames", "400,80,600,400", "--menu", "standard", "--events-file", ev_a)
+    start_extra_args("b", 1, "--frames", "460,140,620,420", "--menu", "other", "--events-file", ev_b)
+    activate("b")
+    time.sleep(1.0)
+    s = start_app(2, extra_env={"STAGE_MANAGER_TEST": "1"})
+    if not check(s is not None, "app up with Alpha (a standard Window menu) and Bravo (Curves... on Cmd-M)"):
+        return
+    pa, pb = extra_pid("a"), extra_pid("b")
+
+    def focus(title):
+        """Brings the window in (its stage first when it is in a card) and gives it the keyboard."""
+        w = by_title(state())[title]
+        if w["parked"]:
+            do("switch", w["home"])
+            time.sleep(1.2)
+            w = by_title(state())[title]
+        r = ctl("debug-frame", w["id"], *(int(round(w["restore"][k])) for k in ("x", "y", "w", "h")))
+        check(r.get("ok"), f"{title} focused ({r.get('error', 'ok')})")
+        return w
+
+    say("-- a standard Window menu: Cmd-M sends the window to the strip, as before")
+    focus("Alpha 1")
+    s = wait_state(lambda x: menu_verdict(x, pa) == "minimize", "Alpha's menu bar read", timeout=8)
+    check(s is not None, f"Alpha's Cmd-M read as its Minimize ({menu_verdict(state(), pa)})")
+    time.sleep(0.3)
+    r = ctl("debug-cmd-m")
+    check(r.get("ok"), f"Cmd-M typed in Alpha ({r.get('error', 'ok')})")
+    s = wait_state(lambda x: by_title(x)["Alpha 1"]["parked"], "Alpha 1 to go to the strip")
+    if check(s is not None, "Cmd-M sends Alpha 1 to the strip"):
+        home = by_title(s)["Alpha 1"]["home"]
+        check(stage_titles(s)[home] == ["Alpha 1"] and home in s["strip"], f"as a card of its own ({s['strip']})")
+    consistent("Cmd-M, a standard Window menu")
+
+    say("-- Curves... on Cmd-M: the key reaches the app and the window stays")
+    b1 = focus("Bravo 1")
+    s = wait_state(lambda x: menu_verdict(x, pb) == "other", "Bravo's menu bar read", timeout=8)
+    check(s is not None, f"Bravo's Cmd-M read as another item ({menu_verdict(state(), pb)})")
+    before, before_log = len(cmd_m_items(ev_b)), len(log_text())
+    time.sleep(0.3)
+    r = ctl("debug-cmd-m")
+    check(r.get("ok"), f"Cmd-M typed in Bravo ({r.get('error', 'ok')})")
+    got = wait_until(lambda: len(cmd_m_items(ev_b)) > before or None, 3, "Bravo's Curves... to act")
+    check(got is not None, "the key reached the app: its Curves... acted (events file)")
+    time.sleep(1.0)
+    s = state()
+    b = by_title(s)["Bravo 1"]
+    wins, _ = fixture_windows([EXTRA["b"][0]])
+    listed = next((w for w in wins if w["id"] == b["id"]), None)
+    check(not b["parked"] and listed is not None and listed["onscreen"] and close(listed["bounds"], b1["restore"]),
+          f"the window stays where it was, not minimized ({fmt(listed['bounds']) if listed else 'not listed'})")
+    log = log_text()[before_log:]
+    check("Cmd-M left to the app" in log and "AppsOwn" in log, "logged as the app's own Cmd-M")
+    consistent("Cmd-M, Curves...")
+
+    say("-- an app not read yet: Cmd-M is taken, as before (this run holds the read back 8 s)")
+    stop_app()
+    s = start_app(2, extra_env={"STAGE_MANAGER_TEST": "1", "STAGE_MANAGER_DEBUG_MENU_READ_DELAY_MS": "8000"})
+    if not check(s is not None, "app up again, its menu bar reads held back 8 s"):
+        return
+    check(((s.get("menu_keys") or {}).get("settle_ms") or 0) >= 8000, f"the hold is on ({s.get('menu_keys')})")
+    focus("Bravo 1")
+    check(menu_verdict(state(), pb) in (None, "unread"), f"Bravo not read yet ({menu_verdict(state(), pb)})")
+    before = len(cmd_m_items(ev_b))
+    time.sleep(0.3)
+    r = ctl("debug-cmd-m")
+    check(r.get("ok"), f"Cmd-M typed in Bravo ({r.get('error', 'ok')})")
+    s = wait_state(lambda x: by_title(x)["Bravo 1"]["parked"], "Bravo 1 to go to the strip")
+    check(s is not None, "not read yet: Cmd-M sends the window to the strip, as before")
+    check(len(cmd_m_items(ev_b)) == before, "and the app's Curves... did not act")
+    say("-- once read, Cmd-M is the app's")
+    focus("Bravo 1")
+    s = wait_state(lambda x: menu_verdict(x, pb) == "other", "Bravo's menu bar read after the hold", timeout=15)
+    check(s is not None, f"read once the hold is over ({menu_verdict(state(), pb)})")
+    before = len(cmd_m_items(ev_b))
+    r = ctl("debug-cmd-m")
+    got = wait_until(lambda: len(cmd_m_items(ev_b)) > before or None, 3, "Bravo's Curves... to act")
+    check(got is not None and not by_title(state())["Bravo 1"]["parked"], "the key reaches the app and the window stays")
+    c = state().get("costs") or {}
+    say(f"   menu bar costs: checks {c.get('menu_checks')}, reads {c.get('menu_reads')}, messages {c.get('menu_messages')}")
+    stop_app()
+    all_onscreen("cmd-m-menu quit")
     stop_all_fixtures()
 
 
@@ -11278,19 +11576,69 @@ def mission_back(ids, titles, frames, label):
 
 MISSION_FIRST_TO_LAST_MS = 20.0
 
+# A window whose park was still listed at its frame when the others went home stays hidden
+# (put home there it would show at its frame) and is tried again once its pause is over
+# (engine::mission_control::RETRY_AFTER, 60 ms after the miss), at the first fast tick after
+# that (platform::wm_thread::FAST_TICK_SECONDS, 20 ms, which runs while a retry waits:
+# Lends::wants_fast): the retry's span. Its round parks (a look) and goes home again, both
+# counted in the round line's parks_ms and move_ms with the first home call's own time.
+MISSION_RETRY_AFTER_MS = 60.0
+MISSION_FAST_TICK_MS = 20.0
+
+# The log line of that case, the one the retry's allowance stands on.
+MISSION_LATE_PARK = "mission-control: a hidden window left hidden: its park did not take: listed at its frame; tried again"
+
+
+def mission_retry_case(text):
+    """The windows of the log `text` (one open) left hidden by a round and tried again: the
+    case the retry's allowance is for when each was left once, its park listed at its frame
+    (MISSION_LATE_PARK, `misses=1`), and nothing else was tried again. Its windows, and
+    whether it is that case."""
+    tried = [ln for ln in text.splitlines() if "mission-control: a hidden window left hidden:" in ln and "; tried again" in ln]
+    late = [ln for ln in tried if MISSION_LATE_PARK in ln and re.search(r"\bmisses=1\b", ln)]
+    windows = list(dict.fromkeys(m.group(1) for m in (re.search(r"\bwindow=(\d+)", ln) for ln in tried) if m))
+    return windows, bool(tried) and len(late) == len(tried)
+
+
+def mission_gap_limit(retried, moves, parks):
+    """The first-to-last limit of a round, and its parts as text: MISSION_FIRST_TO_LAST_MS
+    for a plain round; in the retry's case (`retried`) the round's own home calls (`moves`,
+    its `move_ms`) and parks (`parks`, its `parks_ms`), the retry's span (its pause and one
+    fast tick) and the plain limit on top."""
+    if not retried:
+        return MISSION_FIRST_TO_LAST_MS, f"{MISSION_FIRST_TO_LAST_MS:g}"
+    moves, parks = moves or 0.0, parks or 0.0
+    limit = moves + parks + MISSION_RETRY_AFTER_MS + MISSION_FAST_TICK_MS + MISSION_FIRST_TO_LAST_MS
+    return limit, (f"{limit:g} = move_ms {moves:g} + parks_ms {parks:g} + retry {MISSION_RETRY_AFTER_MS:g} "
+                   f"+ fast tick {MISSION_FAST_TICK_MS:g} + {MISSION_FIRST_TO_LAST_MS:g}")
+
 
 def mission_timings(text, n, label):
     """Round mc-lends: the round line's timings read back from the log `text`; passes when
-    the first and the last window put home are under MISSION_FIRST_TO_LAST_MS apart."""
+    the first and the last window put home are under MISSION_FIRST_TO_LAST_MS apart. One
+    case alone gets the retry's gap (mission_gap_limit: the round's move_ms and parks_ms, the
+    retry's span, the plain limit): every window tried again was left hidden once, its park
+    still listed at its frame when the others went home (MISSION_LATE_PARK), and the round
+    line says it put them home after their retry (`tried_again`, `misses=1`)."""
     lines = [ln for ln in text.splitlines() if f"mission-control: lent {n} windows" in ln]
     line = lines[-1] if lines else ""
     def num(key):
         m = re.search(rf"\b{key}=([0-9.]+)", line)
         return float(m.group(1)) if m else None
     gap, parks, moves, apps = num("first_to_last_ms"), num("parks_ms"), num("move_ms"), num("apps")
-    say(f"    timings: first_to_last_ms={gap} parks_ms={parks} park_sum_ms={num('park_sum_ms')} move_ms={moves} apps={apps} ms={num('ms')}")
-    check(gap is not None and gap < MISSION_FIRST_TO_LAST_MS,
-          f"mission {label}: every hidden window put home at once (first to last {gap} ms, under {MISSION_FIRST_TO_LAST_MS:g})")
+    tried, misses = num("tried_again"), num("misses")
+    say(f"    timings: first_to_last_ms={gap} parks_ms={parks} park_sum_ms={num('park_sum_ms')} move_ms={moves} apps={apps} ms={num('ms')} tried_again={tried} misses={misses}")
+    windows, late_park = mission_retry_case(text)
+    retried = late_park and bool(tried) and misses == 1
+    if windows:
+        went = [ln.split("mission-control:", 1)[1].strip() for ln in text.splitlines() if "mission-control: a hidden window tried again went home" in ln]
+        say(f"    THE CASE: windows {windows} left hidden by the round and tried again "
+            f"({'its park listed at its frame, once: the retry allowed' if retried else 'not the late park alone: the plain limit'}); "
+            f"{went[-1][:160] if went else 'no line says how it went home'}")
+    limit, parts = mission_gap_limit(retried, moves, parks)
+    what = (f"every hidden window put home at once but the one whose park was listed late, after its one retry (first to last {gap} ms, under {parts})"
+            if retried else f"every hidden window put home at once (first to last {gap} ms, under {parts})")
+    check(gap is not None and gap < limit, f"mission {label}: {what}")
     keyed = [ln.split("mission-control:", 1)[1].strip() for ln in text.splitlines() if "mission-control: parked" in ln and "at its key" in ln]
     if keyed:
         say(f"    parked at the key first: {keyed[-1][:160]}")
@@ -11463,7 +11811,10 @@ def phase_mission():
        line has `first_to_last_ms` (the first window put home to the last) under
        MISSION_FIRST_TO_LAST_MS, with its parks' and moves' times; in "shown" mode the key
        parks first (a "parked ... at its key" line when the input monitor hears the posted
-       key, said either way).
+       key, said either way). When a park was still listed at its frame as the others went
+       home (MISSION_LATE_PARK in the log, once a window, and nothing else tried again), that
+       window follows on its retry: the round's move_ms and parks_ms, the retry's pause and a
+       fast tick on top of the limit (mission_gap_limit), said as "THE CASE".
     2. The same with App Exposé.
     3. A close by its key (round mc-key): Mission Control open, the pointer over Fixture 2's
        laid-out window (`debug-mission-pick ID hover`, no click), its shortcut posted again:
@@ -12331,12 +12682,12 @@ def main():
             {"visible": phase_visible, "m3": phase_m3, "safety": phase_safety, "m4": phase_m4, "m6": phase_m6, "strip": phase_strip,
              "native": phase_native, "relaunch": phase_relaunch, "dock-cycle": phase_dock_cycle, "parity": phase_parity, "motion": phase_motion, "slots": phase_slots,
              "expose": phase_expose, "capture": phase_capture, "restore": phase_restore, "raise": phase_raise,
-             "park": phase_park, "kept": phase_kept, "offscreen": phase_offscreen, "enhanced": phase_enhanced, "stale": phase_stale, "handles": phase_handles, "tabs": phase_tabs, "still": phase_still, "away": phase_away,
+             "park": phase_park, "kept": phase_kept, "offscreen": phase_offscreen, "enhanced": phase_enhanced, "stale": phase_stale, "handles": phase_handles, "tabs": phase_tabs, "still": phase_still, "still-rest": phase_still_rest, "away": phase_away,
              "glass": phase_glass, "cards": phase_cards, "displays": phase_displays, "screens": phase_screens, "crop": phase_crop, "behave": phase_behave, "engine": phase_engine, "reads": phase_reads, "rest": phase_rest,
              "launch": phase_launch, "landing": phase_landing, "landing-abort": phase_landing_abort, "landing-order": phase_landing_order, "landing-merge": phase_landing_merge,
              "cmdtab-probe": phase_cmdtab_probe, "edgeflat": phase_edgeflat, "panel": phase_panel,
              "mission": phase_mission, "mission-probe": phase_mission_probe, "mission-desktop": phase_mission_desktop, "mc-desktop-move": phase_mc_desktop_move,
-             "looks": phase_looks, "alert": phase_alert}[p]()
+             "looks": phase_looks, "alert": phase_alert, "cmd-m-menu": phase_cmd_m_menu}[p]()
     finally:
         stop_app()
         if pids_of(FIX_EXE) or any(pids_of(e[2]) for e in EXTRA.values()):

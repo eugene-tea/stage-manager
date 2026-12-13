@@ -95,25 +95,24 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 
 **The update code is the crate `mac_app_updater` (12-12):**
 
-- **The real-release check as a script, and a step of a release.** Run once by hand on
-  12-12: a Developer ID test build of this code with a lower version (1.10.1), in a scratch
-  folder and home and managing no app, checked GitHub, downloaded the released 1.10.2,
-  proved it as a release is proved (the disk image's signature, Developer ID and team,
-  notarization, a newer version), installed it by Install and Relaunch and had the released
-  app answer: 20 checks passing, no request of macOS's on screen. It is not in `scripts/`
-  yet (the signing identity comes from `CERT_NAME`, as in `make install`), and
-  `docs/RELEASING.md` does not ask for it.
-- **Return and Escape on an alert, at a Mac.** `ui::alert` gives an alert's only button
-  Return as its key and answers Escape for it from a local key monitor (round alert-return,
-  12-12); with more buttons the first keeps Return and the cancel button Escape. Unit tests
-  hold the rule; nothing has run live. `scripts/test-stages.sh alert` (captures off, keys
-  posted to the app's own pid only) checks a one-button alert closing by Return and by
-  Escape and a two-button alert's Return and Escape, and settles whether Return really did
-  nothing before (the CHANGELOG line says it did). Run unattended 12-12 it never reached
-  the keys: the alert was not the key window (the app is not let to the front by itself).
-  The step now presses the alert's top margin with `debug-click` first; the safety check
-  takes a press inside an alert of ours that is topmost there (`alert::shown_windows`).
-  Open: the step's run, which waits on the item below.
+- **The release check proves the release already published, never the one being made.** It
+  installs GitHub's newest release, so the new release's own disk image (its signature,
+  notarization, the stapled ticket) is checked by `make release`'s Gatekeeper step alone, and
+  an installed copy updating to it is first seen after it is published. The same script
+  could check the new disk image before it is published: `STAGE_MANAGER_UPDATE_VERSION` and
+  `STAGE_MANAGER_UPDATE_DMG` set to `make release`'s `target/release/Stage-Manager.dmg`, with
+  `STAGE_MANAGER_UPDATE_CURRENT` below it. The crate checks a disk image's signature by the
+  copy's trust whatever its source, so a Developer ID copy's proof stays strict (read in the
+  source, not run).
+- **Return and Escape on an alert (round alert-return, 12-12): the fix not seen at a Mac
+  yet.** `ui::alert` gives an alert's only button Return as its key and answers Escape for
+  it from a local key monitor; with more buttons the first keeps Return and the cancel
+  button Escape. Unit tests hold the rule. Seen at a Mac on the build before it (12-13,
+  "You're up to date" from the menu): OK drawn as a plain button, Return doing nothing,
+  Escape closing it. To see on a build with it: OK drawn as the default button, Return and
+  Escape each closing it. The live step (`scripts/test-stages.sh alert`: captures off, keys
+  posted to the app's own pid only, a one-button and a two-button alert) has not reached
+  its keys: the item below.
 - **The test alert of a suite run is never on screen; an alert's keys are not checked live.**
   `scripts/test-stages.sh alert`, run 12-13 with nobody at the Mac (the app started by the
   suite, captures off, another app's window in front), eight runs: the test alert
@@ -126,9 +125,28 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   Settings window up). An alert of the same code was seen on screen 12-12 in a copy launched
   in front. Not known: why the suite's alert stays off screen, and whether a notice shown by
   the app itself in real use (an update found while it is in the background) is on screen.
-  To settle with someone at the Mac: run the step and look (does the alert show?), then in
-  the installed app ask for an alert from the menu (Check for Updates) and press Return and
-  Escape; and have the app show a notice from the background and look.
+  To settle with someone at the Mac: run the step and look (does the alert show?), and have
+  the app show a notice from the background and look.
+
+**⌘M left to an app whose menu bar gives it to another item (round cmd-m, 12-12):**
+
+- **On real apps, a day's log.** The live step ran on fixture menus (UX-SPEC, "Minimize").
+  Left: `menu: the app's menu bar read` lines (debug) with `cmd_m` for the apps of a day,
+  and `costs.menu_messages` against `menu_reads` (what a read costs a large menu bar). Not
+  checked by any fixture: an item on ⇧⌘M, taken from the documentation as `M` with Shift in
+  its modifiers.
+- **For the owner: an app not read yet has its ⌘M taken** (to the strip, as before), where
+  this item said such an app keeps its key: otherwise the first ⌘M after an app's first
+  activation, and every ⌘M in an app whose menu bar does not answer, would play macOS's
+  genie into the Dock. The read starts 0.5 s after the activation, once nothing moves.
+- **An app that passes ⌘M on without a menu item** (a remote desktop that sends keys to
+  the remote Mac) has no item on ⌘M: its ⌘M is still taken. Telling it apart needs another
+  sign than the menu bar (a per-app rule in the config, or no item on ⌘M counting as the
+  app's: then ⌘M in an app with no Minimize at all, which does nothing today, would do
+  nothing again).
+- **Not checked:** which of two enabled items on ⌘M AppKit runs (taken as the first in the
+  bar's order, and a disabled one passed over); an app that changes its menus without a new
+  menu bar or a new number of menus is read again only after it relaunches.
 
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**
@@ -235,13 +253,29 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   2 % of a core at rest (about 6 % until the still of the desktop went through the window
   server's own call, about 16 % until the 2 s picture timer went), the Spaces engine about
   0.5 %. Aim: about 1 %, with no card shown stale and no switch slower.
-  - What is left of the 2 %: the app 0.5 %, the window server about 0.7 % for the tick and
-    its lists, and the still of the desktop in the park corner about 0.8 % (0.5 % in the
-    window server, 0.3 % in the capture service, six stills a minute). Left:
-    - The still's pace: every 10 s while a sliver shows. Each cause the app hears already
-      takes one (an icon, the wallpaper, a click on the desktop, an arrival, a wake); what
-      the timer alone catches is a widget in the corner. A longer rest, or none where no
-      widget can lie there, takes most of the 0.8 %.
+  - What is left of the 2 %: the still of the desktop in the park corner, about 0.8 % (0.5 %
+    in the window server, 0.3 % in the capture service, six stills a minute). Without it
+    the two engines read the same on a quiet Mac (12-13, captures off, UX-SPEC): the app
+    0.43 % under each, the window server 0.1 to 0.2 % above its own load under each. Left:
+    - The still's pace (round corner-still-pace, `engine/corner/still_pace.rs`): the timer
+      rests to one still a minute where the wallpaper alone lies in the corner and its every
+      change is heard, and keeps 10 s anywhere else (UX-SPEC). Not measured: run
+      `RUNS=3 ENGINES="off corner spaces" scripts/measure.sh rest` on dev and on the round's
+      build the same evening, with widgets hidden on the desktop (`StandardHideWidgets` 1,
+      put back after), or the rest never comes. Not run live: `scripts/test-stages.sh
+      still-rest` (attended; `SM_STILL_REST_HIDE_WIDGETS=1`) and `still` (its pace check
+      now waits for the pace `ctl state` gives).
+    - How a desktop widget shows in the window server's list is not known, so widgets shown
+      on the desktop (macOS's default) keep the timer at 10 s, and the saving is only for a
+      Mac that hides them. One run of `stage-manager probe-desktop` with a widget placed in
+      the park corner settles it: a window of its own at the widget's frame lets the rule
+      rest with widgets shown wherever none meets the block (the list already keeps the timer
+      for such a window); drawn inside one of the whole-display windows, they keep it.
+    - The owner's call: the backstop of 60 s (none at all saves the last sixth of the
+      still's cost; what it covers is something macOS draws in one of the desktop's own
+      windows with no read telling, or a read that missed a change), and whether a picture
+      whose frame follows the time of day may rest once a run shows macOS switching it at
+      the boundary the file names (it keeps the timer now, as a solar one does).
     - Through ScreenCaptureKit (the fallback) a still costs the window server about 1 % for
       each still a minute, most likely for its listing of what can be shared. If the
       listing can be kept between stills (the same desktop windows), the fallback costs
@@ -259,9 +293,10 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
       array's is not documented; the comparison with an icon in the corner says
       (`test-stages.sh still`).
     - A widget in the corner is not known to the app. Through ScreenCaptureKit the still
-      rests 30 s unless Finder's icons lie in the corner or are not known, so a widget
-      there can be 30 s behind in the fallback (10 s through the window server). The
-      owner's call: keep 30 s, or 10 s always and the fallback's cost with it.
+      waits 30 s unless Finder's icons lie in the corner or are not known (or the corner is
+      at rest: a minute, widgets hidden), so a widget there can be 30 s behind in the
+      fallback (10 s through the window server). The owner's call: keep 30 s, or 10 s
+      always and the fallback's cost with it.
     - Each change of the wallpaper's frame, each Desktop arrival with another picture and
       each icon change in the corner proves the call again with one ScreenCaptureKit still
       (as many as before this round, none at rest). If a proof once a launch and a screen
@@ -453,16 +488,25 @@ order of events, can still go wrong. The bench first, then the live suite
   restore_after_relaunch`, not to the empty front). After an undo the next snapshot of that Desktop
   logs a "stage switch" and counts one, though nothing switched (`seen_active` holds the
   stage that went).
-- **A live check that depends on timing (12-02: failed once in four runs; 12-09: once in
-  one).** `mission` under the Spaces engine, "every hidden window put home at once": 64 ms
-  and 74 ms (the limit is 20; 0.05 to 0.13 ms in the other runs), the windows parked at the
-  key first. The log of 12-09 has the cause: one window's park at the key did not take
-  (`a hidden window left hidden: its park did not take: listed at its frame; tried again`,
-  `retry_ms=60`), so that window was put home after its retry and the other two at once. A
-  person would see one hidden window appear in Mission Control about four frames after the
-  others, inside its opening motion. To do: either the lend waits for no retry (the window
-  is listed at its frame already: put it home with the others), or the check allows the
-  retry's 60 ms when that line is in the log.
+- **A hidden window whose park is listed late comes into Mission Control after the others
+  (Spaces engine; 12-02 and 12-09, `mission`: 64 and 74 ms first to last, once in a few
+  runs).** One window parked at the key was still listed at its frame when Mission Control
+  showed and the other two went home; it followed on its retry. Put home at once it would be
+  on the Desktop at its frame (all that is known of it then), Mission Control would fly it
+  from there instead of its card, and a move listed after that would move it inside
+  Mission Control's layout, so it stays hidden until listed parked. The live check allows
+  the retry's gap only when that line is in the log (`THE CASE`). Open: whether the window
+  server shows such a window at its park or at its frame when it is put home (the listing
+  is all a check sees, and no fixture lists a move late on demand); how long after its move
+  such a park is listed, from the `a hidden window tried again went home` line's `found`
+  (true: the retry found it parked, its app asked nothing). Should the parks be only listed
+  late, the home call could wait for them a bounded time (every window later, all together):
+  measure first how long they take, against Mission Control's opening.
+- **`mission`: "App Exposé: found at its notice's look" fails on a busy Mac (12-12, once in
+  eleven runs).** A look that was not the notice's found App Exposé first, most likely one
+  of the brisk tick: the log does not tell the looks apart. Either name the look in the
+  line that finds it (the notice's, the tick's) and let the check accept the tick's on a
+  busy Mac, or measure how late the notice's look can come.
 - **A handed-over window with no confident saved entry loses its own frame when the model
   meets it first (Spaces engine).** The frame an old guardian hands over stays with the taken
   watch; the model, meeting the window in the park corner before the watch's look, takes its
@@ -604,13 +648,6 @@ was left behind for no reason of the mode.
 - **Scroll the strip past its capacity**, with a "+N" mark (R5).
 - **No stage switches the user didn't ask for** (R6): an activation with no click or key press just before
   it doesn't switch stages, and that app's card glows.
-- **⌘M only where it is the app's Minimize.** ⌘M is taken for "minimize to the strip" in any
-  managed window with a minimize button, also in apps that bind ⌘M to something else (an
-  image editor's Curves, a remote desktop that passes it on). Read each app's menu bar once
-  per activation on the WM thread (the item whose `AXMenuItemCmdChar` is M with no other
-  modifier must be the Window menu's minimize item, told by position or identifier, never
-  by its localized title), publish the pids to the key tap as `Minimizable` is, and take the
-  key only for those; an app not read yet keeps its key.
 - **Install a ready update at the lock.** A Mac whose screen locks or sleeps within two
   minutes never reaches the automatic install (120 s idle, unlocked and awake); it installs
   at the user's Quit only. Start the install when the lock is announced, before

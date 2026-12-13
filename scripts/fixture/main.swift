@@ -132,6 +132,15 @@
 //                                      that move windows: SIGALRM, SIGWINCH, SIGINFO)
 //   --moves-back-times N | FIXTURE_MOVES_BACK_TIMES=N  with --moves-back-ms: only the first N
 //                                      times in all (default: every time)
+//   --menu M     | FIXTURE_MENU=M      the menu bar beyond the app menu (default: none, so no
+//                                      item has ⌘M): "standard" adds a standard Window menu
+//                                      (Minimize on ⌘M, Zoom, Bring All to Front; NSApp's
+//                                      windowsMenu) and a Help menu; "other" adds an Image menu
+//                                      whose Adjustments submenu has "Curves…" on ⌘M (as an
+//                                      image editor's), the Window menu with Minimize on no key,
+//                                      and Help. With --events-file, Curves… writes
+//                                      "<ms> cmd-m-item <key window number>" when it acts: the
+//                                      key reached the app (round cmd-m)
 // A bare number argument is the same as --windows N.
 // SIGUSR1 opens one more standard window ("T N+1"), ordered front without activating the app.
 // SIGUSR2 minimizes the first visible standard window (as ⌘M would).
@@ -191,6 +200,7 @@ struct Options {
     var allSpaces = false
     var movesBackMs = -1
     var movesBackTimes = -1
+    var menu = ""
 
     static func parseColors(_ text: String) -> [NSColor] {
         text.split(separator: ",").compactMap { part in
@@ -248,6 +258,7 @@ struct Options {
         if env["FIXTURE_REOPEN"] == "1" { o.reopen = true }
         if let n = env["FIXTURE_MOVES_BACK_MS"].flatMap(Int.init) { o.movesBackMs = n }
         if let n = env["FIXTURE_MOVES_BACK_TIMES"].flatMap(Int.init) { o.movesBackTimes = n }
+        if let m = env["FIXTURE_MENU"] { o.menu = m }
         var args = CommandLine.arguments.dropFirst().makeIterator()
         while let a = args.next() {
             switch a {
@@ -283,6 +294,7 @@ struct Options {
             case "--all-spaces": o.allSpaces = true
             case "--moves-back-ms": if let n = args.next().flatMap(Int.init) { o.movesBackMs = n }
             case "--moves-back-times": if let n = args.next().flatMap(Int.init) { o.movesBackTimes = n }
+            case "--menu": if let m = args.next() { o.menu = m }
             default: if let n = Int(a) { o.windows = n }
             }
         }
@@ -646,7 +658,7 @@ final class EventLog {
         write("start", nil)
     }
 
-    private func write(_ what: String, _ window: Int?, extra: String? = nil) {
+    func write(_ what: String, _ window: Int?, extra: String? = nil) {
         let ms = Int64(Date().timeIntervalSince1970 * 1000)
         let line = "\(ms) \(what)\(window.map { " \($0)" } ?? "")\(extra.map { " \($0)" } ?? "")\n"
         if let data = line.data(using: .utf8) { handle?.write(data) }
@@ -1053,6 +1065,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// `--menu other`: Image ▸ Adjustments ▸ Curves… (⌘M) acted: the key reached the app.
+    @objc func curves(_ sender: Any?) {
+        events?.write("cmd-m-item", NSApp.keyWindow?.windowNumber)
+    }
+
+    /// `--menu`: the menus after the app menu (see the options above). Titles are the
+    /// fixture's own; Stage Manager reads no title, only shortcuts and places.
+    func buildMenus(_ main: NSMenu) {
+        guard options.menu == "standard" || options.menu == "other" else { return }
+        func top(_ title: String) -> NSMenu {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let menu = NSMenu(title: title)
+            item.submenu = menu
+            main.addItem(item)
+            return menu
+        }
+        if options.menu == "other" {
+            let image = top("Image")
+            image.addItem(withTitle: "Crop", action: nil, keyEquivalent: "")
+            let adjust = NSMenuItem(title: "Adjustments", action: nil, keyEquivalent: "")
+            let sub = NSMenu(title: "Adjustments")
+            sub.addItem(withTitle: "Levels…", action: nil, keyEquivalent: "")
+            let item = sub.addItem(withTitle: "Curves…", action: #selector(AppDelegate.curves(_:)), keyEquivalent: "m")
+            item.target = self
+            adjust.submenu = sub
+            image.addItem(adjust)
+        }
+        let window = top("Window")
+        let minimize = window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)),
+                                      keyEquivalent: options.menu == "standard" ? "m" : "")
+        minimize.keyEquivalentModifierMask = .command
+        window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(.separator())
+        window.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        NSApp.windowsMenu = window
+        let help = top("Help")
+        NSApp.helpMenu = help
+    }
+
     /// `--reopen`: with no window shown, one more opens at once, key and in front.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard options.reopen, !flag else { return true }
@@ -1073,6 +1124,7 @@ appItem.submenu = appMenu
 app.mainMenu = mainMenu
 let delegate = AppDelegate()
 app.delegate = delegate
+delegate.buildMenus(mainMenu)
 signal(SIGUSR1, SIG_IGN)
 let another = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
 another.setEventHandler { delegate.openAnother() }

@@ -51,7 +51,13 @@
 //! [`retry_pause`] later, up to [`PARK_TRIES`] parks in all ([`retry`]: 10 of 50 opens,
 //! 11-18 to 11-20, left one to five windows out, never with a word of why; 11-22, a round at
 //! the key left all six and none was tried). A try looks first: a window listed at its park
-//! since goes home with no word to its app ([`super::lend_park::park`]).
+//! since goes home with no word to its app ([`super::lend_park::park`]). So a window parked
+//! at the key and still listed at its frame when Mission Control shows (live 12-02 and
+//! 12-09, once in a few runs) follows the others on its retry, 60 to 90 ms after them
+//! (`bench/scenarios.rs`, one of three parks listed late): put home with them it would be at
+//! its frame, flown by Mission Control from there instead of its card, and moved inside its
+//! layout when the park is listed. The log says what each retry found, and the round's
+//! summary how many windows went home after one ([`RoundDone::tried_again`]).
 //!
 //! **Parks at the key.** In [`Mode::Shown`] one of the keys starts the parks at once
 //! ([`By::KeyPark`]): the windows stay in their stage Spaces, so nothing shows, and they go
@@ -610,6 +616,11 @@ pub struct RoundDone {
     /// From the first call putting windows home to the end of the last (`None`: none made):
     /// the gap between the first and the last window put home.
     pub first_to_last: Option<Duration>,
+    /// Those put home after a round had left them hidden and they were tried again
+    /// ([`retry`]): the gap then holds their pauses ([`retry_pause`]).
+    pub tried_again: usize,
+    /// The most times one of those had been left hidden (0: none was).
+    pub misses: u8,
 }
 
 /// The take backs after a close, as the log says them once no window is out.
@@ -642,6 +653,9 @@ struct Round {
     calls: Option<(Instant, Instant)>,
     /// When its last window was out (the round said in the log).
     done: Option<Instant>,
+    /// Windows put home after they were tried again, and the most misses of one.
+    tried_again: usize,
+    misses: u8,
 }
 
 /// Follows Mission Control for the lends: when a look for it is due, when the hidden windows
@@ -915,7 +929,7 @@ impl Lends {
     pub fn plan(&mut self, windows: Vec<WindowId>, now: Instant) {
         let Some(by) = self.wanted.take() else { return };
         self.queue = windows.into_iter().filter(|id| !self.out.iter().any(|o| o.id == *id)).collect();
-        self.round = Some(Round { by, started: now, asked: self.queue.len(), lent: 0, parked: 0, park_ms: 0, parks_ms: 0, move_ms: 0, apps: 0, calls: None, done: None });
+        self.round = Some(Round { by, started: now, asked: self.queue.len(), lent: 0, parked: 0, park_ms: 0, parks_ms: 0, move_ms: 0, apps: 0, calls: None, done: None, tried_again: 0, misses: 0 });
     }
 
     #[cfg(test)]
@@ -1021,8 +1035,13 @@ impl Lends {
 
     /// A window was put home.
     pub fn lent(&mut self, out: Out) {
+        let misses = self.misses_of(out.id);
         if let Some(r) = self.round.as_mut() {
             r.lent += 1;
+            if misses > 0 {
+                r.tried_again += 1;
+                r.misses = r.misses.max(misses);
+            }
         }
         // Left hidden by an earlier round and listed at its park since: how long that took.
         if self.misses.iter().any(|(w, _)| *w == out.id)
@@ -1052,7 +1071,15 @@ impl Lends {
             move_ms: r.move_ms,
             apps: r.apps,
             first_to_last: r.calls.map(|(s, e)| e.saturating_duration_since(s)),
+            tried_again: r.tried_again,
+            misses: r.misses,
         })
+    }
+
+    /// How many times window `id` was left hidden by a round of this Mission Control (0:
+    /// never, or forgotten since: a close, a new opening).
+    pub fn misses_of(&self, id: WindowId) -> u8 {
+        self.misses.iter().find(|(w, _)| *w == id).map_or(0, |(_, n)| *n)
     }
 
     /// True when the window list is to be read at `now` for what Mission Control did with
@@ -1389,6 +1416,7 @@ mod tests {
         assert_eq!((done.by, done.asked, done.lent, done.took), (By::Shown, 3, 2, ms(40)));
         assert_eq!((done.park_ms, done.parks_ms, done.move_ms, done.apps), (40, 30, 3, 2));
         assert_eq!(done.first_to_last, Some(ms(16)), "from the first call to the end of the last");
+        assert_eq!((done.tried_again, done.misses), (0, 0), "w(3) was late for its turn, never left hidden");
         assert_eq!(l.round_done(t + ms(120)), None, "said once");
         assert!(!l.measure_due(t + ms(500)));
         assert!(l.measure_due(t + ms(110) + MEASURE_AFTER));
@@ -1464,7 +1492,7 @@ mod tests {
         assert!(l.retries_due(t + RETRY_AFTER));
         assert_eq!(l.take_queue(), vec![w(4)]);
         l.lent(out(4));
-        assert_eq!(l.round_done(t + RETRY_AFTER + ms(5)).map(|d| d.lent), Some(1));
+        assert_eq!(l.round_done(t + RETRY_AFTER + ms(5)).map(|d| (d.lent, d.tried_again, d.misses)), Some((1, 1, 1)), "put home after one miss");
         // Closed while one waits: forgotten, nothing goes into a queue after.
         let mut l = Lends::default();
         l.saw(true, t);
@@ -1509,8 +1537,9 @@ mod tests {
         assert!(!l.retries_due(t + ms(100) + RETRY_AFTER) && l.retries_due(t + ms(100) + RETRY_AFTER * 2));
         assert_eq!((1..PARK_TRIES).map(retry_pause).sum::<Duration>(), RETRY_SPAN);
         l.take_queue();
+        assert_eq!((l.misses_of(w(2)), l.misses_of(w(1))), (2, 0));
         l.lent(out(2));
-        assert_eq!(l.round_done(t + ms(230)).map(|d| (d.by, d.asked, d.lent)), Some((By::Key, 2, 2)));
+        assert_eq!(l.round_done(t + ms(230)).map(|d| (d.by, d.asked, d.lent, d.tried_again, d.misses)), Some((By::Key, 2, 2, 1, 2)), "one put home after its second miss");
         // Tried again before anything shows; no Mission Control within the key's wait: over.
         let mut l = Lends::default();
         l.set_mode(Mode::Key);

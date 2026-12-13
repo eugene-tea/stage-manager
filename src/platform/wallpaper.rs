@@ -80,6 +80,11 @@ pub struct Wall {
     /// The picture's facts, when drawn: a Desktop's patch left drawn there tells by them
     /// whether its frame is still the one macOS shows ([`wp::still_drawn`]).
     pub image: Option<ImageFacts>,
+    /// Why what the screen shows may change with no cause this read hears
+    /// ([`wp::changes_unheard`]: a shuffle, an aerial, a frame by the clock); `None` when its
+    /// every change is heard, so the still of the desktop in the corner may rest
+    /// ([`crate::engine::corner::still_pace`]).
+    pub unheard: Option<&'static str>,
 }
 
 /// Everything a render needs (sendable to a render thread).
@@ -163,7 +168,7 @@ impl Reader {
     pub fn read(&mut self, mtm: MainThreadMarker) -> Wall {
         let Some(screen) = NSScreen::screens(mtm).firstObject() else {
             let dark = dark_appearance(mtm);
-            return Wall { screen: Rect::default(), path: None, outcome: Err("no screen".into()), recheck_at: None, frame_due: None, dark, image: None };
+            return Wall { screen: Rect::default(), path: None, outcome: Err("no screen".into()), recheck_at: None, frame_due: None, dark, image: None, unheard: Some("no screen") };
         };
         self.read_screen(mtm, &screen)
     }
@@ -223,6 +228,7 @@ impl Reader {
             solar,
         };
         let decided = wp::decide(&inputs);
+        let unheard = wp::changes_unheard(&inputs);
         let frame_due = wp::frame_due(&inputs).map(|s| Instant::now() + Duration::from_secs_f64(s.clamp(1.0, 86_400.0)));
         let recheck_at = decided
             .as_ref()
@@ -250,7 +256,7 @@ impl Reader {
             (Ok(_), _, _) => Err("the picture cannot be read".into()),
             (Err(why), _, _) => Err(why.into()),
         };
-        Wall { screen: frame, path, outcome, recheck_at, frame_due, dark, image: facts }
+        Wall { screen: frame, path, outcome, recheck_at, frame_due, dark, image: facts, unheard }
     }
 
     /// The settings file's choices, parsed again only when its modification time changed;

@@ -738,6 +738,15 @@ window-server call per Desktop (one at a time they came one by one during the op
 windows over 237 ms, and Mission Control laid them out again at each: a log, 11-19). In
 `"shown"` mode its keyboard shortcut already starts the parks; the windows go onto the
 Desktop once it is listed, and get their frames back unseen when nothing shows within 1.5 s.
+A window parked at the key and still listed at its frame then is not put home with the
+others: on the Desktop at its frame Mission Control would fly it from there, not from its
+card. It follows on its retry, 60 to 90 ms after them (`mission`, 12-02 and 12-09: 64 and
+74 ms, once in a few runs; 12-12, once in eleven runs, on a busy Mac: 114 ms first to last,
+the first home call itself 44 ms and the retry 71 ms after the miss), and Mission Control
+lays the windows out again as it comes. The
+log's `a hidden window tried again went home` line says whether the retry found it listed
+parked with its app asked nothing (the move listed late) or asked its app again, and the
+round's `lent` line counts such windows (`tried_again`, `misses`).
 Apple's starts a hidden stage's window's flight at its strip thumbnail (Bravo at 16,280
 76x109), grows it over about 330 ms and settles it in a column on the left (28,90 188x153);
 the stage in front flies from its own frames (`scripts/probe_apple.py mission-open`, fixtures,
@@ -1319,6 +1328,24 @@ Ours catches the two usual ways before macOS starts its genie, in an event tap
   does nothing, as the button's own.
 - **⌘M** (no other modifier) while the frontmost app's focused window is a managed one with
   an enabled minimize button and a settable `AXMinimized`. Any other window keeps its app's ⌘M.
+  So does an app whose menu bar gives ⌘M to an item that is not its Minimize (an image
+  editor's Curves, an app that passes the key on), as under Apple's, which takes no key at
+  all (`platform::menu_read`, decided in `engine::minimize_menu`). The app's menu bar is
+  read through Accessibility once its activation has settled (0.5 s) and nothing moves:
+  shortcuts, places and identifiers only, never a title. A ⌘M item directly in one of the
+  bar's last three menus and among its first three items (the Window menu comes before
+  Help, and Minimize first in it, in Apple's order and AppKit's), or with an identifier
+  naming minimize, is the app's Minimize; of several ⌘M items the first enabled one in the
+  bar's order counts, as AppKit looks for a key. Where it cannot be told that ⌘M is
+  something else (no item on ⌘M, Minimize on it, a menu bar that does not answer, an app not
+  read yet: the first half second after its first activation) ⌘M goes to the strip as
+  before. An app is read in full once while its menu bar is unchanged; each later activation
+  checks two messages (the bar and its number of menus). Live on fixture menus (12-12 and
+  12-13, `test-stages.sh cmd-m-menu`, both engines, seven runs of 25 checks): an AppKit
+  Window menu's Minimize read as the app's Minimize (`M`, modifiers 0, the place looked
+  at) and its ⌘M sent the window to the strip; with Curves… on ⌘M the key reached the
+  app's item and the window stayed; with the read held back, ⌘M went to the strip and the
+  app's item did not act, and reached the app once the read was done.
 
 The window then leaves as a stage does in a switch: its picture flies from its frame into
 its new card at the top of the strip, the others gliding one slot down; under Reduce Motion
@@ -1837,6 +1864,53 @@ call and 28 to 29 ms by ScreenCaptureKit, and at rest the next still listed noth
 desktop icon put in the corner (a disk image's) they were the same picture again (a mean of
 0.0, the worst cell 1 apart), and a double click and a drag on the icon went through the
 patch as before, a new still following the drag.
+
+Round corner-still-pace (12-12, not measured yet) takes that still on the timer only where
+something in the corner can change with no cause the app hears. Every cause it hears takes
+a still of its own: a Desktop's arrival, an icon moved in the corner, a press on the
+desktop, the wallpaper read naming another picture, frame or look, the frame the clock
+predicts, an unlock or a wake. The timer keeps 10 s (30 s through ScreenCaptureKit with no
+icon in the corner) where a Finder icon lies in the corner or the icons are not known; where
+widgets show on the desktop (`StandardHideWidgets` off, macOS's default: how a widget shows
+in the window server's list is not known, and `stage-manager probe-desktop` with a widget in
+the corner settles it); where the wallpaper changes by itself or was not read lately (a
+shuffle, Photos, an aerial, a video, a dynamic picture whose frame follows the time of day
+or the sun: macOS may switch a solar frame minutes after the boundary the clock gives); and
+where anything but the window server's, WindowManager's and Finder's whole-display windows
+and the window server's strip across the display's top edge lies at the desktop's level in
+the block (another app's, or one with a frame of its own). That set is what one Mac listed
+(`stage-manager probe-desktop`, 12-12, macOS 27, widgets hidden, no widget on the desktop,
+one 2560 by 1440 display), front to back: the window server's strip at the top (2560 by 122,
+the menu bar's backdrop), Finder's desktop, WindowManager's layer and the desktop picture
+(the window server's), the last three covering the display.
+Otherwise the wallpaper alone lies there and only a backstop still a minute is taken, one in
+six of the timer's; the block's desktop-level windows are looked at every 10 s meanwhile (a
+window list), and a change there, or anything else that ends the rest, takes a still at
+once. A still at rest stands for the corner up to 75 s old (45 s on the timer), so the
+patch never falls back for its age. The log names the pace once at each change (`the
+timer's pace in the park corner`), `ctl state`'s `desktop_still.pace` gives it, and
+`costs.desktop_looks` counts the looks.
+
+The two engines at rest without the still, on a quiet Mac (12-13, at night with nothing
+else at work; `SM_CAPTURE=0 RUNS=5 ENGINES="off corner spaces" scripts/measure.sh rest`,
+so no still is taken and the patch is drawn from the wallpaper's file; a 2560 by 1440
+display, four stages, 60 s untouched, five runs of each in turn, the median with the range
+in brackets):
+
+| | off | corner | spaces |
+|---|---|---|---|
+| App CPU at rest, % | | 0.43 (0.42-0.44) | 0.43 (0.42-0.43) |
+| App wake-ups a second at rest | | 3.7 (3.7-3.8) | 3.7 (3.7-3.8) |
+| Window server CPU at rest, % | 4.55 (4.51-8.81) | 4.78 (4.68-5.64) | 4.63 (4.58-4.76) |
+| Window lists a minute | | 72 | 72 |
+| Wallpaper reads a minute | | 42 | 23 |
+
+One run of "off" (8.81) and one of the corner (5.64) had other work in them. Without the
+still the engines cost the same: the app 0.43 % of a core under each, the window server 0.1
+to 0.2 % above its own load under each, where 11-25 read 0.7 % for the tick and its lists
+under the Corner engine (most likely other work in those runs: other apps were open). The
+corner patch's own read of the wallpaper (19 reads a minute more) costs nothing that shows.
+So what the Corner engine adds at rest is the still alone.
 
 Apple's own Stage Manager at rest, later the same evening (`ENGINES="corner off apple"
 scripts/measure.sh rest`: the app not running, Apple's switched on for the run in its own

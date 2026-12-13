@@ -15,12 +15,14 @@
 //!   is managed, has an enabled minimize button and can be minimized (`AXMinimized`
 //!   settable): swallowed, and the window goes to the strip ([`judge_key`]). A key held down
 //!   repeats nothing. In any other window (a panel, a dialog, an app's own window kind with
-//!   no minimize button) ⌘M is the app's.
+//!   no minimize button) ⌘M is the app's, and so it is in an app whose menu bar shows ⌘M on
+//!   an item that is not its Minimize ([`Minimizable::keep_key`], read by
+//!   [`super::minimize_menu`]).
 //! - Anything not caught here (Window ▸ Minimize from the menu, a title-bar double-click,
 //!   an app's own call, an answer that did not come in time) is macOS's minimize, genie and
 //!   all, after which the window comes back to the strip as before ([`super::minimize`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::engine::geometry::{Point, Rect};
 use crate::engine::corner::sliver::{DockBar, Listed};
@@ -50,6 +52,9 @@ pub struct Minimizable {
     pub windows: HashMap<u32, Rect>,
     /// The Dock's bar: its display-sized window is clear away from it ([`under_press`]).
     pub dock: DockBar,
+    /// The apps (pids) whose menu bar shows ⌘M on an item that is not their Minimize
+    /// ([`super::minimize_menu::CmdM::Other`]): ⌘M is theirs. An app not read is not here.
+    pub keep_key: BTreeSet<i32>,
 }
 
 impl Minimizable {
@@ -67,6 +72,11 @@ impl Minimizable {
     /// Whether window `id` is one a minimize is caught on.
     pub fn has(&self, id: u32) -> bool {
         self.on && self.windows.contains_key(&id)
+    }
+
+    /// Whether app `pid`'s ⌘M is its own ([`Self::keep_key`]).
+    pub fn keeps_key(&self, pid: Option<i32>) -> bool {
+        pid.is_some_and(|p| self.keep_key.contains(&p))
     }
 }
 
@@ -165,6 +175,8 @@ pub enum Pass {
     Ours,
     /// Another window than a managed one is topmost there.
     Covered,
+    /// ⌘M is the app's own: its menu bar shows it on an item that is not Minimize.
+    AppsOwn,
 }
 
 /// The press is on the enabled minimize button of `under` (the managed window topmost
@@ -290,6 +302,8 @@ pub fn is_cmd_m(k: &KeyPress) -> bool {
 /// What Accessibility says of the frontmost app's focused window at ⌘M.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Focused {
+    /// The frontmost app (`None`: none, or our own).
+    pub app: Option<i32>,
     /// Its `CGWindowID` (`None`: no focused window, or no answer in time).
     pub window: Option<u32>,
     /// It has a minimize button (`AXMinimizeButton`), and it is enabled.
@@ -310,7 +324,8 @@ pub enum KeyGate {
 }
 
 /// The tap's answer to a key-down `k` already known to be ⌘M ([`is_cmd_m`]), from the
-/// focused window's facts (`focused`, asked only for ⌘M) and the windows caught.
+/// focused window's facts (`focused`, asked only for ⌘M) and the windows caught. An app whose
+/// ⌘M is its own ([`Minimizable::keep_key`]) gets the key, held down too.
 pub fn judge_key(k: &KeyPress, focused: &Focused, set: &Minimizable) -> KeyGate {
     let Some(window) = focused.window else { return KeyGate::Pass(Pass::Unknown) };
     if !set.has(window) {
@@ -318,6 +333,9 @@ pub fn judge_key(k: &KeyPress, focused: &Focused, set: &Minimizable) -> KeyGate 
     }
     if !focused.button || !focused.settable {
         return KeyGate::Pass(Pass::Disabled);
+    }
+    if set.keeps_key(focused.app) {
+        return KeyGate::Pass(Pass::AppsOwn);
     }
     if k.repeat { KeyGate::Swallow } else { KeyGate::Minimize(window) }
 }
@@ -331,7 +349,7 @@ mod tests {
     const BUTTON: Rect = Rect::new(667.0, 305.0, 14.0, 16.0);
 
     fn set() -> Minimizable {
-        Minimizable { on: true, windows: HashMap::from([(7, FRAME)]), dock: DockBar::default() }
+        Minimizable { on: true, windows: HashMap::from([(7, FRAME)]), dock: DockBar::default(), keep_key: BTreeSet::new() }
     }
 
     fn hit(window: u32) -> ButtonHit {
@@ -480,7 +498,7 @@ mod tests {
         let at = Point::new(459.0, 114.0);
         let frame = Rect::new(420.0, 98.0, 640.0, 452.0);
         let screen = Rect::new(0.0, 0.0, 2560.0, 1440.0);
-        let mut s = Minimizable { on: true, windows: HashMap::from([(7, frame)]), dock: DockBar::default() };
+        let mut s = Minimizable { on: true, windows: HashMap::from([(7, frame)]), ..Minimizable::default() };
         let window = listed(7, 42, frame, 0);
         let overlay = listed(91, OWN, screen, OWN_OVERLAY_LEVEL);
         let dock = listed(5, 818, screen, crate::engine::overview::DOCK_LAYER);
@@ -516,7 +534,7 @@ mod tests {
 
     #[test]
     fn cmd_m_on_a_managed_minimizable_window_is_caught() {
-        let f = Focused { window: Some(7), button: true, settable: true };
+        let f = Focused { app: Some(42), window: Some(7), button: true, settable: true };
         assert_eq!(judge_key(&key("m"), &f, &set()), KeyGate::Minimize(7));
         assert_eq!(judge_key(&KeyPress { repeat: true, ..key("m") }, &f, &set()), KeyGate::Swallow, "held down: nothing more");
     }
@@ -524,7 +542,7 @@ mod tests {
     #[test]
     fn cmd_m_elsewhere_is_the_apps() {
         let s = set();
-        let ok = Focused { window: Some(7), button: true, settable: true };
+        let ok = Focused { app: Some(42), window: Some(7), button: true, settable: true };
         assert_eq!(judge_key(&key("m"), &Focused { window: Some(9), ..ok }, &s), KeyGate::Pass(Pass::NotManaged), "an unmanaged window");
         assert_eq!(judge_key(&key("m"), &Focused { button: false, ..ok }, &s), KeyGate::Pass(Pass::Disabled), "no minimize button");
         assert_eq!(judge_key(&key("m"), &Focused { settable: false, ..ok }, &s), KeyGate::Pass(Pass::Disabled), "not minimizable");
@@ -532,5 +550,21 @@ mod tests {
         assert_eq!(judge_key(&key("m"), &ok, &Minimizable { on: false, ..s }), KeyGate::Pass(Pass::NotManaged), "off");
         // A repeat on a window not caught passes too.
         assert_eq!(judge_key(&KeyPress { repeat: true, ..key("m") }, &Focused { window: Some(9), ..ok }, &set()), KeyGate::Pass(Pass::NotManaged));
+    }
+
+    /// An image editor whose menu bar has Curves on ⌘M (round cmd-m): the key is the app's,
+    /// held down too; every other app's ⌘M is caught as before, an app not read included.
+    #[test]
+    fn cmd_m_in_an_app_whose_cmd_m_is_its_own_is_the_apps() {
+        let ok = Focused { app: Some(42), window: Some(7), button: true, settable: true };
+        let s = Minimizable { keep_key: BTreeSet::from([42]), ..set() };
+        assert_eq!(judge_key(&key("m"), &ok, &s), KeyGate::Pass(Pass::AppsOwn));
+        assert_eq!(judge_key(&KeyPress { repeat: true, ..key("m") }, &ok, &s), KeyGate::Pass(Pass::AppsOwn), "held down");
+        assert_eq!(judge_key(&key("m"), &Focused { app: Some(43), ..ok }, &s), KeyGate::Minimize(7), "another app: caught");
+        assert_eq!(judge_key(&key("m"), &Focused { app: None, ..ok }, &s), KeyGate::Minimize(7), "no app known: caught");
+        assert_eq!(judge_key(&key("m"), &ok, &set()), KeyGate::Minimize(7), "not read, or read as Minimize or as no item: caught");
+        // The other gates come first, as before.
+        assert_eq!(judge_key(&key("m"), &Focused { window: Some(9), ..ok }, &s), KeyGate::Pass(Pass::NotManaged));
+        assert!(s.keeps_key(Some(42)) && !s.keeps_key(Some(43)) && !s.keeps_key(None));
     }
 }
