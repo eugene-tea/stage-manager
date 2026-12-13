@@ -103,9 +103,13 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   app answer: 20 checks passing, no request of macOS's on screen. It is not in `scripts/`
   yet (the signing identity comes from `CERT_NAME`, as in `make install`), and
   `docs/RELEASING.md` does not ask for it.
-- **Return on a one-button alert.** `ui::alert` sets Escape on the cancel button, and with
-  one button that is its only button: Return may no longer answer it (seven alerts, among
-  them the helper's note and a refused update). Not checked at a Mac.
+- **Return and Escape on an alert, at a Mac.** `ui::alert` gives an alert's only button
+  Return as its key and answers Escape for it from a local key monitor (round alert-return,
+  12-12); with more buttons the first keeps Return and the cancel button Escape. Unit tests
+  hold the rule; nothing has run live. `scripts/test-stages.sh alert` (captures off, keys
+  posted to the app's own pid only) checks a one-button alert closing by Return and by
+  Escape and a two-button alert's Return and Escape, and settles whether Return really did
+  nothing before (the CHANGELOG line says it did).
 
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**

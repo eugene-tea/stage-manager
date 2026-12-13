@@ -12173,6 +12173,70 @@ def phase_looks():
     all_onscreen("looks quit")
 
 
+def phase_alert():
+    """Return and Escape on an alert of the app's own (round alert-return; by name only): a
+    one-button alert closes by Return and, shown again, by Escape, its only button answering
+    both; a two-button alert's Return answers the first button and its Escape the cancel one.
+    `ctl debug-alert` shows the test alert and types each key to the app's own pid, only
+    while that alert is the key window, so no other app gets a key. No fixture, captures
+    off. The buttons' VoiceOver titles are read back unchanged (their own titles)."""
+    say("\n== alert: Return and Escape on the app's own alert ==")
+    s = start_app(0, extra_env={"STAGE_MANAGER_TEST": "1"})
+    if not check(s is not None, "alert: the app starts (test run)"):
+        return
+
+    def look():
+        r = ctl("debug-alert")
+        return r if r.get("ok") else None
+
+    def show(which):
+        r = ctl("debug-alert", which)
+        if not check(bool(r.get("ok")), f"alert {which}: shown ({r.get('error', 'ok')})"):
+            return None
+        x = wait_until(lambda: (lambda y: y if y and y.get("open") and y.get("key_window") else None)(look()), 5,
+                       f"the {which}-button test alert as the key window")
+        check(x is not None, f"alert {which}: open and the key window")
+        return x
+
+    def press(which, key, want):
+        r = ctl("debug-alert", key)
+        if not check(bool(r.get("ok")), f"alert {which}: {key} typed to the app ({r.get('error', 'ok')})"):
+            ctl("debug-alert", "close")
+            return
+        x = wait_until(lambda: (lambda y: y if y and not y.get("open") else None)(look()), 3,
+                       f"the test alert to close by {key}")
+        if not check(x is not None, f"alert {which}: {key} closes it"):
+            ctl("debug-alert", "close")
+            return
+        check(x.get("answer") == want, f"alert {which}: {key} answers button {want} (answered {x.get('answer')})")
+
+    def voiceover(x, which):
+        for b in x["buttons"]:
+            heard = [b.get("ax_title"), b.get("ax_label")]
+            check(b["title"] in heard, f"alert {which}: VoiceOver's title for {b['title']!r} is its own (title {heard[0]!r}, label {heard[1]!r})")
+
+    x = show("one")
+    if x is not None:
+        b = x["buttons"]
+        check(len(b) == 1 and b[0]["key"] == "\r" and b[0]["escape"],
+              f"alert one: its only button has Return as its key and answers Escape too ({b})")
+        voiceover(x, "one")
+        press("one", "return", 0)
+    if show("one") is not None:
+        press("one", "escape", 0)
+    x = show("two")
+    if x is not None:
+        b = x["buttons"]
+        check(len(b) == 2 and b[0]["key"] == "\r" and not b[0]["escape"] and b[1]["key"] == "\x1b" and not b[1]["escape"],
+              f"alert two: Return on the first button, Escape on the cancel one ({b})")
+        voiceover(x, "two")
+        press("two", "return", 0)
+    if show("two") is not None:
+        press("two", "escape", 1)
+    ctl("debug-alert", "close")
+    stop_app()
+
+
 def main():
     phases = sys.argv[1:] or ["m3", "safety", "m4", "m6", "restore", "strip", "native", "relaunch", "dock-cycle", "visible", "parity", "motion", "slots", "expose", "mission", "looks", "capture", "raise", "park", "kept", "offscreen", "enhanced", "stale", "handles", "tabs", "displays", "screens", "engine", "reads"]
     if not os.path.exists(BIN) or not all(os.path.exists(p) for p in [FIX_APP] + [e[1] for e in EXTRA.values()]):
@@ -12197,7 +12261,7 @@ def main():
              "launch": phase_launch, "landing": phase_landing, "landing-abort": phase_landing_abort, "landing-order": phase_landing_order, "landing-merge": phase_landing_merge,
              "cmdtab-probe": phase_cmdtab_probe, "edgeflat": phase_edgeflat, "panel": phase_panel,
              "mission": phase_mission, "mission-probe": phase_mission_probe, "mission-desktop": phase_mission_desktop, "mc-desktop-move": phase_mc_desktop_move,
-             "looks": phase_looks}[p]()
+             "looks": phase_looks, "alert": phase_alert}[p]()
     finally:
         stop_app()
         if pids_of(FIX_EXE) or any(pids_of(e[2]) for e in EXTRA.values()):

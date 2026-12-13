@@ -23,6 +23,8 @@
   is not newer), the alert says why and offers OK alone. Before, it also offered Download
   and suggested downloading the new version from GitHub, the same file that was just
   refused.
+- An alert with a single OK button, such as a refused update's or the note after an update,
+  now closes with Return as well as with Escape. Before, only Escape closed it.
 
 ## 1.10.2 — 2026-12-07
 

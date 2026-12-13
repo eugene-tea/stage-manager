@@ -97,6 +97,10 @@
 #                                          # over the most of them and clicks at the first still
 #                                          # clear once the app runs (icons known); skipped when
 #                                          # there is none (scripts/click_place.py)
+#   scripts/test-stages.sh alert           # an alert of the app's own: one button closes by Return
+#                                          # and by Escape; two: Return the first, Escape the cancel
+#                                          # one (keys to the app's own pid only; captures off;
+#                                          # round alert-return; not a default phase)
 #   scripts/test-stages.sh spaces          # guided two-Desktop check (asks you to switch Desktops)
 #   scripts/test-stages.sh spaces --auto   # the same hands-free (SM_AUTO=1 too): the app switches
 #                                          # Desktops and toggles full screen; nobody at the Mac

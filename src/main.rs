@@ -145,7 +145,7 @@ mod app {
     use stage_manager::engine::model::Display;
     use stage_manager::platform::apps::{self, WorkspaceObservers};
     use stage_manager::platform::controller::{self, UiUpdate};
-    use stage_manager::platform::ctl::{self, Command};
+    use stage_manager::platform::ctl::{self, AlertAct, Command};
     use stage_manager::platform::desktop;
     use stage_manager::platform::input::{self, InputKind, InputMonitor};
     use stage_manager::platform::instance::{self, Launch};
@@ -155,7 +155,7 @@ mod app {
     use stage_manager::engine::{fullscreen, leftovers, logout_watch};
     use stage_manager::platform::space_keys::{self, Direction, Expose, SpaceKey, SpaceView};
     use stage_manager::platform::{capture, guardian, handoff, hotkeys, logging, login_item, paths, safety, session, switch_likely, window_engine, windows};
-    use stage_manager::ui::shell;
+    use stage_manager::ui::{alert_check, shell};
     use stage_manager::ui::status_menu::{self, MenuAction, MenuState, StatusMenu};
     use stage_manager::ui::{strip, strip_model};
 
@@ -787,6 +787,12 @@ mod app {
                 }
                 debug_expose(which)
             }
+            Command::DebugAlert(act) => {
+                if std::env::var_os(TEST_ENV).is_none() {
+                    return ctl::error_reply("debug-alert needs STAGE_MANAGER_TEST=1");
+                }
+                debug_alert(act)
+            }
             Command::DebugDrag { points, shift, hold_ms } => {
                 if std::env::var_os(TEST_ENV).is_none() {
                     return ctl::error_reply("debug-drag needs STAGE_MANAGER_TEST=1");
@@ -800,6 +806,50 @@ mod app {
                 .ctl(other, Duration::from_secs(4))
                 .unwrap_or_else(|| ctl::error_reply("WM thread did not answer")),
         })
+    }
+
+    /// `ctl debug-alert`: the test alert of [`alert_check`] shown, closed or looked at on the
+    /// main thread; Return or Escape typed from this (ctl) thread, to this process alone and
+    /// only while the test alert is the key window, so the main thread is free to take it.
+    fn debug_alert(act: AlertAct) -> serde_json::Value {
+        let keycode = match act {
+            AlertAct::Look => return on_main(alert_check::look),
+            AlertAct::Show { two } => {
+                return on_main(move |mtm| {
+                    alert_check::show(mtm, two);
+                    alert_check::look(mtm)
+                });
+            }
+            AlertAct::Close => {
+                return on_main(|mtm| {
+                    alert_check::close();
+                    alert_check::look(mtm)
+                });
+            }
+            AlertAct::Return => space_keys::RETURN_KEY,
+            AlertAct::Escape => space_keys::ESCAPE_KEY,
+        };
+        if on_main(|mtm| json!(alert_check::key_window(mtm))) != json!(true) {
+            return ctl::error_reply("debug-alert: the test alert is not open as the key window; no key typed");
+        }
+        match space_keys::post_plain_to(std::process::id() as i32, keycode) {
+            Ok(()) => {
+                tracing::info!(keycode, "debug-alert: key typed to the test alert");
+                json!({ "ok": true, "key": if keycode == space_keys::RETURN_KEY { "return" } else { "escape" } })
+            }
+            Err(e) => ctl::error_reply(&e),
+        }
+    }
+
+    /// Runs `f` on the main thread and waits for its reply (from a ctl connection thread).
+    fn on_main(f: impl FnOnce(MainThreadMarker) -> serde_json::Value + Send) -> serde_json::Value {
+        let mut reply = ctl::error_reply("the main thread did not answer");
+        DispatchQueue::main().exec_sync(|| {
+            if let Some(mtm) = MainThreadMarker::new() {
+                reply = f(mtm);
+            }
+        });
+        reply
     }
 
     /// `ctl debug-expose`: types Mission Control's own shortcut as the user's settings have
