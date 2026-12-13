@@ -50,7 +50,7 @@ objc2-service-management = { version = "0.3", default-features = false, features
 libc = "0.2"
 # Self-update: the check of GitHub's newest release, the download, its verification and the
 # swap by a helper (Stage Manager's update code, made into a crate other apps use too).
-mac-app-updater = "0.1"
+mac-app-updater = "0.2"
 # Only with the `debug-render` feature: renders the strip offscreen (no screen access needed).
 objc2-metal = { version = "0.3", optional = true, default-features = false, features = [
     "std", "MTLDevice", "MTLTexture", "MTLResource", "MTLPixelFormat", "MTLTypes", "MTLAllocation",

@@ -15,6 +15,8 @@
 //! - **When** a ready update installs: never mid-drag or mid-transition, an automatic one only
 //!   once the user is away ([`wait_reason`]), and at the user's own Quit ([`quit_installs`]).
 //! - The info page's address ([`PAGES_URL`]).
+//!
+//! The words of the update alerts are `crate::update_words`: the crate gives values only.
 
 #[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
@@ -46,9 +48,6 @@ pub static APP: App = App {
     running,
 };
 
-/// What the update alert says installing does, after "… you have X.".
-pub const INSTALL_SENTENCE: &str = "Your windows come back first; then the new version opens in their place.";
-
 /// Tells `mac_app_updater` which app this process is. `main` calls it first, so nothing in
 /// the process reaches the crate before it.
 #[cfg(target_os = "macos")]
@@ -63,10 +62,20 @@ fn state_dir() -> PathBuf {
     paths::app_state_file().parent().map_or_else(PathBuf::new, Path::to_path_buf)
 }
 
+/// Test builds only: set and not empty, [`running`] answers nothing, as if the new version
+/// never came up: the helper stops it after its wait and puts the old version back
+/// (`scripts/test-update-quit.sh`, step 5).
+#[cfg(all(target_os = "macos", feature = "update-test"))]
+pub const TEST_NO_ANSWER_ENV: &str = "STAGE_MANAGER_UPDATE_NO_ANSWER";
+
 /// The app that answers on the ctl socket now: its pid and version, from `ping`. The helper
 /// asks it after it opened the new version.
 #[cfg(target_os = "macos")]
 fn running(timeout: Duration) -> Option<Running> {
+    #[cfg(feature = "update-test")]
+    if std::env::var_os(TEST_NO_ANSWER_ENV).is_some_and(|v| !v.is_empty()) {
+        return None;
+    }
     ping_answer(&ctl::request("ping", timeout).ok()?)
 }
 
@@ -314,9 +323,12 @@ mod tests {
 #[cfg(all(test, target_os = "macos"))]
 mod crate_tests {
     use super::*;
-    use mac_app_updater::install::{self, HelperArgs, Refusal};
+    use mac_app_updater::install::{self, HelperArgs, Refusal, Rejection};
     use mac_app_updater::release::{self, Version};
+    use mac_app_updater::updater::{self, Cause, Failure, Left, Note};
     use objc2_foundation::{NSString, NSURL};
+
+    use crate::update_words;
 
     /// A release of this repository as GitHub's `releases/latest` lists it.
     const JSON: &str = r###"{
@@ -358,6 +370,8 @@ mod crate_tests {
     /// literals of 1.10.2): the bundle an update replaces, its working folder and what is in
     /// it, the URLs, the release's disk image, the helper's flag, its words and their order,
     /// the environment a reopened app keeps, the request's user agent and the note's file.
+    /// What is new in the note (JSON now, and a 1.10.2 helper's sentence still read) is
+    /// [`the_helpers_note_is_json_now_and_a_sentence_still_reads`].
     #[test]
     fn every_name_an_update_shares_across_versions_is_unchanged() {
         assert_eq!(mac_app_updater::bundle_name(), "Stage Manager.app");
@@ -405,12 +419,88 @@ mod crate_tests {
         assert_eq!((APP.state_dir)().join("update-result.txt"), paths::app_state_file().with_file_name("update-result.txt"));
     }
 
-    /// The two variables a test build reads (`scripts/test-update-quit.sh` sets them).
+    /// The variables a test build reads (`scripts/test-update-quit.sh` sets them).
     #[cfg(feature = "update-test")]
     #[test]
     fn a_test_build_reads_the_same_variables() {
         assert_eq!(mac_app_updater::check::test_version_env(), "STAGE_MANAGER_UPDATE_VERSION");
         assert_eq!(mac_app_updater::updater::test_dmg_env(), "STAGE_MANAGER_UPDATE_DMG");
+        assert_eq!(TEST_NO_ANSWER_ENV, "STAGE_MANAGER_UPDATE_NO_ANSWER");
+    }
+
+    /// Set, the run of this test binary is the child of
+    /// [`the_helpers_note_is_json_now_and_a_sentence_still_reads`], in a scratch home.
+    const NOTE_CHILD_ENV: &str = "STAGE_MANAGER_TEST_NOTE_CHILD";
+
+    /// The helper's note keeps its file, `update-result.txt` beside the app's memory; a 0.2
+    /// helper writes it as JSON, and a released helper's sentence (1.10.2 and earlier: an
+    /// older version's helper may still leave one for this version) is still read and shown
+    /// whole. The crate reads the file where the app's memory is, so the test runs itself
+    /// again as a child process in a scratch home (`STAGE_MANAGER_HOME`): never the real one.
+    #[test]
+    fn the_helpers_note_is_json_now_and_a_sentence_still_reads() {
+        if std::env::var_os(NOTE_CHILD_ENV).is_some() {
+            return note_child();
+        }
+        let home = tempfile::tempdir().expect("a scratch home");
+        let out = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args(["--exact", "self_update::crate_tests::the_helpers_note_is_json_now_and_a_sentence_still_reads", "--test-threads=1"])
+            .env(NOTE_CHILD_ENV, "1")
+            .env(crate::config::HOME_ENV, home.path())
+            .output()
+            .expect("the child runs");
+        let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "the child ran the test: {said}");
+        assert!(!home.path().join("update-result.txt").exists(), "each note was taken");
+    }
+
+    /// The child of the test above: each note as a helper wrote it into the file, taken and
+    /// said as the alert says it.
+    fn note_child() {
+        let home = paths::custom_home().expect("the child runs in a scratch home");
+        assert!(home.starts_with(std::env::temp_dir()), "never the real home: {}", home.display());
+        let file = (APP.state_dir)().join("update-result.txt");
+        assert_eq!(file, home.join("update-result.txt"));
+        let notes = [
+            // A 0.2 helper's notes: JSON with these keys.
+            (
+                r#"{"current":"1.1.0","detail":"the app did not quit in time","left":"did-not-quit","old":null,"target":null,"version":"1.2.0"}"#,
+                "Stage Manager 1.2.0 could not be installed (the app did not quit in time), so you still have 1.1.0.",
+            ),
+            (
+                r#"{"current":"1.1.0","detail":"the new version did not answer within 45 s","left":"put-back","old":null,"target":null,"version":"1.2.0"}"#,
+                "Stage Manager 1.2.0 could not be installed (the new version did not answer within 45 s), so you still have 1.1.0.",
+            ),
+            (
+                r#"{"current":null,"detail":"the new version did not answer within 45 s","left":"not-answering","old":"/Applications/.Stage Manager update/Stage Manager.app","target":null,"version":"1.2.0"}"#,
+                "Stage Manager 1.2.0 did not answer after it was installed (the new version did not answer within 45 s) and would not quit, so it was left in place. The previous version is kept at /Applications/.Stage Manager update/Stage Manager.app. If something is wrong, quit it and download it again from GitHub.",
+            ),
+            (
+                r#"{"current":null,"detail":"cannot remove the working folder","left":"unsure","old":"/Applications/.Stage Manager update/Stage Manager.app","target":null,"version":"1.2.0"}"#,
+                "Stage Manager 1.2.0 may not have installed cleanly (cannot remove the working folder). The previous version is kept at /Applications/.Stage Manager update/Stage Manager.app. If something is wrong, download it again from GitHub.",
+            ),
+            (
+                r#"{"current":null,"detail":"the exchange failed","left":"stranded","old":"/Applications/.Stage Manager update/Stage Manager.app","target":"/Applications/Stage Manager.app","version":"1.2.0"}"#,
+                "Stage Manager 1.2.0 could not be installed (the exchange failed), and the previous version could not be put back: it is at /Applications/.Stage Manager update/Stage Manager.app. Move it to /Applications/Stage Manager.app, or download Stage Manager again from GitHub.",
+            ),
+            // 1.10.2's helper wrote its sentence: shown whole, whatever it says.
+            (
+                "Stage Manager 1.2.0 could not be installed (the new version did not answer within 45 s), so you still have 1.1.0.\n",
+                "Stage Manager 1.2.0 could not be installed (the new version did not answer within 45 s), so you still have 1.1.0.",
+            ),
+            (
+                "Stage Manager 1.2.0 could not be installed (rename failed), and the previous version could not be put back: it is at /Applications/.Stage Manager update/Stage Manager.app. Move it to /Applications/Stage Manager.app, or download Stage Manager again from GitHub.",
+                "Stage Manager 1.2.0 could not be installed (rename failed), and the previous version could not be put back: it is at /Applications/.Stage Manager update/Stage Manager.app. Move it to /Applications/Stage Manager.app, or download Stage Manager again from GitHub.",
+            ),
+        ];
+        for (written, shown) in notes {
+            std::fs::write(&file, written).expect("the note is written");
+            let note = updater::take_note().expect("a note");
+            assert_eq!(update_words::note_text(&note), shown, "{written}");
+            assert!(!file.exists(), "taken once");
+        }
+        assert_eq!(updater::take_note(), None, "no file, no note");
     }
 
     /// The helper takes the update as installed when a process other than the old one
@@ -424,31 +514,80 @@ mod crate_tests {
         assert_eq!(ping_answer("not json"), None);
     }
 
-    /// The update alerts' words, whole: the offer with Install and Relaunch and with
-    /// Download, the reasons a copy cannot replace itself, and "up to date".
+    /// The update alerts' words, whole, as 1.10.2 showed them (literals): the offer with
+    /// Install and Relaunch and with Download, the reasons a copy cannot replace itself, "up
+    /// to date", the failed preparations, and the helper's note for each way it left things.
     #[test]
     fn the_words_on_screen_are_unchanged() {
         let r = release::parse_release(JSON).expect("parses");
-        let (title, text) = release::available_text(&r, &v("1.1.0"), Ok(INSTALL_SENTENCE));
+        let (title, text) = update_words::offer(&r, &v("1.1.0"), None);
         assert_eq!(title, "A new version of Stage Manager is available");
         assert_eq!(
             text,
             "Stage Manager 1.2.0 is available — you have 1.1.0. Your windows come back first; then the new version opens in their place.\n\nWhat's new\n• Faster strip\n• See the guide"
         );
-        let why = Refusal::Translocated.sentence();
+        let why = update_words::refusal_sentence(&Refusal::Translocated);
         assert_eq!(why, "Move Stage Manager to your Applications folder so it can update itself; for now, download the new version.");
-        let (_, text) = release::available_text(&r, &v("1.1.0"), Err(&why));
+        let (title, text) = update_words::offer(&r, &v("1.1.0"), Some(&Refusal::Translocated));
+        assert_eq!(title, "A new version of Stage Manager is available");
         assert_eq!(
             text,
             "Stage Manager 1.2.0 is available — you have 1.1.0. Move Stage Manager to your Applications folder so it can update itself; for now, download the new version.\n\nWhat's new\n• Faster strip\n• See the guide"
         );
-        assert_eq!(Refusal::OnDiskImage.sentence(), why);
-        assert_eq!(Refusal::NotDeveloperId.sentence(), "This copy can't install updates itself; download the new version instead.");
+        assert_eq!(update_words::refusal_sentence(&Refusal::OnDiskImage), why);
+        for r in [Refusal::NotABundle, Refusal::NotDeveloperId, Refusal::NoOwnSignature("x".into())] {
+            assert_eq!(update_words::refusal_sentence(&r), "This copy can't install updates itself; download the new version instead.", "{r:?}");
+        }
         assert_eq!(
-            Refusal::NotWritable(PathBuf::from("/Applications")).sentence(),
+            update_words::refusal_sentence(&Refusal::NotWritable(PathBuf::from("/Applications"))),
             "Stage Manager can't replace itself in /Applications (no permission there), so the new version's disk image opens instead: drag Stage Manager to Applications."
         );
-        assert_eq!(release::up_to_date_text(&v("1.1.0")), ("You\u{2019}re up to date".to_string(), "Stage Manager 1.1.0 is the newest version available.".to_string()));
+        assert_eq!(update_words::manual_title(&v("1.2.0")), "Install Stage Manager 1.2.0 from the disk image");
+        assert_eq!(update_words::up_to_date(&v("1.1.0")), ("You\u{2019}re up to date".to_string(), "Stage Manager 1.1.0 is the newest version available.".to_string()));
+
+        // A failed download or proof: every place the crate makes a failure, with what 1.10.2
+        // made of the same step.
+        assert_eq!(update_words::failure_title(&v("1.2.0")), "Stage Manager 1.2.0 couldn't be installed");
+        let failed = |cause: Cause, detail: &str| update_words::failure_text(&Failure { cause, detail: detail.into() }, &v("1.1.0"));
+        let tail = " Nothing was changed: you still have Stage Manager 1.1.0. You can download the new version from GitHub instead.";
+        let cases = [
+            (failed(Cause::Download, "GitHub answered HTTP 404"), "GitHub answered HTTP 404."),
+            (failed(Cause::DiskImage, "the disk image has no Stage Manager.app"), "The disk image has no Stage Manager.app."),
+            (failed(Cause::DiskImage, "hdiutil attach failed: corrupt image."), "Hdiutil attach failed: corrupt image."),
+            (failed(Cause::Local, "no folder for the copy"), "No folder for the copy."),
+            (failed(Cause::Local, "NoOwnSignature(\"codesign failed\")"), "NoOwnSignature(\"codesign failed\")."),
+            (failed(Cause::Rejected(Rejection::Signature("not signed at all".into())), "the disk image's own signature"), "The disk image is not signed by us: not signed at all."),
+            (failed(Cause::Rejected(Rejection::Team(Some("XYZ".into()))), ""), "It is signed by another developer team (Some(\"XYZ\"))."),
+            (failed(Cause::Rejected(Rejection::NotNewer("1.1.0".into())), ""), "Its version 1.1.0 is not newer than this one."),
+            (failed(Cause::Rejected(Rejection::NotDeveloperId), "the copy beside the installed app"), "The copy did not verify: it is not signed with a Developer ID."),
+        ];
+        for (text, why) in cases {
+            assert_eq!(text, format!("{why}{tail}"));
+        }
+
+        // The helper's note, each way it left things.
+        let note = |left: Left, detail: &str| update_words::note_text(&Note { version: "1.2.0".into(), left, detail: detail.into() });
+        let kept = PathBuf::from("/Applications/.Stage Manager update/Stage Manager.app");
+        assert_eq!(note(Left::DidNotQuit { current: "1.1.0".into() }, "the app did not quit in time"), "Stage Manager 1.2.0 could not be installed (the app did not quit in time), so you still have 1.1.0.");
+        assert_eq!(
+            note(Left::PutBack { current: "1.1.0".into() }, "the new version did not answer within 45 s"),
+            "Stage Manager 1.2.0 could not be installed (the new version did not answer within 45 s), so you still have 1.1.0."
+        );
+        assert_eq!(
+            note(Left::NotAnswering { old: kept.clone() }, "the new version did not answer within 45 s"),
+            "Stage Manager 1.2.0 did not answer after it was installed (the new version did not answer within 45 s) and would not quit, so it was left in place. The previous version is kept at /Applications/.Stage Manager update/Stage Manager.app. If something is wrong, quit it and download it again from GitHub."
+        );
+        assert_eq!(
+            note(Left::Unsure { old: kept.clone() }, "cannot remove the working folder"),
+            "Stage Manager 1.2.0 may not have installed cleanly (cannot remove the working folder). The previous version is kept at /Applications/.Stage Manager update/Stage Manager.app. If something is wrong, download it again from GitHub."
+        );
+        assert_eq!(
+            note(Left::Stranded { old: kept, target: PathBuf::from("/Applications/Stage Manager.app") }, "the exchange failed"),
+            "Stage Manager 1.2.0 could not be installed (the exchange failed), and the previous version could not be put back: it is at /Applications/.Stage Manager update/Stage Manager.app. Move it to /Applications/Stage Manager.app, or download Stage Manager again from GitHub."
+        );
+        let earlier = "Stage Manager 1.10.1 could not be installed (the app did not quit in time), so you still have 1.10.0.";
+        assert_eq!(note(Left::Earlier(earlier.into()), ""), earlier);
+        assert_eq!(update_words::NOTE_TITLE, "The update wasn't installed");
     }
 
     /// The helper starts last on the way out: after every window came back and the ctl

@@ -70,10 +70,14 @@ NSWorkspace notifications     persists state.json               ctl socket (test
   (`stage-manager --update-helper`, started last at quit) that puts the old app back on any
   failure. Public calls only. `src/self_update.rs` holds the app's side: who the app is to the
   crate (`APP`, set first in `main`), and when a ready update installs; `src/ui/shell.rs`
-  decides when to check and what to show. Every name an update shares across versions (the
-  bundle, the working folder beside it, the release's disk image, the helper's words, the
-  `ctl ping` answer the helper waits for) is held to its literal value by
-  `self_update`'s tests.
+  decides when to check and what to show. The crate words nothing for a person: what
+  happened comes back as values (why this copy cannot replace itself, the cause of a failed
+  download or proof, how the helper left things in its note, written as JSON to
+  `update-result.txt`), and `src/update_words.rs` says each in Stage Manager's words, the
+  texts of 1.10.2 (a note an earlier helper wrote as a sentence is shown whole). Every name
+  an update shares across versions (the bundle, the working folder beside it, the release's
+  disk image, the helper's words, the `ctl ping` answer the helper waits for, the note's
+  file and its JSON) is held to its literal value by `self_update`'s tests.
 - **Threads:** every AX call runs on the WM thread with a 0.25 s timeout; the main thread
   never calls AX. Apps that do not answer yet (a login, the launch's recovery scan) are
   asked on threads of their own, so one busy app holds up no other; so are the parks of

@@ -166,7 +166,7 @@ fn make(mtm: MainThreadMarker, which: &str, pane: settings_window::Pane, mode: M
             alert::build(mtm, shell::offer_spec(&release, &current, &target), |b| tracing::info!(b, "preview: update button"))
         }
         "uptodate" => {
-            let (title, text) = release::up_to_date_text(&current);
+            let (title, text) = crate::update_words::up_to_date(&current);
             alert::build(
                 mtm,
                 alert::AlertSpec { key: "update", title, text, buttons: vec!["OK".into()], cancel: Some(0), warning: false, activate: false },

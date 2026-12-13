@@ -17,6 +17,13 @@
 #      installs as Install and Relaunch does. The app quits, the helper swaps in 99.0.0,
 #      opens it and waits for its `ctl ping` answer (another pid, version 99.0.0); nothing
 #      is rolled back and no note is left. Then `ctl quit`, and nothing is left running.
+#   5. (Only without SM_OLD_BIN.) The old version again, started with
+#      STAGE_MANAGER_UPDATE_NO_ANSWER (its helper hears no `ctl ping` answer, as if the new
+#      version never came up) and without automatic installs: `ctl debug-update`, the helper
+#      opens 99.0.0, waits its 45 s, stops it, puts the old version back and opens it. The
+#      old version answers again, takes the helper's note and says it in its own words (the
+#      sentence 1.10.2's helper wrote), and leaves no note file. Then `ctl quit` with the
+#      note's alert open, and nothing is left running.
 #
 # Manages no app (STAGE_MANAGER_ONLY names a bundle ID nothing has), in a scratch home, no
 # login item; never touches ~/Applications, the dev copy or the installed app. Refuses to run
@@ -30,7 +37,8 @@
 # updater and helper, is bundled from that binary (a test build of an older checkout, built
 # with --features update-test; a path relative to this checkout, or absolute), while the fake
 # release is still this checkout's build: an old version installing a new one, as an
-# installed release does. Unset, both are this checkout's build.
+# installed release does. Unset, both are this checkout's build. Step 5 runs only unset: an
+# older build reads no STAGE_MANAGER_UPDATE_NO_ANSWER.
 #
 # SM_KEEP_LOGS=<dir> (off by default): before the scratch folder is removed, the scratch
 # home's log files, the helper's update-result.txt if there is one, and a listing of the
@@ -63,6 +71,7 @@ log_text() { cat "$HOME_DIR"/*.log 2>/dev/null; }
 # ends early (grep -q stops at the first match, and under pipefail the writer's SIGPIPE
 # then fails the check once enough of the log follows the line).
 log_has() { [ "$(log_text | grep -c -- "$1")" -gt 0 ]; }
+log_count() { log_text | grep -c -- "$1"; }
 ping_field() { "$BIN" ctl ping 2>/dev/null | sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\).*/\1/p"; }
 version_of() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null; }
 app_pids() { pgrep -f "^$BIN( -psn_[^ ]*)?\$" || true; }
@@ -117,7 +126,9 @@ check_for_updates = true
 install_updates = true
 TOML
 
-start_app() { # [manual]: without STAGE_MANAGER_UPDATE_AUTO (debug-update installs as Install and Relaunch)
+start_app() { # [manual | no-answer]: without STAGE_MANAGER_UPDATE_AUTO (debug-update installs as
+  # Install and Relaunch); no-answer also sets STAGE_MANAGER_UPDATE_NO_ANSWER (the helper hears
+  # no ping answer)
   local args=(open -n "$APP")
   local k
   for k in "STAGE_MANAGER_HOME=$HOME_DIR" "STAGE_MANAGER_ONLY=dev.eugene.stagemanager.nothing" \
@@ -126,7 +137,11 @@ start_app() { # [manual]: without STAGE_MANAGER_UPDATE_AUTO (debug-update instal
     "RUST_LOG=info,stage_manager=debug,mac_app_updater=debug"; do
     args+=(--env "$k")
   done
-  [ "${1:-}" = manual ] || args+=(--env "STAGE_MANAGER_UPDATE_AUTO=1")
+  case "${1:-}" in
+    manual) ;;
+    no-answer) args+=(--env "STAGE_MANAGER_UPDATE_NO_ANSWER=1") ;;
+    *) args+=(--env "STAGE_MANAGER_UPDATE_AUTO=1") ;;
+  esac
   "${args[@]}" || return 1
   local i
   for i in $(seq 1 60); do
@@ -140,6 +155,15 @@ wait_log() { # count pattern seconds
   local i
   for i in $(seq 1 $(($3 * 2))); do
     [ "$(log_text | grep -c -- "$2")" -ge "$1" ] && return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+wait_text() { # text seconds: a line holding the text as it is (no pattern)
+  local i
+  for i in $(seq 1 $(($2 * 2))); do
+    [ "$(log_text | grep -cF -- "$1")" -gt 0 ] && return 0
     sleep 0.5
   done
   return 1
@@ -222,6 +246,35 @@ check '! log_has "updater: the app could not be opened"' "no reopen by bundle ID
 "$BIN" ctl quit >/dev/null
 check 'wait_gone 30' "the new version quit"
 check 'for i in $(seq 1 20); do [ -z "$(pgrep -f "$SCRATCH/apps/")" ] && break; sleep 0.5; done; [ -z "$(pgrep -f "$SCRATCH/apps/")" ]' "nothing is left running"
+
+if [ -z "$OLD_BIN" ]; then
+  echo "-- 5. the old version again, and a new version that never answers: the old one comes back and says so"
+  rm -rf "$APP"
+  SM_APP="$APP" SM_BIN="$NEW_BIN" scripts/bundle.sh app || exit 1
+  scripts/sign.sh "$APP" || exit 1
+  check '[ "$(version_of "$APP")" = "$OLD_VERSION" ]' "the copy is $OLD_VERSION again"
+  INSTALLING="$(log_count "update: installing; quitting first")"
+  STOPPED="$(log_count "updater: stopping the new version that did not answer")"
+  start_app no-answer || { bad "the old copy did not start"; exit 1; }
+  OLD_PID="$(ping_field pid)"
+  check '[ -n "$OLD_PID" ] && [ "$(ping_field version)" = "$OLD_VERSION" ]' "the old copy answers ($OLD_VERSION)"
+  "$BIN" ctl debug-update >/dev/null
+  check 'wait_log $((INSTALLING + 1)) "update: installing; quitting first" 120' "Install and Relaunch goes at once"
+  check 'for i in $(seq 1 60); do kill -0 "$OLD_PID" 2>/dev/null || break; sleep 0.5; done; ! kill -0 "$OLD_PID" 2>/dev/null' "the old process exited"
+  check 'wait_log $((STOPPED + 1)) "updater: stopping the new version that did not answer" 120' "the helper stopped $NEW_VERSION after its wait"
+  check 'wait_log 1 "updater: not installed; the old version is back" 60' "not installed; the old version is back"
+  check '[ "$(version_of "$APP")" = "$OLD_VERSION" ]' "the copy is $OLD_VERSION again"
+  check '[ ! -d "$WORK" ]' "the working folder is gone"
+  check 'for i in $(seq 1 60); do [ "$(ping_field version)" = "$OLD_VERSION" ] && break; sleep 0.5; done; [ "$(ping_field version)" = "$OLD_VERSION" ]' "ctl ping answers $OLD_VERSION"
+  check 'BACK_PID="$(ping_field pid)"; [ -n "$BACK_PID" ] && [ "$BACK_PID" != "$OLD_PID" ]' "from a new process (the helper opened it)"
+  check "wait_text 'update: Stage Manager $NEW_VERSION could not be installed (the new version did not answer within 45 s), so you still have $OLD_VERSION.' 30" "the app said the note in its own words"
+  check '[ ! -e "$HOME_DIR/update-result.txt" ]' "the app took the note (no note file is left)"
+  # The note's alert is an ordinary window (src/ui/alert.rs: no modal loop): ctl quit ends
+  # the app with it open.
+  "$BIN" ctl quit >/dev/null
+  check 'wait_gone 30' "the old version quit with the note's alert open"
+  check 'for i in $(seq 1 20); do [ -z "$(pgrep -f "$SCRATCH/apps/")" ] && break; sleep 0.5; done; [ -z "$(pgrep -f "$SCRATCH/apps/")" ]' "nothing is left running"
+fi
 
 echo "-- $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

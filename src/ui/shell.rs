@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 use block2::RcBlock;
 use mac_app_updater::install::{self, Refusal, StaleWork};
 use mac_app_updater::release::{self, Outcome, Release, Version};
-use mac_app_updater::updater::{self, PrepareError, Prepared};
+use mac_app_updater::updater::{self, Failure, PrepareError, Prepared};
 use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEvent, NSPasteboard, NSPasteboardTypeString, NSRunningApplication, NSWorkspace};
 use objc2_core_graphics::{CGDisplayIsAsleep, CGEventSource, CGEventSourceStateID, CGEventType, CGMainDisplayID};
@@ -55,6 +55,7 @@ use crate::platform::permissions::{self, Approval, PermissionState};
 use crate::platform::wm_thread::{WmCommand, WmHandle};
 use crate::platform::{capture, instance, paths, session};
 use crate::self_update::{self, Moment, QuitFacts};
+use crate::update_words;
 
 /// The agent notes on GitHub (the "Copy Instructions for Agents" prompt points here).
 pub const AGENTS_URL: &str = "https://github.com/eugene-tea/stage-manager/blob/HEAD/docs/AGENTS.md";
@@ -953,7 +954,7 @@ fn on_checked(serial: u64, outcome: Outcome) {
         Outcome::UpToDate => {
             tracing::info!(manual, "up to date");
             if manual {
-                let (title, text) = release::up_to_date_text(&current);
+                let (title, text) = update_words::up_to_date(&current);
                 present(mtm, by, AlertSpec { key: "update", title, text, buttons: vec!["OK".into()], cancel: Some(0), warning: false, activate: true }, |_| {});
             }
         }
@@ -989,8 +990,7 @@ fn on_checked(serial: u64, outcome: Outcome) {
 /// The update alert's spec (also the preview's): Install and Relaunch when this copy can
 /// replace itself (`install` is `Ok`), else Download with the reason.
 pub fn offer_spec(release: &Release, current: &Version, install: &Result<std::path::PathBuf, Refusal>) -> AlertSpec {
-    let why = install.as_ref().err().map(Refusal::sentence);
-    let (title, text) = release::available_text(release, current, why.as_deref().map_or(Ok(self_update::INSTALL_SENTENCE), Err));
+    let (title, text) = update_words::offer(release, current, install.as_ref().err());
     let first = if install.is_ok() { "Install and Relaunch" } else { "Download" };
     AlertSpec {
         key: "update",
@@ -1127,8 +1127,8 @@ fn prepared(release: Release, result: Result<Prepared, PrepareError>) {
                 by,
                 AlertSpec {
                     key: "update",
-                    title: format!("Install Stage Manager {} from the disk image", release.version),
-                    text: refusal.sentence(),
+                    title: update_words::manual_title(&release.version),
+                    text: update_words::refusal_sentence(&refusal),
                     buttons: vec!["OK".into()],
                     cancel: Some(0),
                     warning: false,
@@ -1137,11 +1137,11 @@ fn prepared(release: Release, result: Result<Prepared, PrepareError>) {
                 |_| {},
             );
         }
-        Err(PrepareError::Failed(why)) => {
-            tracing::warn!(version = %release.version, "update: not installed: {why}");
+        Err(PrepareError::Failed(failure)) => {
+            tracing::warn!(version = %release.version, cause = ?failure.cause, detail = %failure.detail, "update: not installed: {failure}");
             // No Skip This Version here (review 8C #1): a failure may be a network blip, and
             // it must not silence the release; the next daily check offers it again.
-            present(mtm, by, install_failed_spec(&release, &why, &current, asked), move |b| {
+            present(mtm, by, install_failed_spec(&release, &failure, &current, asked), move |b| {
                 if b == 0 {
                     open_url(release.download_url());
                 }
@@ -1151,25 +1151,16 @@ fn prepared(release: Release, result: Result<Prepared, PrepareError>) {
 }
 
 /// The alert when a download or verification failed: Download or OK, never Skip This Version.
-pub fn install_failed_spec(release: &Release, why: &str, current: &Version, asked: bool) -> AlertSpec {
+pub fn install_failed_spec(release: &Release, failure: &Failure, current: &Version, asked: bool) -> AlertSpec {
     AlertSpec {
         key: "update",
-        title: format!("Stage Manager {} couldn't be installed", release.version),
-        text: install_failed_text(why, current),
+        title: update_words::failure_title(&release.version),
+        text: update_words::failure_text(failure, current),
         buttons: vec!["Download".into(), "OK".into()],
         cancel: Some(1),
         warning: true,
         activate: asked,
     }
-}
-
-/// The text when a download or verification failed: why, and that nothing changed.
-pub fn install_failed_text(why: &str, current: &Version) -> String {
-    let mut why = why.trim().trim_end_matches('.').to_string();
-    if let Some(first) = why.get(..1) {
-        why = first.to_uppercase() + &why[1..];
-    }
-    format!("{why}. Nothing was changed: you still have Stage Manager {current}. You can download the new version from GitHub instead.")
 }
 
 /// Seconds since the last keyboard, mouse or trackpad event in this login session.
@@ -1271,17 +1262,20 @@ pub fn install_on_quit(user_quit: bool, clean: bool, for_logout: bool) {
     updater::hand_off(&prepared, false);
 }
 
-/// The note an update that did not go in left behind, shown once.
+/// The note an update that did not go in left behind, shown once, in the app's words
+/// ([`update_words::note_text`]); the log line says the same sentence, and how the helper
+/// left things.
 fn show_update_note() {
     let Some(note) = updater::take_note() else { return };
-    tracing::warn!("update: {note}");
+    let text = update_words::note_text(&note);
+    tracing::warn!(left = update_words::left_name(&note.left), detail = %note.detail, "update: {text}");
     let Some(mtm) = MainThreadMarker::new() else { return };
     alert::show(
         mtm,
         AlertSpec {
             key: "update",
-            title: "The update wasn't installed".into(),
-            text: note,
+            title: update_words::NOTE_TITLE.into(),
+            text,
             buttons: vec!["OK".into()],
             cancel: Some(0),
             warning: true,
@@ -1369,6 +1363,8 @@ pub fn turn_off_wait() -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mac_app_updater::install::Rejection;
+    use mac_app_updater::updater::Cause;
 
     /// Round settings-sheet: a click in Settings outranks a menu click, which outranks an
     /// automatic run, when one joins another; only a user's alerts take the focus.
@@ -1522,12 +1518,15 @@ mod tests {
         let local = offer_spec(&r, &old, &Err(Refusal::NotDeveloperId));
         assert_eq!(local.buttons, vec!["Download", "Later", "Skip This Version"], "a copy that cannot replace itself downloads");
         assert!(local.text.contains("can't install updates itself"));
-        let failed = install_failed_text("its code signature is not valid or not ours: x.", &old);
-        assert!(failed.starts_with("Its code signature"));
-        assert!(failed.contains("Nothing was changed: you still have Stage Manager 1.0.0."));
+        let refused = Failure { cause: Cause::Rejected(Rejection::Signature("x.".into())), detail: String::new() };
+        let failed = install_failed_spec(&r, &refused, &old, true);
+        assert_eq!(failed.title, "Stage Manager 1.1.0 couldn't be installed");
+        assert!(failed.text.starts_with("Its code signature"));
+        assert!(failed.text.contains("Nothing was changed: you still have Stage Manager 1.0.0."));
         // Review 8C #1: a failed install (maybe a network blip) never offers to skip the release.
+        let download = Failure { cause: Cause::Download, detail: "the download did not finish".into() };
         for asked in [true, false] {
-            let f = install_failed_spec(&r, "the download did not finish", &old, asked);
+            let f = install_failed_spec(&r, &download, &old, asked);
             assert_eq!(f.buttons, vec!["Download", "OK"], "asked: {asked}");
             assert_eq!(f.cancel, Some(1));
             assert_eq!(f.activate, asked);

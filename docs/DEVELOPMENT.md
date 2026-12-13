@@ -282,7 +282,12 @@ the old version back and installs as Install and Relaunch does (`ctl debug-updat
 `STAGE_MANAGER_UPDATE_AUTO`): the helper opens 99.0.0 and waits for its `ctl ping` answer,
 nothing is rolled back and no note is left (a test build answers `ping` with its bundle's
 version, so the relabelled copy answers 99.0.0; a copy that answers another version is
-taken as not started, stopped after 45 s, and the old version comes back with a note). It
+taken as not started, stopped after 45 s, and the old version comes back with a note). A
+fifth step, only without `SM_OLD_BIN`, does that on purpose: the old version again, started
+with `STAGE_MANAGER_UPDATE_NO_ANSWER`, installs as Install and Relaunch does; the helper
+opens 99.0.0, hears no answer, stops it after 45 s, puts the old version back and opens it,
+and the old version shows the helper's note in its own words (the sentence 1.10.2's helper
+wrote) and leaves no note file; `ctl quit` then ends it with the note's alert open. It
 manages no app and refuses to run beside a running Stage Manager; run it while at the Mac
 (an automatic install goes by itself after 120 s with no input). macOS shows its own
 Accessibility request for the test copy, which is signed with the local identity and was
@@ -420,6 +425,7 @@ The installed app is never started with any of them, so none acts on a user's co
 | `STAGE_MANAGER_UPDATE_VERSION` | builds with `--features update-test` only | the update check offers this version instead of asking GitHub |
 | `STAGE_MANAGER_UPDATE_DMG` | builds with `--features update-test` only | an update installs from this local disk image instead of downloading one (a locally signed app then trusts its own designated requirement) |
 | `STAGE_MANAGER_UPDATE_AUTO` | builds with `--features update-test` only | `1` makes `ctl debug-update` ready the update as an automatic install (it waits for the user to be away, or installs at the user's Quit) |
+| `STAGE_MANAGER_UPDATE_NO_ANSWER` | builds with `--features update-test` only | set and not empty, the installer helper hears no `ctl ping` answer from the new version (as if it never came up): it stops it after 45 s and puts the old version back |
 | `STAGE_MANAGER_THUMBNAIL_MS` | `strip-demo` only | the demo's capture interval |
 | `STAGE_MANAGER_DEMO_LAYOUT` | `strip-demo` only | `chunks`: each app's windows in stages of 1, 2, 3 (default `native`, one stage per app) |
 | `STAGE_MANAGER_DEMO_NUMBERS` | `strip-demo` only | `1`: number badges on the cards |
@@ -842,7 +848,8 @@ one-line explanation. That table drives parsing, the commented default file, `co
 - `src/self_update.rs` — the app's side of updating itself: who the app is to the crate
   `mac_app_updater` (which checks, downloads, verifies and hands the swap to
   `stage-manager --update-helper` at quit), when a ready update installs, and the tests that
-  hold every name an update shares across versions.
+  hold every name an update shares across versions. `src/update_words.rs` — every sentence a
+  person reads about an update (the crate words nothing for a person: it gives values).
 - `src/platform` — macOS glue: Accessibility, the window server, ScreenCaptureKit, hotkeys,
   input, displays, the WM thread, safety (registry, signals, guardian), ctl, login item.
   `src/platform/fake.rs` and `src/platform/controller/bench.rs` are test only (the bench).
