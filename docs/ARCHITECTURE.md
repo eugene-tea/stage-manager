@@ -768,16 +768,33 @@ a composite or a crop from it.
   the patch and the cover crop it (the crop shares the pixels and the space) and their
   layers match it to the screen, as they do ScreenCaptureKit's. The proof compares in the
   still's own space, so a shift fails it.
-- **Its pace.** Every 10 s with no cause, as before: a widget's content, an icon's preview,
-  label or badge and a selection made from the keyboard change with nothing the app hears,
-  and the call is cheap. Through ScreenCaptureKit the timer rests 30 s where Finder's icons
-  are known and none lies in the corner (the wallpaper's own changes are heard), 10 s
-  otherwise; after an unlock or a wake a still is taken again after the fade and once more
-  10 s later whatever the way.
+- **Its pace** (`engine/corner/still_pace.rs`, round corner-still-pace: one pure rule). Every
+  cause the app hears takes a still of its own; the timer is for what changes with nothing
+  heard: an icon's preview, label or badge, a selection made from the keyboard, a widget's
+  content, a picture that changes by itself, another app's window at the desktop's level.
+  So it keeps 10 s where Finder's icons lie in the corner or are not known, where widgets
+  show on the desktop (`StandardHideWidgets` off: where a widget lies and how it shows in
+  the window server's list are not known), where the wallpaper changes unheard or was not
+  read lately (a shuffle, an aerial, a video, a dynamic picture whose frame follows the
+  clock: `engine::wallpaper::changes_unheard`), and where anything but the desktop's own
+  windows meets the block (each listed below layer 0 must be the window server's,
+  WindowManager's or Finder's and cover the display); through ScreenCaptureKit 30 s in
+  those cases with no icon in the corner, as before. Otherwise the wallpaper alone lies
+  there and its every change is heard, and the timer rests to a backstop of 60 s. While only
+  the desktop-level windows decide, they are looked at every 10 s (a window list); a change
+  there, or anything that ends the rest, takes a still at once, and a still may stand for
+  the corner up to its pace and 15 s (45 s on the timer). After an unlock or a wake a still
+  is taken again after the fade and once more 10 s later whatever the way. The pace is
+  logged once at each change; `stage-manager probe-desktop` lists the desktop-level windows
+  and what each corner's still would see (a run with a widget in the corner settles how
+  widgets show).
 - `ctl state`'s `desktop_still`: `route` (the way the kept still came) and `window_server`
   (`call`: works, untried, off or missing; `proven`; the last comparison's `diff`; `why` the
-  last still went the other way). `costs`: `desktop_stills` asked, `desktop_stills_fast`
-  taken by the window server, `desktop_stills_sck` asked of ScreenCaptureKit.
+  last still went the other way); `pace` (`every_s`, `rest`, `why`), `desk` (the last look:
+  how many desktop-level windows in the block, and why something but the desktop's own lies
+  there) and `wallpaper` (why its changes are not all heard). `costs`: `desktop_stills`
+  asked, `desktop_stills_fast` taken by the window server, `desktop_stills_sck` asked of
+  ScreenCaptureKit, `desktop_looks` at the corner's desktop-level windows.
   `STAGE_MANAGER_STILL_SCK` (a test run) forces ScreenCaptureKit; `ctl debug-desktop-still`
   (a test's) takes the corner both ways now and says how far apart they are.
 
