@@ -11291,19 +11291,69 @@ def mission_back(ids, titles, frames, label):
 
 MISSION_FIRST_TO_LAST_MS = 20.0
 
+# A window whose park was still listed at its frame when the others went home stays hidden
+# (put home there it would show at its frame) and is tried again once its pause is over
+# (engine::mission_control::RETRY_AFTER, 60 ms after the miss), at the first fast tick after
+# that (platform::wm_thread::FAST_TICK_SECONDS, 20 ms, which runs while a retry waits:
+# Lends::wants_fast): the retry's span. Its round parks (a look) and goes home again, both
+# counted in the round line's parks_ms and move_ms with the first home call's own time.
+MISSION_RETRY_AFTER_MS = 60.0
+MISSION_FAST_TICK_MS = 20.0
+
+# The log line of that case, the one the retry's allowance stands on.
+MISSION_LATE_PARK = "mission-control: a hidden window left hidden: its park did not take: listed at its frame; tried again"
+
+
+def mission_retry_case(text):
+    """The windows of the log `text` (one open) left hidden by a round and tried again: the
+    case the retry's allowance is for when each was left once, its park listed at its frame
+    (MISSION_LATE_PARK, `misses=1`), and nothing else was tried again. Its windows, and
+    whether it is that case."""
+    tried = [ln for ln in text.splitlines() if "mission-control: a hidden window left hidden:" in ln and "; tried again" in ln]
+    late = [ln for ln in tried if MISSION_LATE_PARK in ln and re.search(r"\bmisses=1\b", ln)]
+    windows = list(dict.fromkeys(m.group(1) for m in (re.search(r"\bwindow=(\d+)", ln) for ln in tried) if m))
+    return windows, bool(tried) and len(late) == len(tried)
+
+
+def mission_gap_limit(retried, moves, parks):
+    """The first-to-last limit of a round, and its parts as text: MISSION_FIRST_TO_LAST_MS
+    for a plain round; in the retry's case (`retried`) the round's own home calls (`moves`,
+    its `move_ms`) and parks (`parks`, its `parks_ms`), the retry's span (its pause and one
+    fast tick) and the plain limit on top."""
+    if not retried:
+        return MISSION_FIRST_TO_LAST_MS, f"{MISSION_FIRST_TO_LAST_MS:g}"
+    moves, parks = moves or 0.0, parks or 0.0
+    limit = moves + parks + MISSION_RETRY_AFTER_MS + MISSION_FAST_TICK_MS + MISSION_FIRST_TO_LAST_MS
+    return limit, (f"{limit:g} = move_ms {moves:g} + parks_ms {parks:g} + retry {MISSION_RETRY_AFTER_MS:g} "
+                   f"+ fast tick {MISSION_FAST_TICK_MS:g} + {MISSION_FIRST_TO_LAST_MS:g}")
+
 
 def mission_timings(text, n, label):
     """Round mc-lends: the round line's timings read back from the log `text`; passes when
-    the first and the last window put home are under MISSION_FIRST_TO_LAST_MS apart."""
+    the first and the last window put home are under MISSION_FIRST_TO_LAST_MS apart. One
+    case alone gets the retry's gap (mission_gap_limit: the round's move_ms and parks_ms, the
+    retry's span, the plain limit): every window tried again was left hidden once, its park
+    still listed at its frame when the others went home (MISSION_LATE_PARK), and the round
+    line says it put them home after their retry (`tried_again`, `misses=1`)."""
     lines = [ln for ln in text.splitlines() if f"mission-control: lent {n} windows" in ln]
     line = lines[-1] if lines else ""
     def num(key):
         m = re.search(rf"\b{key}=([0-9.]+)", line)
         return float(m.group(1)) if m else None
     gap, parks, moves, apps = num("first_to_last_ms"), num("parks_ms"), num("move_ms"), num("apps")
-    say(f"    timings: first_to_last_ms={gap} parks_ms={parks} park_sum_ms={num('park_sum_ms')} move_ms={moves} apps={apps} ms={num('ms')}")
-    check(gap is not None and gap < MISSION_FIRST_TO_LAST_MS,
-          f"mission {label}: every hidden window put home at once (first to last {gap} ms, under {MISSION_FIRST_TO_LAST_MS:g})")
+    tried, misses = num("tried_again"), num("misses")
+    say(f"    timings: first_to_last_ms={gap} parks_ms={parks} park_sum_ms={num('park_sum_ms')} move_ms={moves} apps={apps} ms={num('ms')} tried_again={tried} misses={misses}")
+    windows, late_park = mission_retry_case(text)
+    retried = late_park and bool(tried) and misses == 1
+    if windows:
+        went = [ln.split("mission-control:", 1)[1].strip() for ln in text.splitlines() if "mission-control: a hidden window tried again went home" in ln]
+        say(f"    THE CASE: windows {windows} left hidden by the round and tried again "
+            f"({'its park listed at its frame, once: the retry allowed' if retried else 'not the late park alone: the plain limit'}); "
+            f"{went[-1][:160] if went else 'no line says how it went home'}")
+    limit, parts = mission_gap_limit(retried, moves, parks)
+    what = (f"every hidden window put home at once but the one whose park was listed late, after its one retry (first to last {gap} ms, under {parts})"
+            if retried else f"every hidden window put home at once (first to last {gap} ms, under {parts})")
+    check(gap is not None and gap < limit, f"mission {label}: {what}")
     keyed = [ln.split("mission-control:", 1)[1].strip() for ln in text.splitlines() if "mission-control: parked" in ln and "at its key" in ln]
     if keyed:
         say(f"    parked at the key first: {keyed[-1][:160]}")
@@ -11476,7 +11526,10 @@ def phase_mission():
        line has `first_to_last_ms` (the first window put home to the last) under
        MISSION_FIRST_TO_LAST_MS, with its parks' and moves' times; in "shown" mode the key
        parks first (a "parked ... at its key" line when the input monitor hears the posted
-       key, said either way).
+       key, said either way). When a park was still listed at its frame as the others went
+       home (MISSION_LATE_PARK in the log, once a window, and nothing else tried again), that
+       window follows on its retry: the round's move_ms and parks_ms, the retry's pause and a
+       fast tick on top of the limit (mission_gap_limit), said as "THE CASE".
     2. The same with App Exposé.
     3. A close by its key (round mc-key): Mission Control open, the pointer over Fixture 2's
        laid-out window (`debug-mission-pick ID hover`, no click), its shortcut posted again:

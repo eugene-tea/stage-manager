@@ -103,6 +103,9 @@ pub struct Parks {
     /// Where each window asked was listed after its park's move (`None`: not listed, or the
     /// move not taken).
     pub landed: Vec<(WindowId, Option<Rect>)>,
+    /// Those of `took` listed at their park already: their apps were asked nothing (an
+    /// earlier park's move, listed since).
+    pub found: Vec<WindowId>,
     /// The apps asked at once.
     pub apps: usize,
     /// From the first park to the last answer, in milliseconds.
