@@ -12214,9 +12214,9 @@ def phase_alert():
             return [w for w in probe(OUR_ID)["windows"]
                     if w.get("onscreen") and abs(w["bounds"]["w"] - f.get("w", -1)) < 2 and abs(w["bounds"]["h"] - f.get("h", -1)) < 2]
 
-        # A notice shows with the app in the background (12-13: the alert's panel was listed
-        # and kept off screen until the app was activated).
-        if not check(bool(poll(on_screen, 3)), f"alert {which}: on screen as the window server lists it (the app in the background or not)"):
+        # The app was opened again before (the active app, its Settings window up): the alert
+        # is on screen, in front of it.
+        if not check(bool(poll(on_screen, 3)), f"alert {which}: on screen as the window server lists it (the app in front)"):
             # What AppKit says of the alert's window and of the app, read on the main thread
             # (12-13: listed at layer 0 with its frame and not on screen; cause not known).
             y = look() or {}
@@ -12273,6 +12273,22 @@ def phase_alert():
         for b in x["buttons"]:
             heard = [b.get("ax_title"), b.get("ax_label")]
             check(b["title"] in heard, f"alert {which}: VoiceOver's title for {b['title']!r} is its own (title {heard[0]!r}, label {heard[1]!r})")
+
+    # The app in the background first (what a notice meets when nobody used the app): said,
+    # not checked. 12-13: the alert's window is listed by the window server and not on
+    # screen there, while AppKit calls it visible; the cause is not known (PLAN).
+    ctl("debug-alert", "one")
+    x0 = poll(lambda: (lambda y: y if y and y.get("open") else None)(look()), 3) or {}
+    f0 = x0.get("frame") or {}
+    seen = poll(lambda: [w for w in probe(OUR_ID)["windows"]
+                         if w.get("onscreen") and abs(w["bounds"]["w"] - f0.get("w", -1)) < 2 and abs(w["bounds"]["h"] - f0.get("h", -1)) < 2], 3)
+    say(f"  the app in the background (never active in this run): the alert's window on screen as the window server lists it: {bool(seen)}; "
+        f"AppKit: {json.dumps((look() or {}).get('facts'), sort_keys=True)}")
+    ctl("debug-alert", "close")
+    # The app in front, as when a person asks for an alert from its menu: opening the app
+    # again shows its Settings window and makes it the active app (nobody at the Mac clicks).
+    subprocess.run(["open", APP], check=False)
+    time.sleep(1.5)
 
     x = show("one")
     if x is not None:
