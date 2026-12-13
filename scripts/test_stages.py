@@ -12213,7 +12213,15 @@ def phase_alert():
             at = x.get("press_at")
             if not check(at is not None, f"alert {which}: a point on the alert clear of its buttons to press (frame {x.get('frame')})"):
                 return None
-            r = ctl("debug-click", f"{at['x']:.0f}", f"{at['y']:.0f}")
+            # The window server lists a window just ordered front a moment later (12-13: a
+            # press 60 ms after the show was refused, another app's window still listed
+            # above the alert): the press is asked again for 3 s while it is refused.
+            end = time.time() + 3
+            while True:
+                r = ctl("debug-click", f"{at['x']:.0f}", f"{at['y']:.0f}")
+                if r.get("ok") or time.time() >= end:
+                    break
+                time.sleep(0.2)
             if not check(bool(r.get("ok")), f"alert {which}: debug-click pressed the alert at {at['x']:.0f},{at['y']:.0f} ({r.get('error', 'ok')})"):
                 return None
             x = poll(lambda: (lambda y: y if y and (y.get("key_window") or not y.get("open")) else None)(look()), 3) or look() or {}
