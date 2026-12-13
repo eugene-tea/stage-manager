@@ -1850,7 +1850,12 @@ the corner settles it); where the wallpaper changes by itself or was not read la
 shuffle, Photos, an aerial, a video, a dynamic picture whose frame follows the time of day
 or the sun: macOS may switch a solar frame minutes after the boundary the clock gives); and
 where anything but the window server's, WindowManager's and Finder's whole-display windows
-lies at the desktop's level in the block (another app's, or one with a frame of its own).
+and the window server's strip across the display's top edge lies at the desktop's level in
+the block (another app's, or one with a frame of its own). That set is what one Mac listed
+(`stage-manager probe-desktop`, 12-12, macOS 27, widgets hidden, no widget on the desktop,
+one 2560 by 1440 display), front to back: the window server's strip at the top (2560 by 122,
+the menu bar's backdrop), Finder's desktop, WindowManager's layer and the desktop picture
+(the window server's), the last three covering the display.
 Otherwise the wallpaper alone lies there and only a backstop still a minute is taken, one in
 six of the timer's; the block's desktop-level windows are looked at every 10 s meanwhile (a
 window list), and a change there, or anything else that ends the rest, takes a still at

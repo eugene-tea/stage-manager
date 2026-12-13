@@ -778,7 +778,9 @@ a composite or a crop from it.
   read lately (a shuffle, an aerial, a video, a dynamic picture whose frame follows the
   clock: `engine::wallpaper::changes_unheard`), and where anything but the desktop's own
   windows meets the block (each listed below layer 0 must be the window server's,
-  WindowManager's or Finder's and cover the display); through ScreenCaptureKit 30 s in
+  WindowManager's or Finder's and cover the display, or be the window server's strip across
+  the display's top edge, the menu bar's backdrop: one Mac's list, macOS 27, widgets
+  hidden); through ScreenCaptureKit 30 s in
   those cases with no icon in the corner, as before. Otherwise the wallpaper alone lies
   there and its every change is heard, and the timer rests to a backstop of 60 s. While only
   the desktop-level windows decide, they are looked at every 10 s (a window list); a change

@@ -22,11 +22,15 @@
 //!
 //! - **The desktop's own windows** ([`desk_seen`]): what the window server lists on screen
 //!   below layer 0 that meets the still's block, never ours: each must be one of
-//!   [`DESKTOP_OWNERS`]' and cover the whole display (the desktop picture, WindowManager's
-//!   layer above it, Finder's desktop: one Mac's list, 12-12, no widget on its desktop).
-//!   One with a frame of its own (a widget, if widgets are windows of their own; the menu
-//!   bar's strip at a top corner) or of another app (a live wallpaper, a desktop gadget)
-//!   keeps the timer. How a desktop widget shows in that list is not known yet
+//!   [`DESKTOP_OWNERS`]' and cover the whole display, or be the window server's own strip
+//!   across the display's top edge (the menu bar's backdrop, [`top_strip`]). That is what
+//!   one Mac listed (`probe-desktop`, 12-12, macOS 27, widgets hidden, no widget on the
+//!   desktop, one display): the window server's strip at the top (2560x122 on a 2560x1440
+//!   display), Finder's desktop, WindowManager's layer and the desktop picture (the window
+//!   server's), the last three covering the display. Any other window with a frame of its
+//!   own (a widget, if widgets are windows of their own) or of another app (a live
+//!   wallpaper, a desktop gadget) keeps the timer. How a desktop widget shows in that list is
+//!   not known yet
 //!   (`stage-manager probe-desktop` settles it); until then widgets shown on the desktop keep
 //!   the timer whatever the list says.
 //! - **Looked at** ([`DeskTrack`]): the list is read every [`DESK_EVERY`] while only it
@@ -271,10 +275,23 @@ pub fn covers(bounds: Rect, display: Rect) -> bool {
     bounds.x <= display.x + 1.0 && bounds.y <= display.y + 1.0 && bounds.max_x() >= display.max_x() - 1.0 && bounds.max_y() >= display.max_y() - 1.0
 }
 
+/// Whether a window of `owner` at `bounds` is the window server's own strip across the top
+/// edge of `display` (the menu bar's backdrop): the window server's, the display's full width
+/// from its top edge, and shorter than the display (a point of rounding allowed). Nothing
+/// else with a frame of its own counts as the desktop's.
+pub fn top_strip(owner: &str, bounds: Rect, display: Rect) -> bool {
+    owner == "Window Server"
+        && (bounds.x - display.x).abs() <= 1.0
+        && (bounds.y - display.y).abs() <= 1.0
+        && (bounds.w - display.w).abs() <= 1.0
+        && bounds.h < display.h - 1.0
+}
+
 /// The desktop-level windows of `listed` that meet `block` on `display` (on screen, below
 /// layer 0, never ours: what a still of the block shows), and whether each is the desktop's
-/// own (one of [`DESKTOP_OWNERS`]', covering the display). None at all is a failed read (the
-/// desktop picture always lies there): not the desktop's own.
+/// own (one of [`DESKTOP_OWNERS`]', covering the display, or the window server's strip at
+/// its top, [`top_strip`]). None at all is a failed read (the desktop picture always lies
+/// there): not the desktop's own.
 pub fn desk_seen(listed: &[DeskWindow], block: Rect, display: Rect) -> DeskSeen {
     let mut ids = Vec::new();
     let mut other = None;
@@ -285,7 +302,7 @@ pub fn desk_seen(listed: &[DeskWindow], block: Rect, display: Rect) -> DeskSeen 
         }
         if !DESKTOP_OWNERS.contains(&w.owner) {
             other = Some("another app's window lies at the desktop's level in the corner");
-        } else if !covers(w.bounds, display) {
+        } else if !covers(w.bounds, display) && !top_strip(w.owner, w.bounds, display) {
             other = Some("a desktop-level window with a frame of its own lies in the corner (a widget's?)");
         }
     }
@@ -453,25 +470,42 @@ mod tests {
         DeskWindow { id, owner, layer, bounds, onscreen: true, ours: false }
     }
 
-    /// One Mac's list, 12-12 (no widget on its desktop): the desktop picture, WindowManager's
-    /// layer, Finder's desktop, the menu bar's strip, our own panel. In a bottom corner only
-    /// the desktop's own windows; in a top one the strip has a frame of its own.
+    /// One Mac's list (`probe-desktop`, 12-12, macOS 27, widgets hidden, no widget on the
+    /// desktop, one 2560x1440 display), front to back: the window server's strip across the
+    /// top (the menu bar's backdrop), Finder's desktop, WindowManager's layer, the desktop
+    /// picture; and our own panel. Every corner holds the desktop's own windows only.
     #[test]
     fn only_the_desktops_own_windows_in_the_corner_let_it_rest() {
-        let strip = Rect::new(0.0, 0.0, 2560.0, 30.0);
+        let strip = Rect::new(0.0, 0.0, 2560.0, 122.0);
         let mut list = vec![
             DeskWindow { ours: true, ..win(9, "Stage Manager", -1, Rect::new(2500.0, 1350.0, 60.0, 90.0)) },
-            win(4, "Window Server", -2_147_483_620, strip),
+            win(4, "Window Server", -2_147_483_602, strip),
             win(3, "Finder", -2_147_483_603, MAIN),
-            win(2, "WindowManager", -2_147_483_623, MAIN),
-            win(1, "Window Server", -2_147_483_624, MAIN),
+            win(2, "WindowManager", -2_147_483_624, MAIN),
+            win(1, "Window Server", -2_147_483_626, MAIN),
             win(8, "SomeApp", 0, Rect::new(2300.0, 1200.0, 600.0, 400.0)),
         ];
         assert_eq!(desk_seen(&list, BLOCK, MAIN), DeskSeen { ids: vec![1, 2, 3], other: None }, "never ours, never an app's at layer 0");
-        let top = Rect::new(2240.0, 0.0, 320.0, 320.0);
-        let seen = desk_seen(&list, top, MAIN);
-        assert_eq!(seen.ids, vec![1, 2, 3, 4]);
-        assert_eq!(seen.other, Some("a desktop-level window with a frame of its own lies in the corner (a widget's?)"));
+        let top_right = Rect::new(2240.0, 0.0, 320.0, 320.0);
+        assert_eq!(desk_seen(&list, top_right, MAIN), DeskSeen { ids: vec![1, 2, 3, 4], other: None }, "the menu bar's backdrop is the desktop's");
+        let top_left = Rect::new(0.0, 0.0, 320.0, 320.0);
+        assert_eq!(desk_seen(&list, top_left, MAIN), DeskSeen { ids: vec![1, 2, 3, 4], other: None });
+        // Narrow: only the window server's, only full width at the top edge.
+        let framed = "a desktop-level window with a frame of its own lies in the corner (a widget's?)";
+        for (owner, bounds) in [
+            ("WindowManager", strip),
+            ("Finder", strip),
+            ("Window Server", Rect::new(0.0, 0.0, 2000.0, 122.0)),
+            ("Window Server", Rect::new(0.0, 40.0, 2560.0, 122.0)),
+            ("Window Server", Rect::new(0.0, 1318.0, 2560.0, 122.0)),
+        ] {
+            let other = [win(1, "Window Server", -2_147_483_626, MAIN), win(5, owner, -2_147_483_602, bounds)];
+            let corner = Rect::new(bounds.x, bounds.y, 320.0, 120.0);
+            assert_eq!(desk_seen(&other, corner, MAIN).other, Some(framed), "{owner} at {bounds:?}");
+        }
+        let side = Rect::new(2560.0, 0.0, 1920.0, 1080.0);
+        assert!(top_strip("Window Server", Rect::new(2560.0, 0.0, 1920.0, 74.0), side), "another display's own strip");
+        assert!(!top_strip("Window Server", strip, side), "another display's strip is not this one's");
         // A window of the widget's frame in the corner, whoever's: the timer.
         list.push(win(5, "WindowManager", -2_147_483_600, Rect::new(2300.0, 1200.0, 160.0, 160.0)));
         assert!(desk_seen(&list, BLOCK, MAIN).other.is_some());
