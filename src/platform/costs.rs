@@ -29,6 +29,10 @@
 //!   its key, brought forward of the poll's (each one is a window list too).
 //! - `mouse_moves`: mouse moves the global monitor handed the strip (each one wakes the main
 //!   thread).
+//! - `menu_checks`: an app's menu bar checked at its activation for a change since it was
+//!   read (two Accessibility messages, [`super::menu_read`]); `menu_reads`: menu bars read in
+//!   full to tell whether ⌘M is the app's Minimize; `menu_messages`: the Accessibility
+//!   messages both sent, every one to the app read.
 //!
 //! Process-wide atomics, cheap enough to bump from any thread.
 
@@ -67,10 +71,16 @@ pub enum Cost {
     ServerNotice,
     /// A look for Mission Control brought forward of the poll's.
     TriggerLook,
+    /// An app's menu bar checked for a change.
+    MenuCheck,
+    /// An app's menu bar read in full.
+    MenuRead,
+    /// An Accessibility message of a menu bar's check or read.
+    MenuMessage,
 }
 
 /// Every cost, in the order `ctl state` prints them.
-pub const ALL: [Cost; 15] = [
+pub const ALL: [Cost; 18] = [
     Cost::WindowList,
     Cost::LaunchServices,
     Cost::DockRead,
@@ -86,6 +96,9 @@ pub const ALL: [Cost; 15] = [
     Cost::DockNotice,
     Cost::ServerNotice,
     Cost::TriggerLook,
+    Cost::MenuCheck,
+    Cost::MenuRead,
+    Cost::MenuMessage,
 ];
 
 impl Cost {
@@ -107,6 +120,9 @@ impl Cost {
             Cost::DockNotice => "dock_notices",
             Cost::ServerNotice => "server_notices",
             Cost::TriggerLook => "trigger_looks",
+            Cost::MenuCheck => "menu_checks",
+            Cost::MenuRead => "menu_reads",
+            Cost::MenuMessage => "menu_messages",
         }
     }
 

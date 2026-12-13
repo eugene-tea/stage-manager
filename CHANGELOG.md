@@ -23,6 +23,9 @@
   is not newer), the alert says why and offers OK alone. Before, it also offered Download
   and suggested downloading the new version from GitHub, the same file that was just
   refused.
+- ⌘M stays with an app that uses it for a command of its own, such as Curves in an image
+  editor: the command runs and the window stays. Before, the window went to the strip and
+  the app never got the key. In every other app ⌘M still sends the window to the strip.
 
 ## 1.10.2 — 2026-12-07
 

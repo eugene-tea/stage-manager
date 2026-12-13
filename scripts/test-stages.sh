@@ -50,6 +50,10 @@
 #                                          # cards and a switch's snapshots against the model
 #   scripts/test-stages.sh cards           # [strip] card_layout: stacked, apple and spread_covered
 #                                          # cards of the three fixture apps against Apple's 11-16 layouts
+#   scripts/test-stages.sh cmd-m-menu      # ⌘M goes to the strip where the menu bar has it on Minimize,
+#                                          # to the app where it is on another item (an image editor's
+#                                          # Curves…), and to the strip for an app not read yet (round
+#                                          # cmd-m; not a default phase)
 #   SM_ENGINE=spaces scripts/test-stages.sh cmdtab-probe    # ⌘Tab posted, Escape before ⌘'s release (nothing activated):
 #                                          # does the Dock show the switcher's selection, what the input
 #                                          # monitor and an event tap see (round cmd-tab; not a default phase)

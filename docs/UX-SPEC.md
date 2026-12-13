@@ -1326,6 +1326,19 @@ Ours catches the two usual ways before macOS starts its genie, in an event tap
   does nothing, as the button's own.
 - **⌘M** (no other modifier) while the frontmost app's focused window is a managed one with
   an enabled minimize button and a settable `AXMinimized`. Any other window keeps its app's ⌘M.
+  So does an app whose menu bar gives ⌘M to an item that is not its Minimize (an image
+  editor's Curves, an app that passes the key on), as under Apple's, which takes no key at
+  all (`platform::menu_read`, decided in `engine::minimize_menu`). The app's menu bar is
+  read through Accessibility once its activation has settled (0.5 s) and nothing moves:
+  shortcuts, places and identifiers only, never a title. A ⌘M item directly in one of the
+  bar's last three menus and among its first three items (the Window menu comes before
+  Help, and Minimize first in it, in Apple's order and AppKit's), or with an identifier
+  naming minimize, is the app's Minimize; of several ⌘M items the first enabled one in the
+  bar's order counts, as AppKit looks for a key. Where it cannot be told that ⌘M is
+  something else (no item on ⌘M, Minimize on it, a menu bar that does not answer, an app not
+  read yet: the first half second after its first activation) ⌘M goes to the strip as
+  before. An app is read in full once while its menu bar is unchanged; each later activation
+  checks two messages (the bar and its number of menus).
 
 The window then leaves as a stage does in a switch: its picture flies from its frame into
 its new card at the top of the strip, the others gliding one slot down; under Reduce Motion

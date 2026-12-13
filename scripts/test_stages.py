@@ -7025,6 +7025,123 @@ def phase_parity():
     stop_all_fixtures()
 
 
+# ----- cmd-m-menu: Cmd-M is taken only where it is the app's Minimize (round cmd-m) ---------
+
+
+def menu_verdict(s, pid):
+    """What the app's Cmd-M was read as from its menu bar (`ctl state`'s menu_keys): none,
+    minimize, other, unanswered, unread; None when never looked at."""
+    return (((s or {}).get("menu_keys") or {}).get("apps") or {}).get(str(pid))
+
+
+def cmd_m_items(path):
+    """The fixture's "cmd-m-item" lines in its events file: its Curves… (on Cmd-M) acted."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return [line.split() for line in f if " cmd-m-item" in line]
+    except OSError:
+        return []
+
+
+def phase_cmd_m_menu():
+    """Round cmd-m. Alpha has a standard Window menu (Minimize on Cmd-M), Bravo an image
+    editor's (Image > Adjustments > Curves... on Cmd-M, its Minimize on no key). A posted
+    Cmd-M sends Alpha's window to the strip as before; in Bravo the key reaches the app (its
+    events file says so) and the window stays. An app not read yet (the read held back 8 s
+    in a second run) has its Cmd-M taken, as before. No captures."""
+    say("\n== cmd-m-menu: Cmd-M is taken only where it is the app's Minimize ==")
+    stop_app()
+    stop_all_fixtures()
+    write_config(None)
+    ev_a = os.path.join(HOME, "cmd-m-events-a.txt")
+    ev_b = os.path.join(HOME, "cmd-m-events-b.txt")
+    for path in (ev_a, ev_b):
+        if os.path.exists(path):
+            os.remove(path)
+    start_extra_args("a", 1, "--frames", "400,80,600,400", "--menu", "standard", "--events-file", ev_a)
+    start_extra_args("b", 1, "--frames", "460,140,620,420", "--menu", "other", "--events-file", ev_b)
+    activate("b")
+    time.sleep(1.0)
+    s = start_app(2, extra_env={"STAGE_MANAGER_TEST": "1"})
+    if not check(s is not None, "app up with Alpha (a standard Window menu) and Bravo (Curves... on Cmd-M)"):
+        return
+    pa, pb = extra_pid("a"), extra_pid("b")
+
+    def focus(title):
+        """Brings the window in (its stage first when it is in a card) and gives it the keyboard."""
+        w = by_title(state())[title]
+        if w["parked"]:
+            do("switch", w["home"])
+            time.sleep(1.2)
+            w = by_title(state())[title]
+        r = ctl("debug-frame", w["id"], *(int(round(w["restore"][k])) for k in ("x", "y", "w", "h")))
+        check(r.get("ok"), f"{title} focused ({r.get('error', 'ok')})")
+        return w
+
+    say("-- a standard Window menu: Cmd-M sends the window to the strip, as before")
+    focus("Alpha 1")
+    s = wait_state(lambda x: menu_verdict(x, pa) == "minimize", "Alpha's menu bar read", timeout=8)
+    check(s is not None, f"Alpha's Cmd-M read as its Minimize ({menu_verdict(state(), pa)})")
+    time.sleep(0.3)
+    r = ctl("debug-cmd-m")
+    check(r.get("ok"), f"Cmd-M typed in Alpha ({r.get('error', 'ok')})")
+    s = wait_state(lambda x: by_title(x)["Alpha 1"]["parked"], "Alpha 1 to go to the strip")
+    if check(s is not None, "Cmd-M sends Alpha 1 to the strip"):
+        home = by_title(s)["Alpha 1"]["home"]
+        check(stage_titles(s)[home] == ["Alpha 1"] and home in s["strip"], f"as a card of its own ({s['strip']})")
+    consistent("Cmd-M, a standard Window menu")
+
+    say("-- Curves... on Cmd-M: the key reaches the app and the window stays")
+    b1 = focus("Bravo 1")
+    s = wait_state(lambda x: menu_verdict(x, pb) == "other", "Bravo's menu bar read", timeout=8)
+    check(s is not None, f"Bravo's Cmd-M read as another item ({menu_verdict(state(), pb)})")
+    before, before_log = len(cmd_m_items(ev_b)), len(log_text())
+    time.sleep(0.3)
+    r = ctl("debug-cmd-m")
+    check(r.get("ok"), f"Cmd-M typed in Bravo ({r.get('error', 'ok')})")
+    got = wait_until(lambda: len(cmd_m_items(ev_b)) > before or None, 3, "Bravo's Curves... to act")
+    check(got is not None, "the key reached the app: its Curves... acted (events file)")
+    time.sleep(1.0)
+    s = state()
+    b = by_title(s)["Bravo 1"]
+    wins, _ = fixture_windows([EXTRA["b"][0]])
+    listed = next((w for w in wins if w["id"] == b["id"]), None)
+    check(not b["parked"] and listed is not None and listed["onscreen"] and close(listed["bounds"], b1["restore"]),
+          f"the window stays where it was, not minimized ({fmt(listed['bounds']) if listed else 'not listed'})")
+    log = log_text()[before_log:]
+    check("Cmd-M left to the app" in log and "AppsOwn" in log, "logged as the app's own Cmd-M")
+    consistent("Cmd-M, Curves...")
+
+    say("-- an app not read yet: Cmd-M is taken, as before (this run holds the read back 8 s)")
+    stop_app()
+    s = start_app(2, extra_env={"STAGE_MANAGER_TEST": "1", "STAGE_MANAGER_DEBUG_MENU_READ_DELAY_MS": "8000"})
+    if not check(s is not None, "app up again, its menu bar reads held back 8 s"):
+        return
+    check(((s.get("menu_keys") or {}).get("settle_ms") or 0) >= 8000, f"the hold is on ({s.get('menu_keys')})")
+    focus("Bravo 1")
+    check(menu_verdict(state(), pb) in (None, "unread"), f"Bravo not read yet ({menu_verdict(state(), pb)})")
+    before = len(cmd_m_items(ev_b))
+    time.sleep(0.3)
+    r = ctl("debug-cmd-m")
+    check(r.get("ok"), f"Cmd-M typed in Bravo ({r.get('error', 'ok')})")
+    s = wait_state(lambda x: by_title(x)["Bravo 1"]["parked"], "Bravo 1 to go to the strip")
+    check(s is not None, "not read yet: Cmd-M sends the window to the strip, as before")
+    check(len(cmd_m_items(ev_b)) == before, "and the app's Curves... did not act")
+    say("-- once read, Cmd-M is the app's")
+    focus("Bravo 1")
+    s = wait_state(lambda x: menu_verdict(x, pb) == "other", "Bravo's menu bar read after the hold", timeout=15)
+    check(s is not None, f"read once the hold is over ({menu_verdict(state(), pb)})")
+    before = len(cmd_m_items(ev_b))
+    r = ctl("debug-cmd-m")
+    got = wait_until(lambda: len(cmd_m_items(ev_b)) > before or None, 3, "Bravo's Curves... to act")
+    check(got is not None and not by_title(state())["Bravo 1"]["parked"], "the key reaches the app and the window stays")
+    c = state().get("costs") or {}
+    say(f"   menu bar costs: checks {c.get('menu_checks')}, reads {c.get('menu_reads')}, messages {c.get('menu_messages')}")
+    stop_app()
+    all_onscreen("cmd-m-menu quit")
+    stop_all_fixtures()
+
+
 # The bottom band a bottom Dock's tiles sit in (points): the un-minimize sinks out of the
 # window's tile there, off the screen (round minimize-flow, measured 11-09: within 80 pt of the
 # bottom for 0.2 s).
@@ -12431,7 +12548,7 @@ def main():
              "launch": phase_launch, "landing": phase_landing, "landing-abort": phase_landing_abort, "landing-order": phase_landing_order, "landing-merge": phase_landing_merge,
              "cmdtab-probe": phase_cmdtab_probe, "edgeflat": phase_edgeflat, "panel": phase_panel,
              "mission": phase_mission, "mission-probe": phase_mission_probe, "mission-desktop": phase_mission_desktop, "mc-desktop-move": phase_mc_desktop_move,
-             "looks": phase_looks}[p]()
+             "looks": phase_looks, "cmd-m-menu": phase_cmd_m_menu}[p]()
     finally:
         stop_app()
         if pids_of(FIX_EXE) or any(pids_of(e[2]) for e in EXTRA.values()):

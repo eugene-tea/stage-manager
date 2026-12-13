@@ -111,6 +111,28 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   one button that is its only button: Return may no longer answer it (seven alerts, among
   them the helper's note and a refused update). Not checked at a Mac.
 
+**⌘M left to an app whose menu bar gives it to another item (round cmd-m, 12-12):**
+
+- **The live step, not run yet:** `scripts/test-stages.sh cmd-m-menu` (fixture menus:
+  `--menu standard`, `--menu other`). It also settles three things written from the
+  documentation alone: that Accessibility gives a menu's ⌘M as `M` with modifiers 0 (an
+  item on ⇧⌘M with Shift in the modifiers), that the AppKit Window menu's Minimize sits
+  where `minimize_place` looks, and that ⌘M reaches the app's menu once the tap lets it by.
+  On real apps, a day's log: `menu: the app's menu bar read` lines (debug) with `cmd_m`, and
+  `costs.menu_messages` against `menu_reads` (what a read costs a large menu bar).
+- **For the owner: an app not read yet has its ⌘M taken** (to the strip, as before), where
+  this item said such an app keeps its key: otherwise the first ⌘M after an app's first
+  activation, and every ⌘M in an app whose menu bar does not answer, would play macOS's
+  genie into the Dock. The read starts 0.5 s after the activation, once nothing moves.
+- **An app that passes ⌘M on without a menu item** (a remote desktop that sends keys to
+  the remote Mac) has no item on ⌘M: its ⌘M is still taken. Telling it apart needs another
+  sign than the menu bar (a per-app rule in the config, or no item on ⌘M counting as the
+  app's: then ⌘M in an app with no Minimize at all, which does nothing today, would do
+  nothing again).
+- **Not checked:** which of two enabled items on ⌘M AppKit runs (taken as the first in the
+  bar's order, and a disabled one passed over); an app that changes its menus without a new
+  menu bar or a new number of menus is read again only after it relaunches.
+
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**
 
@@ -605,13 +627,6 @@ was left behind for no reason of the mode.
 - **Scroll the strip past its capacity**, with a "+N" mark (R5).
 - **No stage switches the user didn't ask for** (R6): an activation with no click or key press just before
   it doesn't switch stages, and that app's card glows.
-- **⌘M only where it is the app's Minimize.** ⌘M is taken for "minimize to the strip" in any
-  managed window with a minimize button, also in apps that bind ⌘M to something else (an
-  image editor's Curves, a remote desktop that passes it on). Read each app's menu bar once
-  per activation on the WM thread (the item whose `AXMenuItemCmdChar` is M with no other
-  modifier must be the Window menu's minimize item, told by position or identifier, never
-  by its localized title), publish the pids to the key tap as `Minimizable` is, and take the
-  key only for those; an app not read yet keeps its key.
 - **Install a ready update at the lock.** A Mac whose screen locks or sleeps within two
   minutes never reaches the automatic install (120 s idle, unlocked and awake); it installs
   at the user's Quit only. Start the install when the lock is announced, before

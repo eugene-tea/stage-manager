@@ -387,6 +387,11 @@ impl Controller {
         self.slide_watch_activated(ob, pid);
         // Its enhanced UI is read again at its next move (round enhanced-ui).
         enhanced_ui::forget(pid);
+        // Its menu bar is looked at once the activation settles: is ⌘M its Minimize (round
+        // cmd-m)?
+        if ob.observes(pid) && self.store.config().windows.minimize_to_strip {
+            crate::platform::menu_read::activated(pid);
+        }
         // Before the echo check: a window of the app that shows now is placed whoever
         // activated it. One still away is left alone ([`super::offered_at_notice`]).
         let waiting: Vec<u32> = self.unplaced.iter().copied().filter(|id| ob.window(*id).is_some_and(|w| w.pid == pid)).collect();
