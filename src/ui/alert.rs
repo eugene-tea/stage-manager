@@ -372,6 +372,12 @@ pub fn build(mtm: MainThreadMarker, spec: AlertSpec, on_button: impl Fn(usize) +
     }
     alert.layout();
     let window = alert.window();
+    // An alert's window is a panel, and a panel is kept off screen while its app is not
+    // active unless told otherwise (AppKit's default for panels). A notice shown from the
+    // background was listed by the window server and not on screen until the app was next
+    // activated (seen 12-13, the test alert of a run with nobody at the Mac). The app's
+    // other panels say the same.
+    window.setHidesOnDeactivate(false);
     SHOWN.with(|s| s.borrow_mut().push(Shown { id, alert, _target: Some(target), key: spec.key, sheet: None, escape }));
     window
 }

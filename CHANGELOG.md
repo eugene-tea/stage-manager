@@ -25,6 +25,9 @@
   refused.
 - An alert with a single OK button, such as a refused update's or the note after an update,
   now closes with Return as well as with Escape. Before, only Escape closed it.
+- A notice the app shows by itself, such as a new version being available, appears at once.
+  Before, it was held back while Stage Manager was in the background and showed only when
+  the app next came to the front.
 
 ## 1.10.2 — 2026-12-07
 

@@ -12207,6 +12207,16 @@ def phase_alert():
         x = poll(lambda: (lambda y: y if y and y.get("open") else None)(look()), 3)
         if not check(x is not None, f"alert {which}: open"):
             return None
+
+        def on_screen():
+            """The alert's window as the window server lists it, once it is on screen."""
+            f = x.get("frame") or {}
+            return [w for w in probe(OUR_ID)["windows"]
+                    if w.get("onscreen") and abs(w["bounds"]["w"] - f.get("w", -1)) < 2 and abs(w["bounds"]["h"] - f.get("h", -1)) < 2]
+
+        # A notice shows with the app in the background (12-13: the alert's panel was listed
+        # and kept off screen until the app was activated).
+        check(bool(poll(on_screen, 3)), f"alert {which}: on screen as the window server lists it (the app in the background or not)")
         if not x.get("key_window"):
             # With nobody at the Mac the app is not let to the front by itself: a press on
             # the alert's top margin, clear of every button, makes it key as a person's does.
