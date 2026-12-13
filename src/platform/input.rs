@@ -421,11 +421,15 @@ pub fn path_is_safe(path: &[Point], pids: &[i32], press: bool) -> Result<(), Str
             && dock_bar().is_some_and(|(pid, bar)| pid == w.pid && bar.is_some_and(|b| !b.contains(p)));
         clear_dock || super::desktop::seen_through(w, p)
     };
-    path_refusal(&list, path, pids, press, own, &cards, &through).map_or(Ok(()), Err)
+    // The app's own alerts shown now: ordinary opaque windows, never read through.
+    let alerts = crate::ui::alert::shown_windows();
+    path_refusal(&list, path, pids, press, own, &cards, &alerts, &through).map_or(Ok(()), Err)
 }
 
 /// Why a synthetic input along `path` is refused over `list` (front to back), or `None`
 /// when every point is safe ([`path_is_safe`]): `own` our pid, `cards` every screen's cards,
+/// `alerts` the window numbers of our alerts shown now (opaque: a press inside one that is
+/// topmost there lands on it, whatever lies beneath; never read as a pane or an overlay),
 /// `through` true for another process's window seen through at a point (the Dock's away
 /// from its bar, macOS's click-through overlays; asked only of a window under the point).
 ///
@@ -433,6 +437,7 @@ pub fn path_is_safe(path: &[Point], pids: &[i32], press: bool) -> Result<(), Str
 /// moves and the release go to the window pressed, and nothing of anyone's lies there. A
 /// card dragged onto another screen crosses that screen's desktop to its middle (11-09:
 /// the behave phase's drag was refused unposted at the first point past the strip).
+#[allow(clippy::too_many_arguments)]
 fn path_refusal(
     list: &[windows::CgWindow],
     path: &[Point],
@@ -440,6 +445,7 @@ fn path_refusal(
     press: bool,
     own: i32,
     cards: &[Rect],
+    alerts: &[u32],
     through: &dyn Fn(&windows::CgWindow, Point) -> bool,
 ) -> Option<String> {
     for (i, p) in path.iter().enumerate() {
@@ -450,7 +456,7 @@ fn path_refusal(
         // motion overlay) never take a click, so they never count.
         let on_card = !press || i > 0 || cards.iter().any(|r| r.contains(*p));
         let top = list.iter().find(|w| {
-            let click_through = w.pid == own && (w.layer > CLICKABLE_LEVEL || (w.bounds.w > TAB_MAX_WIDTH && !on_card));
+            let click_through = w.pid == own && !alerts.contains(&w.id) && (w.layer > CLICKABLE_LEVEL || (w.bounds.w > TAB_MAX_WIDTH && !on_card));
             w.onscreen
                 && !click_through
                 && (w.layer >= 0 || pids.contains(&w.pid))
@@ -902,12 +908,60 @@ mod tests {
             p
         };
         let across = path(Point::new(-900.0, 687.0));
-        assert_eq!(path_refusal(&list, &across, &pids, true, own, &card, &no_dock), None, "the card onto the laptop's middle");
+        assert_eq!(path_refusal(&list, &across, &pids, true, own, &card, &[], &no_dock), None, "the card onto the laptop's middle");
         let onto_mail = path(Point::new(-1300.0, 1200.0));
-        assert!(path_refusal(&list, &onto_mail, &pids, true, own, &card, &no_dock).is_some_and(|e| e.contains("not ours")), "an owner's window still refuses");
+        assert!(path_refusal(&list, &onto_mail, &pids, true, own, &card, &[], &no_dock).is_some_and(|e| e.contains("not ours")), "an owner's window still refuses");
         let off_card = [Point::new(-900.0, 687.0), Point::new(-880.0, 687.0)];
-        assert!(path_refusal(&list, &off_card, &pids, true, own, &card, &no_dock).is_some(), "the press itself is never on the bare desktop");
-        assert!(path_refusal(&list, &across[1..], &pids, false, own, &card, &no_dock).is_some(), "a hover never is either");
+        assert!(path_refusal(&list, &off_card, &pids, true, own, &card, &[], &no_dock).is_some(), "the press itself is never on the bare desktop");
+        assert!(path_refusal(&list, &across[1..], &pids, false, own, &card, &[], &no_dock).is_some(), "a hover never is either");
+    }
+
+    /// An alert of ours (round alert-return): an ordinary opaque window, so a press inside it
+    /// lands on it where it is topmost; a window of ours as wide that is no alert is still read
+    /// as a strip pane, and the bare desktop beneath refuses.
+    #[test]
+    fn a_press_on_an_alert_of_ours_lands_on_it_where_it_is_topmost() {
+        let (own, fixture, owner) = (7, 70, 55);
+        let w = |id: u32, pid: i32, layer: i64, bounds: Rect| windows::CgWindow { id, pid, owner: String::new(), name: None, layer, bounds, onscreen: true, alpha: 1.0 };
+        let wallpaper = w(1, 300, -2_147_483_624, Rect::new(0.0, 0.0, 1440.0, 900.0));
+        let no_dock = |_: &windows::CgWindow, _: Point| false;
+        let pids = [own, fixture];
+        let refusal = |list: &[windows::CgWindow], at: Point, alerts: &[u32]| path_refusal(list, &[at], &pids, true, own, &[], alerts, &no_dock);
+        let on_alert = Point::new(720.0, 310.0);
+        for layer in [0, 8] {
+            let alert = w(40, own, layer, Rect::new(590.0, 300.0, 260.0, 150.0));
+            let list = [alert.clone(), wallpaper.clone()];
+            assert_eq!(refusal(&list, on_alert, &[40]), None, "layer {layer}: the alert topmost: the press lands on it");
+            assert!(refusal(&list, on_alert, &[]).is_some_and(|e| e.contains("no window at")), "layer {layer}: no alert of ours: read through as a pane");
+            assert!(refusal(&list, on_alert, &[41]).is_some(), "layer {layer}: another number");
+        }
+        let alert = w(40, own, 0, Rect::new(590.0, 300.0, 260.0, 150.0));
+        // Another app's window above the alert at the point.
+        let mail = w(50, owner, 0, Rect::new(700.0, 280.0, 400.0, 300.0));
+        let covered = [mail, alert.clone(), wallpaper.clone()];
+        assert!(refusal(&covered, on_alert, &[40]).is_some_and(|e| e.contains("not ours")), "another app's window above it refuses");
+        assert_eq!(refusal(&covered, Point::new(600.0, 440.0), &[40]), None, "the alert's part clear of it");
+        // A point beside the alert: as before, the bare desktop refuses.
+        let list = [alert.clone(), wallpaper.clone()];
+        assert!(refusal(&list, Point::new(560.0, 310.0), &[40]).is_some_and(|e| e.contains("no window at")), "beside the alert");
+    }
+
+    /// Our strip pane and an alert of ours overlapping (round alert-return): the alert wins
+    /// where it is above; off it the pane is still a pane (a press only on a card).
+    #[test]
+    fn where_an_alert_of_ours_lies_above_our_pane_the_alert_takes_the_press() {
+        let (own, fixture) = (7, 70);
+        let w = |id: u32, pid: i32, layer: i64, bounds: Rect| windows::CgWindow { id, pid, owner: String::new(), name: None, layer, bounds, onscreen: true, alpha: 1.0 };
+        let alert = w(40, own, 8, Rect::new(100.0, 300.0, 260.0, 150.0));
+        let strip = w(2, own, -1, Rect::new(0.0, 30.0, 220.0, 1410.0));
+        let wallpaper = w(1, 300, -2_147_483_624, Rect::new(0.0, 0.0, 1440.0, 900.0));
+        let list = [alert, strip, wallpaper];
+        let card = [Rect::new(15.0, 686.0, 88.0, 97.0)];
+        let no_dock = |_: &windows::CgWindow, _: Point| false;
+        let refusal = |at: Point| path_refusal(&list, &[at], &[own, fixture], true, own, &card, &[40], &no_dock);
+        assert_eq!(refusal(Point::new(150.0, 350.0)), None, "on the alert over the pane");
+        assert!(refusal(Point::new(50.0, 350.0)).is_some(), "on the pane beside the alert, off a card: read through, refused");
+        assert_eq!(refusal(Point::new(55.0, 739.0)), None, "a card still takes its press");
     }
 
     /// Notification Center's full-screen window over the main screen (layer 23; 11-09 14:45 it
@@ -941,7 +995,7 @@ mod tests {
         let click = [Point::new(66.0, 739.0)];
         let list = [nc.clone(), strip.clone(), fix.clone()];
         let refusal = |list: &[windows::CgWindow], path: &[Point], answers: bool| {
-            path_refusal(list, path, &pids, true, own, &card, &through(answers))
+            path_refusal(list, path, &pids, true, own, &card, &[], &through(answers))
         };
         assert_eq!(refusal(&list, &click, true), None, "a card click under it");
         assert_eq!(refusal(&list, &[Point::new(700.0, 300.0)], true), None, "a fixture's window under it");

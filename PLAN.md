@@ -104,17 +104,29 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   `STAGE_MANAGER_UPDATE_CURRENT` below it. The crate checks a disk image's signature by the
   copy's trust whatever its source, so a Developer ID copy's proof stays strict (read in the
   source, not run).
-- **Return on a one-button alert.** `ui::alert` sets Escape on the cancel button, and with
-  one button that is its only button: Return may no longer answer it (seven alerts, among
-  them the helper's note and a refused update). Not checked at a Mac. A round is on a
-  branch (`alert-return`, 12-12, not merged): the keys follow the button's role, Escape
-  comes through a key monitor, and a live step shows a test alert and presses both keys.
-  The step never got to the keys: in eight runs with nobody at the Mac the test alert was
-  listed by the window server and never on screen (visible to AppKit, on the Desktop
-  shown, its app in front or not), the cause not known. First, at the Mac: whether the
-  test alert shows when a person watches (`scripts/test-stages.sh alert`), then Return and
-  Escape on "You're up to date" by hand. If an alert shown with nobody at the Mac is never
-  on screen, the same may hold for the app's own notices (an update's, the helper's note).
+- **Return and Escape on an alert (round alert-return, 12-12): the fix not seen at a Mac
+  yet.** `ui::alert` gives an alert's only button Return as its key and answers Escape for
+  it from a local key monitor; with more buttons the first keeps Return and the cancel
+  button Escape. Unit tests hold the rule. Seen at a Mac on the build before it (12-13,
+  "You're up to date" from the menu): OK drawn as a plain button, Return doing nothing,
+  Escape closing it. To see on a build with it: OK drawn as the default button, Return and
+  Escape each closing it. The live step (`scripts/test-stages.sh alert`: captures off, keys
+  posted to the app's own pid only, a one-button and a two-button alert) has not reached
+  its keys: the item below.
+- **The test alert of a suite run is never on screen; an alert's keys are not checked live.**
+  `scripts/test-stages.sh alert`, run 12-13 with nobody at the Mac (the app started by the
+  suite, captures off, another app's window in front), eight runs: the test alert
+  (`ctl debug-alert`, shown as a notice is, `orderFrontRegardless`) was listed by the window
+  server at layer 0 with its frame and not on screen every time, for the 3 s the step
+  waits, so its press was refused (another app's window the topmost on screen there) and no
+  key was typed. AppKit said of that window: visible, on the active Space, alpha 1, level 0,
+  not minimized, the app not hidden; `occlusionState` without its visible bit. The same with
+  `hidesOnDeactivate` false, and the same with the app the active one (opened again, its
+  Settings window up). An alert of the same code was seen on screen 12-12 in a copy launched
+  in front. Not known: why the suite's alert stays off screen, and whether a notice shown by
+  the app itself in real use (an update found while it is in the background) is on screen.
+  To settle with someone at the Mac: run the step and look (does the alert show?), and have
+  the app show a notice from the background and look.
 
 **⌘M left to an app whose menu bar gives it to another item (round cmd-m, 12-12):**
 

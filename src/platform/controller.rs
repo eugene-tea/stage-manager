@@ -7251,6 +7251,7 @@ impl Controller {
             | Command::DebugStripHover { .. }
             | Command::DebugSpace { .. }
             | Command::DebugCmdM
+            | Command::DebugAlert(_)
             | Command::DebugExpose { .. } => {
                 json!({ "ok": false, "error": "not a WM command" })
             }

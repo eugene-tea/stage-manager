@@ -12524,6 +12524,145 @@ def phase_looks():
     all_onscreen("looks quit")
 
 
+def phase_alert():
+    """Return and Escape on an alert of the app's own (round alert-return; by name only): a
+    one-button alert closes by Return and, shown again, by Escape, its only button answering
+    both; a two-button alert's Return answers the first button and its Escape the cancel one.
+    `ctl debug-alert` shows the test alert and types each key to the app's own pid, only
+    while that alert is the key window, so no other app gets a key; with nobody at the Mac
+    the app does not come to the front by itself, so a press (`ctl debug-click`) on the
+    alert's top margin, clear of every button (`press_at`), makes it key first. No fixture,
+    captures off. The buttons' VoiceOver titles are read back unchanged (their own titles)."""
+    say("\n== alert: Return and Escape on the app's own alert ==")
+    s = start_app(0, extra_env={"STAGE_MANAGER_TEST": "1"})
+    if not check(s is not None, "alert: the app starts (test run)"):
+        return
+
+    def look():
+        r = ctl("debug-alert")
+        return r if r.get("ok") else None
+
+    def poll(fn, timeout):
+        """`fn()` until true or `timeout` s; the last answer either way (no timeout line)."""
+        end = time.time() + timeout
+        while True:
+            y = fn()
+            if y or time.time() >= end:
+                return y
+            time.sleep(0.2)
+
+    def show(which):
+        r = ctl("debug-alert", which)
+        if not check(bool(r.get("ok")), f"alert {which}: shown ({r.get('error', 'ok')})"):
+            return None
+        x = poll(lambda: (lambda y: y if y and y.get("open") else None)(look()), 3)
+        if not check(x is not None, f"alert {which}: open"):
+            return None
+
+        def on_screen():
+            """The alert's window as the window server lists it, once it is on screen."""
+            f = x.get("frame") or {}
+            return [w for w in probe(OUR_ID)["windows"]
+                    if w.get("onscreen") and abs(w["bounds"]["w"] - f.get("w", -1)) < 2 and abs(w["bounds"]["h"] - f.get("h", -1)) < 2]
+
+        # The app was opened again before (the active app, its Settings window up): the alert
+        # is on screen, in front of it.
+        if not check(bool(poll(on_screen, 3)), f"alert {which}: on screen as the window server lists it (the app in front)"):
+            # What AppKit says of the alert's window and of the app, read on the main thread
+            # (12-13: listed at layer 0 with its frame and not on screen; cause not known).
+            y = look() or {}
+            say(f"    AppKit of the alert's window and the app: {json.dumps(y.get('facts'), sort_keys=True)}; "
+                f"Apple's Stage Manager on: {y.get('apple_stage_manager_on')}")
+        if not x.get("key_window"):
+            # With nobody at the Mac the app is not let to the front by itself: a press on
+            # the alert's top margin, clear of every button, makes it key as a person's does.
+            at = x.get("press_at")
+            if not check(at is not None, f"alert {which}: a point on the alert clear of its buttons to press (frame {x.get('frame')})"):
+                return None
+            # The window server lists a window just ordered front a moment later (12-13: a
+            # press 60 ms after the show was refused, another app's window still listed
+            # above the alert): the press is asked again for 3 s while it is refused.
+            end = time.time() + 3
+            while True:
+                r = ctl("debug-click", f"{at['x']:.0f}", f"{at['y']:.0f}")
+                if r.get("ok") or time.time() >= end:
+                    break
+                time.sleep(0.2)
+            if not check(bool(r.get("ok")), f"alert {which}: debug-click pressed the alert at {at['x']:.0f},{at['y']:.0f} ({r.get('error', 'ok')})"):
+                # What the window server lists of ours where the alert should be: on screen
+                # or not, at which layer (an alert's panel may be held back while the app is
+                # not active).
+                try:
+                    f = x.get("frame") or {}
+                    ours = [w for w in probe(OUR_ID)["windows"]
+                            if abs(w["bounds"]["w"] - f.get("w", -1)) < 2 and abs(w["bounds"]["h"] - f.get("h", -1)) < 2]
+                    say(f"    our windows of the alert's size, as the window server lists them: "
+                        f"{[(w['id'], w['layer'], w.get('onscreen'), fmt(w['bounds'])) for w in ours] or 'none listed'}")
+                except Exception as e:  # noqa: BLE001 - a diagnostic only
+                    say(f"    (the probe of our windows failed: {e!r})")
+                return None
+            x = poll(lambda: (lambda y: y if y and (y.get("key_window") or not y.get("open")) else None)(look()), 3) or look() or {}
+            if not check(x.get("open") and x.get("answer") is None, f"alert {which}: the press answered nothing (open {x.get('open')}, answer {x.get('answer')})"):
+                return None
+            if not check(bool(x.get("key_window")), f"alert {which}: the key window after the press at {at['x']:.0f},{at['y']:.0f}"):
+                return None
+        return x
+
+    def press(which, key, want):
+        r = ctl("debug-alert", key)
+        if not check(bool(r.get("ok")), f"alert {which}: {key} typed to the app ({r.get('error', 'ok')})"):
+            ctl("debug-alert", "close")
+            return
+        x = wait_until(lambda: (lambda y: y if y and not y.get("open") else None)(look()), 3,
+                       f"the test alert to close by {key}")
+        if not check(x is not None, f"alert {which}: {key} closes it"):
+            ctl("debug-alert", "close")
+            return
+        check(x.get("answer") == want, f"alert {which}: {key} answers button {want} (answered {x.get('answer')})")
+
+    def voiceover(x, which):
+        for b in x["buttons"]:
+            heard = [b.get("ax_title"), b.get("ax_label")]
+            check(b["title"] in heard, f"alert {which}: VoiceOver's title for {b['title']!r} is its own (title {heard[0]!r}, label {heard[1]!r})")
+
+    # The app in the background first (what a notice meets when nobody used the app): said,
+    # not checked. 12-13: the alert's window is listed by the window server and not on
+    # screen there, while AppKit calls it visible; the cause is not known (PLAN).
+    ctl("debug-alert", "one")
+    x0 = poll(lambda: (lambda y: y if y and y.get("open") else None)(look()), 3) or {}
+    f0 = x0.get("frame") or {}
+    seen = poll(lambda: [w for w in probe(OUR_ID)["windows"]
+                         if w.get("onscreen") and abs(w["bounds"]["w"] - f0.get("w", -1)) < 2 and abs(w["bounds"]["h"] - f0.get("h", -1)) < 2], 3)
+    say(f"  the app in the background (never active in this run): the alert's window on screen as the window server lists it: {bool(seen)}; "
+        f"AppKit: {json.dumps((look() or {}).get('facts'), sort_keys=True)}")
+    ctl("debug-alert", "close")
+    # The app in front, as when a person asks for an alert from its menu: opening the app
+    # again shows its Settings window and makes it the active app (nobody at the Mac clicks).
+    subprocess.run(["open", APP], check=False)
+    time.sleep(1.5)
+
+    x = show("one")
+    if x is not None:
+        b = x["buttons"]
+        check(len(b) == 1 and b[0]["key"] == "\r" and b[0]["escape"],
+              f"alert one: its only button has Return as its key and answers Escape too ({b})")
+        voiceover(x, "one")
+        press("one", "return", 0)
+    if show("one") is not None:
+        press("one", "escape", 0)
+    x = show("two")
+    if x is not None:
+        b = x["buttons"]
+        check(len(b) == 2 and b[0]["key"] == "\r" and not b[0]["escape"] and b[1]["key"] == "\x1b" and not b[1]["escape"],
+              f"alert two: Return on the first button, Escape on the cancel one ({b})")
+        voiceover(x, "two")
+        press("two", "return", 0)
+    if show("two") is not None:
+        press("two", "escape", 1)
+    ctl("debug-alert", "close")
+    stop_app()
+
+
 def main():
     phases = sys.argv[1:] or ["m3", "safety", "m4", "m6", "restore", "strip", "native", "relaunch", "dock-cycle", "visible", "parity", "motion", "slots", "expose", "mission", "looks", "capture", "raise", "park", "kept", "offscreen", "enhanced", "stale", "handles", "tabs", "displays", "screens", "engine", "reads"]
     if not os.path.exists(BIN) or not all(os.path.exists(p) for p in [FIX_APP] + [e[1] for e in EXTRA.values()]):
@@ -12548,7 +12687,7 @@ def main():
              "launch": phase_launch, "landing": phase_landing, "landing-abort": phase_landing_abort, "landing-order": phase_landing_order, "landing-merge": phase_landing_merge,
              "cmdtab-probe": phase_cmdtab_probe, "edgeflat": phase_edgeflat, "panel": phase_panel,
              "mission": phase_mission, "mission-probe": phase_mission_probe, "mission-desktop": phase_mission_desktop, "mc-desktop-move": phase_mc_desktop_move,
-             "looks": phase_looks, "cmd-m-menu": phase_cmd_m_menu}[p]()
+             "looks": phase_looks, "alert": phase_alert, "cmd-m-menu": phase_cmd_m_menu}[p]()
     finally:
         stop_app()
         if pids_of(FIX_EXE) or any(pids_of(e[2]) for e in EXTRA.values()):
