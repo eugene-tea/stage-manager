@@ -113,7 +113,21 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   the keys: the alert was not the key window (the app is not let to the front by itself).
   The step now presses the alert's top margin with `debug-click` first; the safety check
   takes a press inside an alert of ours that is topmost there (`alert::shown_windows`).
-  Open: the step's run.
+  Open: the step's run, which waits on the item below.
+- **A free-standing alert shown while the app is in the background is not on screen.** Live
+  run 12-13 (`test-stages.sh alert`, nobody at the Mac, the app started by the suite and
+  never active, another app's window in front): the test alert, shown as a notice is
+  (`orderFrontRegardless`, `hidesOnDeactivate` false), was listed by the window server at
+  layer 0 with its frame and not on screen for the whole 3 s, four times out of four; the
+  press on it was refused, another app's window the topmost on screen there. With the app active the same
+  alerts show (seen 12-12). Cause not known; whether an automatic notice in real use (an
+  update found while the app is in the background) is affected is not known. The next run
+  prints, when the alert is not on screen, what AppKit says of its window and of the app
+  (`ctl debug-alert` `facts`: `isVisible`, `isOnActiveSpace`, `occlusionState`, `level`,
+  `hidesOnDeactivate`, `canHide`, `collectionBehavior`, `screen`, `alphaValue`,
+  `isMiniaturized`; the app's `isActive`, `isHidden`, `activationPolicy`; and whether
+  Apple's Stage Manager is on): on another Space, the app hidden, Apple's Stage Manager
+  holding it out of the stage in front, or none of these.
 
 **A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
 12-09):**

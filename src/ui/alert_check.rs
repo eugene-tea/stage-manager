@@ -62,10 +62,18 @@ pub fn key_window(mtm: MainThreadMarker) -> bool {
     alert::look(mtm, KEY).is_some_and(|l| l.key_window)
 }
 
+/// Whether Apple's Stage Manager is on (it keeps the windows of apps outside the stage in
+/// front off the screen).
+fn apple_stage_manager_on() -> bool {
+    use crate::platform::native_settings;
+    native_settings::apple_stage_manager_enabled(&native_settings::current())
+}
+
 /// What `ctl debug-alert` answers: whether the test alert is open and the key window, the
 /// button that answered it last, its window's frame, the point a press makes it key at
 /// (`press_at`, clear of every button: [`alert::clear_point`]), and its buttons (title, key,
-/// Escape through the monitor, VoiceOver's title and label, frame).
+/// Escape through the monitor, VoiceOver's title and label, frame), what AppKit says of its
+/// window and of the app (`facts`: [`alert::Facts`]) and whether Apple's Stage Manager is on.
 pub fn look(mtm: MainThreadMarker) -> serde_json::Value {
     let answer = ANSWER.with(Cell::get);
     match alert::look(mtm, KEY) {
@@ -77,6 +85,8 @@ pub fn look(mtm: MainThreadMarker) -> serde_json::Value {
             "frame": l.frame,
             "press_at": l.press_at,
             "buttons": l.buttons,
+            "facts": l.facts,
+            "apple_stage_manager_on": apple_stage_manager_on(),
         }),
         None => json!({ "ok": true, "open": false, "key_window": false, "answer": answer, "frame": null, "press_at": null, "buttons": [] }),
     }

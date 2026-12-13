@@ -303,6 +303,64 @@ pub struct Look {
     pub press_at: Option<Point>,
     /// Its buttons, in order.
     pub buttons: Vec<ButtonLook>,
+    /// What AppKit says of its window and of the app ([`Facts`]).
+    pub facts: Facts,
+}
+
+/// What AppKit says of a shown alert's window and of the app, read on the main thread: the
+/// facts that tell why a window ordered front is not on screen (a test's look; no
+/// conclusion drawn here).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Facts {
+    /// `isVisible`.
+    pub visible: bool,
+    /// `isOnActiveSpace`.
+    pub on_active_space: bool,
+    /// `occlusionState` (raw; bit 2, `NSWindowOcclusionStateVisible`, set when any part shows).
+    pub occlusion: usize,
+    /// `level`.
+    pub level: isize,
+    /// `hidesOnDeactivate`.
+    pub hides_on_deactivate: bool,
+    /// `canHide`.
+    pub can_hide: bool,
+    /// `collectionBehavior` (raw bits).
+    pub collection_behavior: usize,
+    /// `screen` is not nil.
+    pub has_screen: bool,
+    /// `alphaValue`.
+    pub alpha: f64,
+    /// `isMiniaturized`.
+    pub miniaturized: bool,
+    /// `windowNumber`.
+    pub number: isize,
+    /// The app's `isActive`.
+    pub app_active: bool,
+    /// The app's `isHidden`.
+    pub app_hidden: bool,
+    /// The app's `activationPolicy` (0 regular, 1 accessory, 2 prohibited).
+    pub activation_policy: isize,
+}
+
+/// The facts of `window` and of the app.
+fn facts(mtm: MainThreadMarker, window: &NSWindow) -> Facts {
+    let app = NSApplication::sharedApplication(mtm);
+    Facts {
+        visible: window.isVisible(),
+        on_active_space: window.isOnActiveSpace(),
+        occlusion: window.occlusionState().0,
+        level: window.level(),
+        hides_on_deactivate: window.hidesOnDeactivate(),
+        can_hide: window.canHide(),
+        collection_behavior: window.collectionBehavior().0,
+        has_screen: window.screen().is_some(),
+        alpha: window.alphaValue(),
+        miniaturized: window.isMiniaturized(),
+        number: window.windowNumber(),
+        app_active: app.isActive(),
+        app_hidden: app.isHidden(),
+        activation_policy: app.activationPolicy().0,
+    }
 }
 
 /// How far in from the window's top edge [`clear_point`] presses: the margin above the
@@ -352,7 +410,7 @@ pub fn look(mtm: MainThreadMarker, key: &str) -> Option<Look> {
             })
             .collect();
         let press_at = clear_point(frame, &buttons.iter().map(|b| b.frame).collect::<Vec<_>>());
-        Some(Look { key_window, frame, press_at, buttons })
+        Some(Look { key_window, frame, press_at, buttons, facts: facts(mtm, &window) })
     })
 }
 
@@ -372,11 +430,12 @@ pub fn build(mtm: MainThreadMarker, spec: AlertSpec, on_button: impl Fn(usize) +
     }
     alert.layout();
     let window = alert.window();
-    // An alert's window is a panel, and a panel is kept off screen while its app is not
-    // active unless told otherwise (AppKit's default for panels). A notice shown from the
-    // background was listed by the window server and not on screen until the app was next
-    // activated (seen 12-13, the test alert of a run with nobody at the Mac). The app's
-    // other panels say the same.
+    // An alert's window is an NSPanel, and a panel's `hidesOnDeactivate` is true by default
+    // (it is removed from the screen when the app becomes inactive: NSWindow's
+    // documentation); the app's other panels set it false, and so does this one. It did not
+    // by itself put a free-standing alert shown while the app was in the background on
+    // screen (the test alert, a run with nobody at the Mac, 12-13: listed at layer 0 with
+    // its frame, not on screen; cause not known, PLAN).
     window.setHidesOnDeactivate(false);
     SHOWN.with(|s| s.borrow_mut().push(Shown { id, alert, _target: Some(target), key: spec.key, sheet: None, escape }));
     window

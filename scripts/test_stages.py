@@ -12216,7 +12216,12 @@ def phase_alert():
 
         # A notice shows with the app in the background (12-13: the alert's panel was listed
         # and kept off screen until the app was activated).
-        check(bool(poll(on_screen, 3)), f"alert {which}: on screen as the window server lists it (the app in the background or not)")
+        if not check(bool(poll(on_screen, 3)), f"alert {which}: on screen as the window server lists it (the app in the background or not)"):
+            # What AppKit says of the alert's window and of the app, read on the main thread
+            # (12-13: listed at layer 0 with its frame and not on screen; cause not known).
+            y = look() or {}
+            say(f"    AppKit of the alert's window and the app: {json.dumps(y.get('facts'), sort_keys=True)}; "
+                f"Apple's Stage Manager on: {y.get('apple_stage_manager_on')}")
         if not x.get("key_window"):
             # With nobody at the Mac the app is not let to the front by itself: a press on
             # the alert's top margin, clear of every button, makes it key as a person's does.
