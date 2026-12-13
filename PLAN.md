@@ -95,9 +95,6 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 
 **The update code is the crate `mac_app_updater` (12-12):**
 
-- **`scripts/test-update-release.sh` has not run.** It is the 12-12 check by hand as a
-  script (a release step in `docs/RELEASING.md`), with `STAGE_MANAGER_UPDATE_CURRENT` in
-  place of a build relabelled 1.10.1; written, not run live yet.
 - **The release check proves the release already published, never the one being made.** It
   installs GitHub's newest release, so the new release's own disk image (its signature,
   notarization, the stapled ticket) is checked by `make release`'s Gatekeeper step alone, and
@@ -109,17 +106,23 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   source, not run).
 - **Return on a one-button alert.** `ui::alert` sets Escape on the cancel button, and with
   one button that is its only button: Return may no longer answer it (seven alerts, among
-  them the helper's note and a refused update). Not checked at a Mac.
+  them the helper's note and a refused update). Not checked at a Mac. A round is on a
+  branch (`alert-return`, 12-12, not merged): the keys follow the button's role, Escape
+  comes through a key monitor, and a live step shows a test alert and presses both keys.
+  The step never got to the keys: in eight runs with nobody at the Mac the test alert was
+  listed by the window server and never on screen (visible to AppKit, on the Desktop
+  shown, its app in front or not), the cause not known. First, at the Mac: whether the
+  test alert shows when a person watches (`scripts/test-stages.sh alert`), then Return and
+  Escape on "You're up to date" by hand. If an alert shown with nobody at the Mac is never
+  on screen, the same may hold for the app's own notices (an update's, the helper's note).
 
 **⌘M left to an app whose menu bar gives it to another item (round cmd-m, 12-12):**
 
-- **The live step, not run yet:** `scripts/test-stages.sh cmd-m-menu` (fixture menus:
-  `--menu standard`, `--menu other`). It also settles three things written from the
-  documentation alone: that Accessibility gives a menu's ⌘M as `M` with modifiers 0 (an
-  item on ⇧⌘M with Shift in the modifiers), that the AppKit Window menu's Minimize sits
-  where `minimize_place` looks, and that ⌘M reaches the app's menu once the tap lets it by.
-  On real apps, a day's log: `menu: the app's menu bar read` lines (debug) with `cmd_m`, and
-  `costs.menu_messages` against `menu_reads` (what a read costs a large menu bar).
+- **On real apps, a day's log.** The live step ran on fixture menus (UX-SPEC, "Minimize").
+  Left: `menu: the app's menu bar read` lines (debug) with `cmd_m` for the apps of a day,
+  and `costs.menu_messages` against `menu_reads` (what a read costs a large menu bar). Not
+  checked by any fixture: an item on ⇧⌘M, taken from the documentation as `M` with Shift in
+  its modifiers.
 - **For the owner: an app not read yet has its ⌘M taken** (to the strip, as before), where
   this item said such an app keeps its key: otherwise the first ⌘M after an app's first
   activation, and every ⌘M in an app whose menu bar does not answer, would play macOS's
@@ -238,9 +241,10 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   2 % of a core at rest (about 6 % until the still of the desktop went through the window
   server's own call, about 16 % until the 2 s picture timer went), the Spaces engine about
   0.5 %. Aim: about 1 %, with no card shown stale and no switch slower.
-  - What is left of the 2 %: the app 0.5 %, the window server about 0.7 % for the tick and
-    its lists, and the still of the desktop in the park corner about 0.8 % (0.5 % in the
-    window server, 0.3 % in the capture service, six stills a minute). Left:
+  - What is left of the 2 %: the still of the desktop in the park corner, about 0.8 % (0.5 %
+    in the window server, 0.3 % in the capture service, six stills a minute). Without it
+    the two engines read the same on a quiet Mac (12-13, captures off, UX-SPEC): the app
+    0.43 % under each, the window server 0.1 to 0.2 % above its own load under each. Left:
     - The still's pace (round corner-still-pace, `engine/corner/still_pace.rs`): the timer
       rests to one still a minute where the wallpaper alone lies in the corner and its every
       change is heard, and keeps 10 s anywhere else (UX-SPEC). Not measured: run
@@ -486,6 +490,11 @@ order of events, can still go wrong. The bench first, then the live suite
   (true: the retry found it parked, its app asked nothing). Should the parks be only listed
   late, the home call could wait for them a bounded time (every window later, all together):
   measure first how long they take, against Mission Control's opening.
+- **`mission`: "App Exposé: found at its notice's look" fails on a busy Mac (12-12, once in
+  eleven runs).** A look that was not the notice's found App Exposé first, most likely one
+  of the brisk tick: the log does not tell the looks apart. Either name the look in the
+  line that finds it (the notice's, the tick's) and let the check accept the tick's on a
+  busy Mac, or measure how late the notice's look can come.
 - **A handed-over window with no confident saved entry loses its own frame when the model
   meets it first (Spaces engine).** The frame an old guardian hands over stays with the taken
   watch; the model, meeting the window in the park corner before the watch's look, takes its
