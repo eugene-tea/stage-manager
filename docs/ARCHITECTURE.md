@@ -85,7 +85,12 @@ NSWorkspace notifications     persists state.json               ctl socket (test
   for all within one deadline, then making the window-server calls itself). The minimize tap
   (`platform::minimize_tap`) asks on its own thread too, at 0.1 s a call and only for a press
   near a managed window's title-bar buttons or ⌘M: a minimize caught there goes to the WM
-  thread as a command. Frame writes run with
+  thread as a command. An app's menu bar is read on a thread of its own too
+  (`platform::menu_read`, rules in `engine::minimize_menu`), at 0.1 s a message, once its
+  activation settled and nothing moves (it stops when a switch, a drag or a press begins):
+  in full once per app while its menu bar is unchanged, two messages at each later
+  activation; the apps whose ⌘M is on an item that is not their Minimize go to the tap with
+  the windows it catches on. Frame writes run with
   the app's `AXEnhancedUserInterface` off (`platform::enhanced_ui`), on again after (also at
   quit, panic and SIGABRT). A late activation notice acts only if it fired after our latest
   switch began and its app is still frontmost (`engine::stale_activation`). A handle answering `kAXErrorInvalidUIElement` is looked up

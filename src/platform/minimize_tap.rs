@@ -19,7 +19,10 @@
 //!   WM thread), one elsewhere does nothing, as the button's own tracking.
 //! - **⌘M** (no other modifier): the frontmost app (NSWorkspace's, never ours, frontmost by
 //!   its own word) is asked for its focused window ([`probe_focused`]); a managed one with an enabled minimize button and a settable
-//!   `AXMinimized` has its ⌘M swallowed and goes to the strip. Every other ⌘M is the app's.
+//!   `AXMinimized` has its ⌘M swallowed and goes to the strip. Every other ⌘M is the app's,
+//!   and so is every ⌘M of an app whose menu bar shows it on an item that is not its
+//!   Minimize ([`Minimizable::keep_key`], from [`super::menu_read`]): such an app is asked
+//!   nothing at all.
 //!
 //! An active (filtering) `CGEventTap` at the session level, head-inserted, on a thread of its
 //! own with its own run loop, as the inert-slivers tap ([`super::corner::sliver_tap`]). A press away
@@ -33,6 +36,7 @@
 //! Not caught: Window ▸ Minimize from the menu bar, a double-click on the title bar set to
 //! minimize, an app's own minimize, and ⌥⌘M / ⌥-click (every window of the app).
 
+use std::collections::BTreeSet;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
@@ -160,6 +164,17 @@ pub fn publish(set: Minimizable) {
         *s = Some(set);
     }
     sync();
+}
+
+/// The apps whose ⌘M is their own, as a menu bar read that just ended left them
+/// ([`super::menu_read`]): the set published takes them at once; the WM thread's next
+/// publish brings the same.
+pub fn keep_key(apps: BTreeSet<i32>) {
+    if let Ok(mut s) = SET.lock()
+        && let Some(set) = s.as_mut()
+    {
+        set.keep_key = apps;
+    }
 }
 
 /// Starts the tap the first time it has something to catch, and switches it on and off with
@@ -412,24 +427,23 @@ fn probe_button(at: Point, pid: i32) -> (ButtonHit, Option<AxElement>) {
 /// windows are never managed, and an Accessibility call into it waits on our main thread),
 /// and it must say it is frontmost itself, so a notice not yet seen never sends another
 /// app's window to the strip.
-fn probe_focused() -> (Focused, Option<AxElement>) {
-    let Some(pid) = super::apps::frontmost_pid().filter(|p| *p != std::process::id() as i32) else {
-        return (Focused::default(), None);
-    };
+fn probe_focused(pid: Option<i32>) -> (Focused, Option<AxElement>) {
+    let Some(pid) = pid else { return (Focused::default(), None) };
+    let known = Focused { app: Some(pid), ..Focused::default() };
     let app = AxElement::application(pid);
     if !app.bounded(AX_SECONDS, |a| a.is_frontmost()).unwrap_or(false) {
-        return (Focused::default(), None);
+        return (known, None);
     }
     let window = app.bounded(AX_SECONDS, |a| a.focused_window());
-    let Ok(window) = window else { return (Focused::default(), None) };
+    let Ok(window) = window else { return (known, None) };
     let _ = window.set_messaging_timeout(AX_SECONDS);
-    let Ok(id) = window.window_id() else { return (Focused::default(), None) };
+    let Ok(id) = window.window_id() else { return (known, None) };
     let button = window.minimize_button().is_ok_and(|b| {
         let _ = b.set_messaging_timeout(AX_SECONDS);
         b.is_enabled().unwrap_or(false)
     });
     let settable = button && window.is_settable(names::MINIMIZED).unwrap_or(false);
-    (Focused { window: Some(id), button, settable }, Some(window))
+    (Focused { app: Some(pid), window: Some(id), button, settable }, Some(window))
 }
 
 /// Hands a swallowed minimize to the WM thread; without one, minimizes as macOS would.
@@ -500,7 +514,14 @@ fn on_key(event: &CGEvent) -> bool {
     }
     let Some(set) = set_for_key() else { return false };
     let started = Instant::now();
-    let (focused, element) = probe_focused();
+    // The frontmost app (NSWorkspace's: no Accessibility call), never our own process.
+    let pid = super::apps::frontmost_pid().filter(|p| *p != std::process::id() as i32);
+    if set.keeps_key(pid) {
+        // Its menu bar gives ⌘M to another command of its own: nothing is asked of it.
+        note(Note::KeyPassed { why: Pass::AppsOwn, ms: started.elapsed().as_millis() as u64 });
+        return false;
+    }
+    let (focused, element) = probe_focused(pid);
     match (judge_key(&k, &focused, &set), element) {
         (KeyGate::Minimize(window), Some(e)) => {
             ask(window, e, By::Key);

@@ -3122,6 +3122,7 @@ impl Controller {
                     .collect();
                 self.keep_quit_windows(pid, now);
                 enhanced_ui::gone(pid);
+                super::menu_read::forget(pid);
                 self.front_after_quit(ob, &left);
             }
             WinEvent::AppActivated(pid, fired) => self.on_activated(ob, pid, fired, at, now),
@@ -3518,9 +3519,14 @@ impl Controller {
     /// with their tracked frames: the model's shown stage windows
     /// ([`Model::minimizable_windows`]), none held behind a transition's snapshots or on a
     /// screen showing a full-screen app; none at all with `[windows] minimize_to_strip` off,
-    /// no stage change possible or an overview showing. Cheap (no Accessibility call); after
-    /// every batch, every move and every tick.
+    /// no stage change possible or an overview showing; and the apps whose menu bar gives ⌘M
+    /// to an item that is not their Minimize ([`super::menu_read`]). Tells a menu read under
+    /// way whether something moves. Cheap (no Accessibility call); after every batch, every move
+    /// and every tick.
     fn publish_minimizable(&self, ob: &Observer) {
+        if super::menu_read::reading() {
+            super::menu_read::hold(!self.menu_read_quiet());
+        }
         let Some(m) = &self.model else {
             super::minimize_tap::publish(Minimizable::default());
             return;
@@ -3536,7 +3542,38 @@ impl Controller {
             HashMap::new()
         };
         let dock = self.dock_bar.as_ref().map(|(_, b)| b.clone()).unwrap_or_default();
-        super::minimize_tap::publish(Minimizable { on, windows, dock });
+        let keep_key = if on { super::menu_read::keep_their_key() } else { BTreeSet::new() };
+        super::minimize_tap::publish(Minimizable { on, windows, dock, keep_key });
+    }
+
+    /// Whether nothing moves now, so an app's menu bar may be read ([`super::menu_read`]): the
+    /// stages arranged, no switch or landing under way, no drag, no press, the mouse button
+    /// up, no stage change frozen.
+    fn menu_read_quiet(&self) -> bool {
+        self.model.is_some()
+            && !self.frozen()
+            && self.phase.switching().is_none()
+            && self.pending.is_none()
+            && self.landing_focus.is_none()
+            && self.drag.is_none()
+            && self.press.is_none()
+            && self.focus_after_press.is_none()
+            && !input::left_button_down()
+    }
+
+    /// The menu read's turn at the tick: the frontmost app, when this thread observes it, has
+    /// its menu bar looked at once its activation settled and nothing moves
+    /// ([`super::menu_read::step`]). The app in front when Stage Manager started, never
+    /// activated since, counts as activated at the first tick with the stages arranged. At
+    /// rest (nothing due) nothing is asked, not even which app is in front; with
+    /// `[windows] minimize_to_strip` off, no menu bar is read.
+    fn menu_read_step(&self, ob: &Observer) {
+        if self.model.is_none() || !self.store.config().windows.minimize_to_strip || !super::menu_read::wants_front() {
+            return;
+        }
+        let front = super::apps::frontmost_pid().filter(|p| ob.observes(*p));
+        super::menu_read::seed(front);
+        super::menu_read::step(front, self.menu_read_quiet());
     }
 
     /// A window un-minimized on its way to the strip ([`Self::on_minimized`]) is down: AppKit
@@ -6616,6 +6653,7 @@ impl Controller {
         let now = clock::now();
         self.slide_watch_step(now);
         self.publish_minimizable(ob);
+        self.menu_read_step(ob);
         if let Some(s) = self.phase.switching().filter(|s| s.overdue(now)) {
             tracing::warn!(id = s.id, max_ms = s.max.as_millis() as u64, "the strip never unveiled a transition's windows; they come back now");
             self.land_pending(ob, Landing::Backstop);
@@ -6783,6 +6821,7 @@ impl Controller {
             (self.fresh_waiting(), "a new window"),
             (self.ax_sees_nothing(), "Accessibility lists no window"),
             (self.screens.values().any(|w| w.waits(now)), "another screen's checks"),
+            (self.model.is_some() && super::menu_read::waiting(), "an app's menu bar is to be read"),
         ];
         if let Some((_, why)) = waits.into_iter().find(|(w, _)| *w) {
             return Some(why);
@@ -7388,6 +7427,8 @@ impl Controller {
         state["slivers"] = self.status_slivers();
         // What the app asked of macOS since the launch (round idle-subsystems).
         state["costs"] = super::costs::status();
+        // What each app's ⌘M was read as from its menu bar (round cmd-m).
+        state["menu_keys"] = super::menu_read::status();
         // Dock clicks and ⌘Tab releases watched for a Desktop slide (the Spaces engine), by `via`.
         state["slide_watch"] = self.slide_watch_json();
         // Accessibility lists no window for the session (round ax-blind), since (Unix s).

@@ -36,6 +36,7 @@ pub(crate) mod margin;
 pub mod logout_watch;
 pub mod look_watch;
 pub(crate) mod minimize;
+pub mod minimize_menu;
 pub mod minimize_press;
 pub mod notice_trust;
 pub(crate) mod mission_close;

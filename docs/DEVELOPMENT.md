@@ -380,7 +380,9 @@ STAGE_MANAGER_ONLY=dev.eugene.stagemanager.fixture STAGE_MANAGER_NO_PROMPT=1 mak
 ms: `app-active`, `app-inactive`, and per window `key`, `not-key`, `main`, `not-main`,
 `visible`, `not-visible` (`test-stages.sh key-landing` reads them, with no screen capture),
 and each press one of its windows gets: `mouse-down` or `right-mouse-down`, the window and
-the click count (`test-stages.sh click-in-switch`).
+the click count (`test-stages.sh click-in-switch`). `--menu standard` gives the fixture a
+standard Window menu (Minimize on ⌘M) and `--menu other` an Image ▸ Adjustments ▸ Curves… on
+⌘M that writes `cmd-m-item` to the events file (`test-stages.sh cmd-m-menu`).
 Every option is listed at the top of `scripts/fixture/main.swift`.
 
 ## Environment variables
@@ -411,6 +413,7 @@ The installed app is never started with any of them, so none acts on a user's co
 | `STAGE_MANAGER_ENGINE` | yes, `ONLY` | `spaces`: the Spaces window engine, whatever the config says (`SM_ENGINE` sets it) |
 | `STAGE_MANAGER_PROBE_FAIL` | yes, `ONLY` | `hide` or `show`: that step of the Spaces engine's launch probe is not sent, as on a Mac that refuses it |
 | `STAGE_MANAGER_DEBUG_ACTIVATION_DELAY_MS` | yes, `ONLY` | activation notices reach the WM thread this late (as under load; `test-stages.sh stale`) |
+| `STAGE_MANAGER_DEBUG_MENU_READ_DELAY_MS` | yes, `ONLY` | an app's menu bar is read this much later after its activation: an app "not read yet" for ⌘M (`test-stages.sh cmd-m-menu`) |
 | `STAGE_MANAGER_CAPTURE_SCK` | yes, `ONLY` | every window picture and the desktop's still through ScreenCaptureKit, the window server's own source off (as before 1.9) |
 | `STAGE_MANAGER_STILL_SCK` | yes, `ONLY` | the still of the desktop in the park corner through ScreenCaptureKit alone, the window server's call off (as before round desktop-still; `SM_STILL=sck` sets it) |
 | `STAGE_MANAGER_DESKTOPS_GUESS` | yes, `ONLY` | the window server's Desktops are not read: Desktops by the windows on screen (as 1.9.2 under the Corner engine) |

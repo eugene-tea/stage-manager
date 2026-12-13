@@ -54,6 +54,7 @@ pub(crate) mod launch_scan;
 pub mod logging;
 pub(crate) mod logout_watch;
 pub mod login_item;
+pub(crate) mod menu_read;
 pub(crate) mod minimize_tap;
 pub(crate) mod mission_key_tap;
 pub mod native_settings;
