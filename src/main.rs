@@ -540,13 +540,25 @@ mod app {
         }
     }
 
+    /// The version `ping` answers with: the one this binary was built as. A test build
+    /// (`update-test`) answers with its bundle's version instead, so that a copy relabelled as
+    /// a later release (`scripts/test-update-quit.sh`) answers as that release would; the
+    /// installer helper takes the new version as running only once `ping` says its version.
+    fn ping_version() -> String {
+        #[cfg(feature = "update-test")]
+        if let Some(version) = stage_manager::ui::about::bundle_info("CFBundleShortVersionString") {
+            return version;
+        }
+        env!("CARGO_PKG_VERSION").to_string()
+    }
+
     fn ctl_handler(wm: WmHandle) -> ctl::Handler {
         Arc::new(move |cmd, peer| match cmd {
             Command::Ping => json!({
                 "ok": true,
                 "pong": true,
                 "pid": std::process::id(),
-                "version": env!("CARGO_PKG_VERSION"),
+                "version": ping_version(),
                 // The bundle's build number and the commit it was built from (bundle.sh);
                 // null outside a bundle.
                 "build": stage_manager::ui::about::bundle_info("CFBundleVersion"),

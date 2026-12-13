@@ -2,7 +2,9 @@
 # Live check of an update installed at the user's Quit (the owner's go 11-09), with a local fake
 # release: a test build (--features update-test) of this checkout runs from a scratch folder,
 # and a copy of it relabelled 99.0.0 sits on a local disk image (a locally signed app trusts
-# its own designated requirement in test builds; STAGE_MANAGER_UPDATE_DMG).
+# its own designated requirement in test builds; STAGE_MANAGER_UPDATE_DMG). A test build
+# answers `ctl ping` with its bundle's version, so the relabelled copy answers 99.0.0 as a
+# real release answers its own: the helper of step 4 takes nothing else as the new version.
 #
 #   1. The update is readied as an automatic install, then `ctl quit` (not the user's Quit):
 #      nothing is installed, no helper starts, the staged copy is left behind.
@@ -20,7 +22,9 @@
 # login item; never touches ~/Applications, the dev copy or the installed app. Refuses to run
 # beside a running Stage Manager. Needs the local signing identity (scripts/make-cert.sh).
 # An automatic install also goes by itself once the Mac had no input for 120 s: run it while
-# at the Mac (step 1 says so if that happened).
+# at the Mac (step 1 says so if that happened). macOS shows its own Accessibility request for
+# the test copy (the local identity was never given access, and the copy asks for none): the
+# test needs no access, and the request can be left alone or denied.
 #
 # SM_OLD_BIN=<binary> (off by default): the copy that runs, and updates itself with its own
 # updater and helper, is bundled from that binary (a test build of an older checkout, built

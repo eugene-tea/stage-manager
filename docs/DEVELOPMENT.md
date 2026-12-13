@@ -280,9 +280,14 @@ nothing, the next launch keeps the left-behind copy and owes an early check, and
 menu's Quit (`ctl debug-menu-quit`) installs 99.0.0 without reopening it. A fourth step puts
 the old version back and installs as Install and Relaunch does (`ctl debug-update` without
 `STAGE_MANAGER_UPDATE_AUTO`): the helper opens 99.0.0 and waits for its `ctl ping` answer,
-nothing is rolled back and no note is left. It manages no app and refuses to run beside a
-running Stage Manager; run it while at the Mac (an automatic install goes by itself after
-120 s with no input). `SM_OLD_BIN=<binary>` bundles the copy that runs from an older
+nothing is rolled back and no note is left (a test build answers `ping` with its bundle's
+version, so the relabelled copy answers 99.0.0; a copy that answers another version is
+taken as not started, stopped after 45 s, and the old version comes back with a note). It
+manages no app and refuses to run beside a running Stage Manager; run it while at the Mac
+(an automatic install goes by itself after 120 s with no input). macOS shows its own
+Accessibility request for the test copy, which is signed with the local identity and was
+never given access: the test needs none, and the request can be left alone or denied.
+`SM_OLD_BIN=<binary>` bundles the copy that runs from an older
 checkout's test build (`--features update-test`) while the fake release stays this
 checkout's: an old version's own updater and helper installing a new one, as an installed
 release does. `SM_KEEP_LOGS=<dir>` copies the scratch home's logs, the helper's note if any
