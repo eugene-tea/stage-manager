@@ -110,11 +110,6 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   `[patch.crates-io]` outside git) and its `Cargo.lock` names 0.2.0 with no registry source:
   not for `dev` before the crate is published. Then remove the patch, `cargo update -p
   mac-app-updater`, and compare the registry's source with the copy built here (`diff -r`).
-- **Two failure texts hang on the crate's log details.** A disk image refused for its own
-  signature and the copy refused on its second check say what 1.10.2 said only because
-  `update_words` knows the crate's `detail` for each (0.2.0's words); a crate that changes
-  them gets the refused app's words instead. A value in the crate that says what was
-  refused (the disk image, the app on it, the copy) would end that.
 - **Download after a refused update.** The failure alert offers Download for every cause;
   another app on the crate offers only OK when the update was refused (the release page has
   the same file). Undecided for Stage Manager.

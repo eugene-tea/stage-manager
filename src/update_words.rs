@@ -9,24 +9,16 @@
 //!
 //! What the crate gives for the log (a failure's `detail` and what it prints, a note's
 //! `detail`) stays in the log, except where 1.10.2 showed the same words: the reason of a
-//! failed download, and the reason in parentheses of a note.
+//! failed download, and the reason in parentheses of a note. Why an update was refused is
+//! said here for each reason ([`rejection_words`]), never by what the crate prints for it.
 
 use mac_app_updater::install::{Refusal, Rejection};
 use mac_app_updater::release::{self, Release, Version};
-use mac_app_updater::updater::{Cause, Failure, Left, Note};
+use mac_app_updater::updater::{Cause, Failure, Left, Note, Refused};
 
 /// What the offer says installing does, after "… you have X.", when this copy can replace
 /// itself (Install and Relaunch).
 pub const INSTALL_SENTENCE: &str = "Your windows come back first; then the new version opens in their place.";
-
-/// The `detail` the crate (0.2) gives a disk image refused for its own signature. 1.10.2
-/// said "the disk image is not signed by us: …" there, where a refused app says "its code
-/// signature …"; the cause alone does not tell the two apart.
-const DETAIL_DISK_IMAGE_SIGNATURE: &str = "the disk image's own signature";
-
-/// The `detail` the crate (0.2) gives the copy put beside the installed app when it is
-/// refused on its second check. 1.10.2 said "the copy did not verify: …" there.
-const DETAIL_STAGED_COPY: &str = "the copy beside the installed app";
 
 /// The offer of `release` to a person who has `current`: its title and text. `refusal` is
 /// why this copy cannot replace itself (the offer is then Download), or `None` (Install and
@@ -74,18 +66,33 @@ pub fn manual_title(version: &Version) -> String {
     format!("Install Stage Manager {version} from the disk image")
 }
 
+/// Why an update was refused, in the words 1.10.2 showed for each reason. (What the crate
+/// prints for a [`Rejection`] is for the log, and may change without the alert changing.)
+pub fn rejection_words(why: &Rejection) -> String {
+    match why {
+        Rejection::Signature(e) => format!("its code signature is not valid or not ours: {e}"),
+        Rejection::BundleId(id) => format!("it is another app ({id:?})"),
+        Rejection::NotDeveloperId => "it is not signed with a Developer ID".into(),
+        Rejection::Team(team) => format!("it is signed by another developer team ({team:?})"),
+        Rejection::NotNotarized(said) => format!("Gatekeeper did not accept it as notarized ({said:?})"),
+        Rejection::NoVersion => "it has no version".into(),
+        Rejection::PreRelease(v) => format!("its version {v} is a pre-release"),
+        Rejection::NotNewer(v) => format!("its version {v} is not newer than this one"),
+    }
+}
+
 /// What failed, as 1.10.2 said it before "Nothing was changed": a download, a disk image or
 /// something on this Mac in the words the step gave (the `detail`), a refused update by
-/// what it failed. Lower case, as 1.10.2's reasons were; [`failure_text`] makes it a
-/// sentence.
+/// what was refused and what it failed. 1.10.2 said "the disk image is not signed by us: …"
+/// for the disk image's own signature, the plain reason for the app on it, and "the copy
+/// did not verify: …" for the copy put beside the installed app and judged again. Lower
+/// case, as 1.10.2's reasons were; [`failure_text`] makes it a sentence.
 pub fn failure_reason(failure: &Failure) -> String {
     match &failure.cause {
         Cause::Download | Cause::DiskImage | Cause::Local => failure.detail.clone(),
-        Cause::Rejected(why) => match (why, failure.detail.as_str()) {
-            (Rejection::Signature(e), DETAIL_DISK_IMAGE_SIGNATURE) => format!("the disk image is not signed by us: {e}"),
-            (_, DETAIL_STAGED_COPY) => format!("the copy did not verify: {why}"),
-            _ => why.to_string(),
-        },
+        Cause::Rejected { what: Refused::DiskImage, why: Rejection::Signature(e) } => format!("the disk image is not signed by us: {e}"),
+        Cause::Rejected { what: Refused::StagedCopy, why } => format!("the copy did not verify: {}", rejection_words(why)),
+        Cause::Rejected { what: Refused::DiskImage | Refused::App, why } => rejection_words(why),
     }
 }
 
@@ -180,19 +187,41 @@ mod tests {
         assert_eq!(said(Cause::DiskImage, "the disk image has no Stage Manager.app"), "the disk image has no Stage Manager.app");
         assert_eq!(said(Cause::Local, "no folder for the copy"), "no folder for the copy");
         // The app on the disk image, refused: what it failed.
-        assert_eq!(said(Cause::Rejected(Rejection::NotNewer("1.0.0".into())), ""), "its version 1.0.0 is not newer than this one");
-        assert_eq!(said(Cause::Rejected(Rejection::Signature("invalid".into())), ""), "its code signature is not valid or not ours: invalid");
-        // The disk image's own signature, and the copy beside the app checked again.
+        let refused = |what: Refused, why: Rejection| failure_reason(&failure(Cause::Rejected { what, why }, ""));
+        assert_eq!(refused(Refused::App, Rejection::NotNewer("1.0.0".into())), "its version 1.0.0 is not newer than this one");
+        assert_eq!(refused(Refused::App, Rejection::Signature("invalid".into())), "its code signature is not valid or not ours: invalid");
+        // The disk image's own signature, and the copy beside the app judged again.
         assert_eq!(
-            said(Cause::Rejected(Rejection::Signature("code object is not signed at all".into())), DETAIL_DISK_IMAGE_SIGNATURE),
+            refused(Refused::DiskImage, Rejection::Signature("code object is not signed at all".into())),
             "the disk image is not signed by us: code object is not signed at all"
         );
         assert_eq!(
-            said(Cause::Rejected(Rejection::NotNotarized(Some("Notarized Developer ID".into()))), DETAIL_STAGED_COPY),
+            refused(Refused::StagedCopy, Rejection::NotNotarized(Some("Notarized Developer ID".into()))),
             "the copy did not verify: Gatekeeper did not accept it as notarized (Some(\"Notarized Developer ID\"))"
         );
-        // A detail not known here: what the update failed, as for the app on the disk image.
-        assert_eq!(said(Cause::Rejected(Rejection::NoVersion), "something new"), "it has no version");
+        // A disk image refused for anything but its signature (the crate gives none today):
+        // the reason alone. The crate's detail is never read for a refused update.
+        assert_eq!(refused(Refused::DiskImage, Rejection::NoVersion), "it has no version");
+        assert_eq!(
+            failure_reason(&failure(Cause::Rejected { what: Refused::App, why: Rejection::NoVersion }, "a word for the log")),
+            "it has no version"
+        );
+    }
+
+    /// Each reason an update is refused, as 1.10.2 showed it. The words are held here and
+    /// not taken from what the crate prints, which is for the log.
+    #[test]
+    fn every_reason_an_update_is_refused_has_the_apps_own_words() {
+        let said = |why: Rejection| rejection_words(&why);
+        assert_eq!(said(Rejection::Signature("invalid".into())), "its code signature is not valid or not ours: invalid");
+        assert_eq!(said(Rejection::BundleId(Some("com.example.other".into()))), "it is another app (Some(\"com.example.other\"))");
+        assert_eq!(said(Rejection::BundleId(None)), "it is another app (None)");
+        assert_eq!(said(Rejection::NotDeveloperId), "it is not signed with a Developer ID");
+        assert_eq!(said(Rejection::Team(Some("ABCDE12345".into()))), "it is signed by another developer team (Some(\"ABCDE12345\"))");
+        assert_eq!(said(Rejection::NotNotarized(None)), "Gatekeeper did not accept it as notarized (None)");
+        assert_eq!(said(Rejection::NoVersion), "it has no version");
+        assert_eq!(said(Rejection::PreRelease("1.3.0-rc.1".into())), "its version 1.3.0-rc.1 is a pre-release");
+        assert_eq!(said(Rejection::NotNewer("1.0.0".into())), "its version 1.0.0 is not newer than this one");
     }
 
     #[test]

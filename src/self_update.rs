@@ -325,7 +325,7 @@ mod crate_tests {
     use super::*;
     use mac_app_updater::install::{self, HelperArgs, Refusal, Rejection};
     use mac_app_updater::release::{self, Version};
-    use mac_app_updater::updater::{self, Cause, Failure, Left, Note};
+    use mac_app_updater::updater::{self, Cause, Failure, Left, Note, Refused};
     use objc2_foundation::{NSString, NSURL};
 
     use crate::update_words;
@@ -556,10 +556,10 @@ mod crate_tests {
             (failed(Cause::DiskImage, "hdiutil attach failed: corrupt image."), "Hdiutil attach failed: corrupt image."),
             (failed(Cause::Local, "no folder for the copy"), "No folder for the copy."),
             (failed(Cause::Local, "NoOwnSignature(\"codesign failed\")"), "NoOwnSignature(\"codesign failed\")."),
-            (failed(Cause::Rejected(Rejection::Signature("not signed at all".into())), "the disk image's own signature"), "The disk image is not signed by us: not signed at all."),
-            (failed(Cause::Rejected(Rejection::Team(Some("XYZ".into()))), ""), "It is signed by another developer team (Some(\"XYZ\"))."),
-            (failed(Cause::Rejected(Rejection::NotNewer("1.1.0".into())), ""), "Its version 1.1.0 is not newer than this one."),
-            (failed(Cause::Rejected(Rejection::NotDeveloperId), "the copy beside the installed app"), "The copy did not verify: it is not signed with a Developer ID."),
+            (failed(Cause::Rejected { what: Refused::DiskImage, why: Rejection::Signature("not signed at all".into()) }, ""), "The disk image is not signed by us: not signed at all."),
+            (failed(Cause::Rejected { what: Refused::App, why: Rejection::Team(Some("XYZ".into())) }, ""), "It is signed by another developer team (Some(\"XYZ\"))."),
+            (failed(Cause::Rejected { what: Refused::App, why: Rejection::NotNewer("1.1.0".into()) }, ""), "Its version 1.1.0 is not newer than this one."),
+            (failed(Cause::Rejected { what: Refused::StagedCopy, why: Rejection::NotDeveloperId }, ""), "The copy did not verify: it is not signed with a Developer ID."),
         ];
         for (text, why) in cases {
             assert_eq!(text, format!("{why}{tail}"));

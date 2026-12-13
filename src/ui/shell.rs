@@ -1364,7 +1364,7 @@ pub fn turn_off_wait() -> Duration {
 mod tests {
     use super::*;
     use mac_app_updater::install::Rejection;
-    use mac_app_updater::updater::Cause;
+    use mac_app_updater::updater::{Cause, Refused};
 
     /// Round settings-sheet: a click in Settings outranks a menu click, which outranks an
     /// automatic run, when one joins another; only a user's alerts take the focus.
@@ -1518,7 +1518,7 @@ mod tests {
         let local = offer_spec(&r, &old, &Err(Refusal::NotDeveloperId));
         assert_eq!(local.buttons, vec!["Download", "Later", "Skip This Version"], "a copy that cannot replace itself downloads");
         assert!(local.text.contains("can't install updates itself"));
-        let refused = Failure { cause: Cause::Rejected(Rejection::Signature("x.".into())), detail: String::new() };
+        let refused = Failure { cause: Cause::Rejected { what: Refused::App, why: Rejection::Signature("x.".into()) }, detail: String::new() };
         let failed = install_failed_spec(&r, &refused, &old, true);
         assert_eq!(failed.title, "Stage Manager 1.1.0 couldn't be installed");
         assert!(failed.text.starts_with("Its code signature"));
