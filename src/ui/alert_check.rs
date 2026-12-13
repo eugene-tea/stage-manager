@@ -1,5 +1,7 @@
 //! Test runs only (`ctl debug-alert`, `STAGE_MANAGER_TEST=1`): an alert of the app's ordinary
-//! kind ([`super::alert`], free-standing, the app activated) shown on demand, what it shows and
+//! kind ([`super::alert`], free-standing, in front of every app as a notice is, the app not
+//! activated: a test run has nobody whose click would let it to the front) shown on demand,
+//! what it shows and
 //! which button answered it, so a live check can type Return and Escape to it and see the
 //! answer (`scripts/test-stages.sh alert`). The key itself is posted by the ctl thread, to the
 //! app's own pid, only while [`key_window`] says this alert is the key window. With nobody at
@@ -33,7 +35,9 @@ fn spec(two: bool) -> AlertSpec {
         buttons,
         cancel: Some(cancel),
         warning: false,
-        activate: true,
+        // As an automatic notice: ordered in front of every app's windows, so the live
+        // step's press finds it topmost; the press makes it the key window, as a person's does.
+        activate: false,
     }
 }
 
@@ -88,6 +92,6 @@ mod tests {
         assert_eq!((one.buttons.len(), one.cancel), (1, Some(0)), "as the seven one-button alerts");
         let two = spec(true);
         assert_eq!((two.buttons.len(), two.cancel), (2, Some(1)), "as Install and Relaunch, Later");
-        assert!(one.activate && two.activate, "the app activated, so the alert is the key window");
+        assert!(!one.activate && !two.activate, "in front of every app as a notice is; the step's press makes it key");
     }
 }
