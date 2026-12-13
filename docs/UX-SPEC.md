@@ -1077,7 +1077,12 @@ watches with no input) it waits, then counts its 120 s from the end of that.
 An alert that comes from a Settings control (Check for Updates… and the install it leads
 to, a setting that can't be saved, Turn Off, a mode Apple's Stage Manager did not take) is a sheet on the Settings window while it is
 up, as Apple's HIG asks; the menu bar's counts as one from Settings while Settings is
-frontmost. The automatic check's notices and the others stand free, as before.
+frontmost. The automatic check's notices and the others stand free, as before. An alert's
+first button answers Return and its cancel button Escape; an alert with OK alone answers
+both, its OK the default button (Return its key, Escape through a key monitor of the app's
+own). Seen at a Mac 12-13 on "You're up to date": OK drawn as the default button, Return
+and Escape each closing it; until then its only button carried Escape as its key, was drawn
+plain, and Return did nothing.
 
 **Launch at login.** Apple's is part of macOS. Ours registers at its first launch from
 Applications, and Settings can turn that off. It registers as a login item

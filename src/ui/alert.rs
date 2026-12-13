@@ -70,6 +70,11 @@ pub enum Keys {
 /// answers: an only button both (Return as the default, Escape because there is nothing else
 /// to choose); with more, the cancel button Escape, the first (when it is not the cancel one)
 /// Return, the others neither.
+///
+/// No alert here has a destructive button. Should one get a first button marked
+/// `hasDestructiveAction`: AppKit does not let Return answer it even with Return set as its
+/// key (seen in another app's check of the same rule, 12-13, not here), so the rule would
+/// have to give such a button no key.
 pub fn keys(count: usize, cancel: Option<usize>, i: usize) -> Keys {
     if i >= count {
         Keys::Neither

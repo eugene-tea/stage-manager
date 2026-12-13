@@ -104,18 +104,11 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   `STAGE_MANAGER_UPDATE_CURRENT` below it. The crate checks a disk image's signature by the
   copy's trust whatever its source, so a Developer ID copy's proof stays strict (read in the
   source, not run).
-- **Return and Escape on an alert (round alert-return, 12-12): the fix not seen at a Mac
-  yet.** `ui::alert` gives an alert's only button Return as its key and answers Escape for
-  it from a local key monitor; with more buttons the first keeps Return and the cancel
-  button Escape. Unit tests hold the rule. Seen at a Mac on the build before it (12-13,
-  "You're up to date" from the menu): OK drawn as a plain button, Return doing nothing,
-  Escape closing it. To see on a build with it: OK drawn as the default button, Return and
-  Escape each closing it. The live step (`scripts/test-stages.sh alert`: captures off, keys
-  posted to the app's own pid only, a one-button and a two-button alert) has not reached
-  its keys: the item below.
 - **The test alert of a suite run is never on screen; an alert's keys are not checked live.**
-  `scripts/test-stages.sh alert`, run 12-13 with nobody at the Mac (the app started by the
-  suite, captures off, another app's window in front), eight runs: the test alert
+  The keys were seen by hand (UX-SPEC, "Updates"); the live step that would hold them
+  (a one-button and a two-button alert, keys posted to the app's own pid only) has not
+  reached them. `scripts/test-stages.sh alert`, run 12-13 with nobody at the Mac (the app
+  started by the suite, captures off, another app's window in front), eight runs: the test alert
   (`ctl debug-alert`, shown as a notice is, `orderFrontRegardless`) was listed by the window
   server at layer 0 with its frame and not on screen every time, for the 3 s the step
   waits, so its press was refused (another app's window the topmost on screen there) and no
