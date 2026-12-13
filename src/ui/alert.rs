@@ -170,6 +170,25 @@ thread_local! {
     static MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
 }
 
+/// The window numbers of the alerts shown now, for any thread ([`shown_windows`]).
+static SHOWN_WINDOWS: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+/// The window numbers of the app's alerts shown now (any thread): a test's synthetic press
+/// inside one that is topmost there lands on it (`input::path_is_safe`), as an ordinary opaque
+/// window, never read through as the strip's pane is.
+pub fn shown_windows() -> Vec<u32> {
+    SHOWN_WINDOWS.lock().map(|w| w.clone()).unwrap_or_default()
+}
+
+/// Publishes the shown alerts' window numbers (a window gets its number once on screen).
+fn publish() {
+    let numbers: Vec<u32> =
+        SHOWN.with(|s| s.borrow().iter().filter_map(|a| u32::try_from(a.alert.window().windowNumber()).ok().filter(|n| *n > 0)).collect());
+    if let Ok(mut w) = SHOWN_WINDOWS.lock() {
+        *w = numbers;
+    }
+}
+
 /// What an alert says and offers.
 pub struct AlertSpec {
     /// Alerts with the same key replace each other (one update alert at a time).
@@ -367,6 +386,7 @@ pub fn show(mtm: MainThreadMarker, spec: AlertSpec, on_button: impl Fn(usize) + 
     } else {
         window.orderFrontRegardless();
     }
+    publish();
 }
 
 /// Whether `window` carries a sheet of ours.
@@ -395,6 +415,7 @@ pub fn show_sheet(mtm: MainThreadMarker, spec: AlertSpec, parent: &NSWindow, on_
             *list = kept;
             ended
         });
+        publish();
         release_next_turn(ended);
         if let Some(i) = answer {
             on_button(i);
@@ -426,6 +447,7 @@ pub fn show_sheet(mtm: MainThreadMarker, spec: AlertSpec, parent: &NSWindow, on_
         form::bring_to_front(mtm, parent);
     }
     alert.beginSheetModalForWindow_completionHandler(parent, Some(&handler));
+    publish();
 }
 
 /// Closes the alert shown under `key`, if any (a sheet ends with no answer).
@@ -443,6 +465,7 @@ fn drop_where(pred: impl Fn(&Shown) -> bool) {
     if gone.is_empty() {
         return;
     }
+    publish();
     for a in &gone {
         match &a.sheet {
             // Outside the list's borrow: the completion handler may run inside the call.
