@@ -12,6 +12,13 @@
 #   scripts/test-stages.sh rest            # the housekeeping rests 2 s under every engine, and a press on
 #                                          # a parked window's sliver is still swallowed through a rest
 #                                          # (round rest-cost; not a default phase; SM_ENGINE=spaces: the rest only)
+#   scripts/test-stages.sh still-rest      # attended runs only (window captures on): the still of
+#                                          # the park corner rests where the wallpaper alone lies
+#                                          # there, and a disk image's icon put in the corner takes
+#                                          # one at once and the 10 s timer back (round
+#                                          # corner-still-pace; not a default phase; needs widgets
+#                                          # hidden: SM_STILL_REST_HIDE_WIDGETS=1 hides them for the
+#                                          # phase and puts the setting back)
 #   scripts/test-stages.sh restore m6      # restore after a restart (simulated new sessions), and
 #                                          # the same-session relaunch
 #   scripts/test-stages.sh m3 safety       # some phases

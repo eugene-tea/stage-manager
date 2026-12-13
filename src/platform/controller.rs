@@ -6013,11 +6013,17 @@ impl Controller {
         if s == self.settings {
             return;
         }
+        let widgets_shown = self.settings.hide_widgets_standard && !s.hide_widgets_standard;
         self.settings = s;
         if let Some(m) = self.model.as_mut() {
             m.set_settings(s);
             self.sync_fit();
             self.present();
+        }
+        // Widgets shown on the desktop again: one may lie in the park corner now, so a still
+        // resting there is taken again at once (round corner-still-pace), not at the next tick.
+        if widgets_shown && self.model.is_some() {
+            self.update_patch();
         }
     }
 

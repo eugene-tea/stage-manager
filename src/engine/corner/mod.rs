@@ -14,6 +14,7 @@ pub mod park;
 pub(crate) mod park_reconcile;
 pub(crate) mod patch_still;
 pub(crate) mod sliver;
+pub(crate) mod still_pace;
 
 use super::geometry::Rect;
 use super::model::{Display, Model, WindowId};

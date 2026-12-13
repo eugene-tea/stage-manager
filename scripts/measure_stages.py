@@ -665,11 +665,15 @@ def scenario_rest():
     if counts:
         m.update({k: v for k, v in counts.items() if k not in m})
         m["patch"] = patch_now(s1)
+        # Round corner-still-pace: the still's timer at the end of the span (its period,
+        # whether at rest, why), and the looks at the corner's desktop-level windows.
+        m["still_pace"] = ((s1 or {}).get("desktop_still") or {}).get("pace")
         say(f"  ticks: {counts.get('ticks_rest')} at rest (every {counts.get('tick_rest_ms')} ms), {counts.get('ticks_brisk')} brisk; "
             f"a minute: {counts.get('window_lists_per_min')} window lists, {counts.get('launch_services_per_min')} LaunchServices lookups, "
             f"{counts.get('desktop_stills_per_min')} stills of the desktop "
-            f"({counts.get('desktop_stills_fast_per_min')} by the window server, {counts.get('desktop_stills_sck_per_min')} asked of ScreenCaptureKit); "
-            f"the patch {m['patch']}")
+            f"({counts.get('desktop_stills_fast_per_min')} by the window server, {counts.get('desktop_stills_sck_per_min')} asked of ScreenCaptureKit), "
+            f"{counts.get('desktop_looks_per_min')} looks at the corner's desktop windows; "
+            f"the still's timer {m['still_pace']}; the patch {m['patch']}")
     return record("rest", m)
 
 

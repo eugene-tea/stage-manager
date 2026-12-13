@@ -1845,6 +1845,32 @@ desktop icon put in the corner (a disk image's) they were the same picture again
 0.0, the worst cell 1 apart), and a double click and a drag on the icon went through the
 patch as before, a new still following the drag.
 
+Round corner-still-pace (12-12, not measured yet) takes that still on the timer only where
+something in the corner can change with no cause the app hears. Every cause it hears takes
+a still of its own: a Desktop's arrival, an icon moved in the corner, a press on the
+desktop, the wallpaper read naming another picture, frame or look, the frame the clock
+predicts, an unlock or a wake. The timer keeps 10 s (30 s through ScreenCaptureKit with no
+icon in the corner) where a Finder icon lies in the corner or the icons are not known; where
+widgets show on the desktop (`StandardHideWidgets` off, macOS's default: how a widget shows
+in the window server's list is not known, and `stage-manager probe-desktop` with a widget in
+the corner settles it); where the wallpaper changes by itself or was not read lately (a
+shuffle, Photos, an aerial, a video, a dynamic picture whose frame follows the time of day
+or the sun: macOS may switch a solar frame minutes after the boundary the clock gives); and
+where anything but the window server's, WindowManager's and Finder's whole-display windows
+and the window server's strip across the display's top edge lies at the desktop's level in
+the block (another app's, or one with a frame of its own). That set is what one Mac listed
+(`stage-manager probe-desktop`, 12-12, macOS 27, widgets hidden, no widget on the desktop,
+one 2560 by 1440 display), front to back: the window server's strip at the top (2560 by 122,
+the menu bar's backdrop), Finder's desktop, WindowManager's layer and the desktop picture
+(the window server's), the last three covering the display.
+Otherwise the wallpaper alone lies there and only a backstop still a minute is taken, one in
+six of the timer's; the block's desktop-level windows are looked at every 10 s meanwhile (a
+window list), and a change there, or anything else that ends the rest, takes a still at
+once. A still at rest stands for the corner up to 75 s old (45 s on the timer), so the
+patch never falls back for its age. The log names the pace once at each change (`the
+timer's pace in the park corner`), `ctl state`'s `desktop_still.pace` gives it, and
+`costs.desktop_looks` counts the looks.
+
 Apple's own Stage Manager at rest, later the same evening (`ENGINES="corner off apple"
 scripts/measure.sh rest`: the app not running, Apple's switched on for the run in its own
 preference and switched back after it, the same four fixture apps opened one after another;

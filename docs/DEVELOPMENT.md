@@ -549,7 +549,7 @@ The probes, the strip demo and the previews below (`probe-spaces`, `probe-shadow
 `make install`, `make dmg` and `make release` build without it, and such a build answers
 each of them with one line and a non-zero exit. The feature adds only the probes' own modules
 and their dispatch, so the live suite tests the product code a release ships.
-`probe-windows`, `probe-screen` and `debug-post-space` are in every build.
+`probe-windows`, `probe-screen`, `probe-desktop` and `debug-post-space` are in every build.
 
 - `stage-manager preview settings|welcome|about|update|… [--dark|--light] [--pane PANE] [--mode MODE] [--png FILE]`
   opens one of the app's windows alone, or draws it to a PNG, without managing anything.
@@ -560,6 +560,11 @@ and their dispatch, so the live suite tests the product code a release ships.
   `--features debug-render`) are described in `src/ui/strip_demo.rs`.
 - `stage-manager probe-windows <bundle-id>…` (or `--all`), `probe-screen` and `probe-patch` print the
   window server's view of apps, of the screen, and what the corner patch would draw.
+- `stage-manager probe-desktop` prints what lies at the desktop's level on screen (each window
+  below layer 0 with its owner's process name, layer and frame, never a title), what a still
+  of each corner would show and whether the corner's timer could rest there, and
+  `StandardHideWidgets`: run with a widget placed in a corner, it shows how a widget lies in
+  the window server's list.
 - `scripts/probe_park.py` measures where macOS leaves a parked window.
 - `scripts/probe_apple.py [dock-front|mission-pick|mission-open|mission-close-key|…-ours|frames-setup]`
   measures Apple's Stage Manager on the fixtures (with `SM_TEST_TOGGLE_APPLE_SM=1`; it restores

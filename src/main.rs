@@ -24,6 +24,11 @@
 //!   windows (never a title), the checks that skip where another app's window is.
 //! - `stage-manager probe-screen` prints the on-screen windows that cover the main display
 //!   (a full-screen app's Space), one JSON line, for test scripts.
+//! - `stage-manager probe-desktop` prints what lies at the desktop's level on screen (each
+//!   window below layer 0: its owner's process name, layer and frame, never a title), what a
+//!   still of each corner would show and whether the corner's timer could rest there, and
+//!   `StandardHideWidgets`, one JSON line: a run with a widget in a corner of the desktop
+//!   settles how a widget shows (`platform::desktop_shot::probe`).
 //! - `stage-manager probe-patch [--out FILE.png] [--rect X,Y,W,H] [--reach PT] [--placement P]` renders what
 //!   the wallpaper corner patch would show over the main display's corner right now (the
 //!   patch's own code path, from the wallpaper's file; no screen capture) to a PNG (default
@@ -86,6 +91,11 @@ fn main() -> ExitCode {
         Some("probe-windows") => app::probe_windows(&args[2..]),
         #[cfg(target_os = "macos")]
         Some("probe-screen") => app::probe_screen(),
+        #[cfg(target_os = "macos")]
+        Some("probe-desktop") => {
+            println!("{}", stage_manager::platform::desktop_shot::probe());
+            ExitCode::SUCCESS
+        }
         #[cfg(all(target_os = "macos", feature = "probes"))]
         Some("probe-patch") => stage_manager::ui::patch_probe::run(&args[2..]),
         #[cfg(all(target_os = "macos", feature = "probes"))]
@@ -114,7 +124,7 @@ fn main() -> ExitCode {
         None => app::run(),
         _ => {
             eprintln!(
-                "usage: stage-manager [ctl <command...> | mark [NOTE...] | log <summary|path> [DATE] | config <check [FILE] | --print-defaults | --explain KEY | --reference> | preview <settings|settings-apple|welcome|welcome-apple|welcome-done|about|update|uptodate> [--dark|--light] [--pane PANE] [--png FILE] | strip-demo | probe-windows [--every MS --for MS [--focus]] <bundle-id>...|--all | probe-screen | probe-patch [--out FILE.png] [--rect X,Y,W,H] | probe-glass --rect X,Y,W,H... | probe-park <fixture-bundle-id> | probe-shadow [--settle MS] [--size W,H] [--only corner|middle] [--profile [--dump DIR] | --compare] [--appearance dark|light|system] [--background GREY] [--corner PT] | probe-icons [--for S] | probe-spaces <read|cycle|hide|transform|affine|place-new|watch|key|dock-click|cleanup> [fixture-bundle-id] [--route bridged|classic] | --version]"
+                "usage: stage-manager [ctl <command...> | mark [NOTE...] | log <summary|path> [DATE] | config <check [FILE] | --print-defaults | --explain KEY | --reference> | preview <settings|settings-apple|welcome|welcome-apple|welcome-done|about|update|uptodate> [--dark|--light] [--pane PANE] [--png FILE] | strip-demo | probe-windows [--every MS --for MS [--focus]] <bundle-id>...|--all | probe-screen | probe-desktop | probe-patch [--out FILE.png] [--rect X,Y,W,H] | probe-glass --rect X,Y,W,H... | probe-park <fixture-bundle-id> | probe-shadow [--settle MS] [--size W,H] [--only corner|middle] [--profile [--dump DIR] | --compare] [--appearance dark|light|system] [--background GREY] [--corner PT] | probe-icons [--for S] | probe-spaces <read|cycle|hide|transform|affine|place-new|watch|key|dock-click|cleanup> [fixture-bundle-id] [--route bridged|classic] | --version]"
             );
             ExitCode::from(2)
         }

@@ -219,10 +219,25 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   - What is left of the 2 %: the app 0.5 %, the window server about 0.7 % for the tick and
     its lists, and the still of the desktop in the park corner about 0.8 % (0.5 % in the
     window server, 0.3 % in the capture service, six stills a minute). Left:
-    - The still's pace: every 10 s while a sliver shows. Each cause the app hears already
-      takes one (an icon, the wallpaper, a click on the desktop, an arrival, a wake); what
-      the timer alone catches is a widget in the corner. A longer rest, or none where no
-      widget can lie there, takes most of the 0.8 %.
+    - The still's pace (round corner-still-pace, `engine/corner/still_pace.rs`): the timer
+      rests to one still a minute where the wallpaper alone lies in the corner and its every
+      change is heard, and keeps 10 s anywhere else (UX-SPEC). Not measured: run
+      `RUNS=3 ENGINES="off corner spaces" scripts/measure.sh rest` on dev and on the round's
+      build the same evening, with widgets hidden on the desktop (`StandardHideWidgets` 1,
+      put back after), or the rest never comes. Not run live: `scripts/test-stages.sh
+      still-rest` (attended; `SM_STILL_REST_HIDE_WIDGETS=1`) and `still` (its pace check
+      now waits for the pace `ctl state` gives).
+    - How a desktop widget shows in the window server's list is not known, so widgets shown
+      on the desktop (macOS's default) keep the timer at 10 s, and the saving is only for a
+      Mac that hides them. One run of `stage-manager probe-desktop` with a widget placed in
+      the park corner settles it: a window of its own at the widget's frame lets the rule
+      rest with widgets shown wherever none meets the block (the list already keeps the timer
+      for such a window); drawn inside one of the whole-display windows, they keep it.
+    - The owner's call: the backstop of 60 s (none at all saves the last sixth of the
+      still's cost; what it covers is something macOS draws in one of the desktop's own
+      windows with no read telling, or a read that missed a change), and whether a picture
+      whose frame follows the time of day may rest once a run shows macOS switching it at
+      the boundary the file names (it keeps the timer now, as a solar one does).
     - Through ScreenCaptureKit (the fallback) a still costs the window server about 1 % for
       each still a minute, most likely for its listing of what can be shared. If the
       listing can be kept between stills (the same desktop windows), the fallback costs
@@ -240,9 +255,10 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
       array's is not documented; the comparison with an icon in the corner says
       (`test-stages.sh still`).
     - A widget in the corner is not known to the app. Through ScreenCaptureKit the still
-      rests 30 s unless Finder's icons lie in the corner or are not known, so a widget
-      there can be 30 s behind in the fallback (10 s through the window server). The
-      owner's call: keep 30 s, or 10 s always and the fallback's cost with it.
+      waits 30 s unless Finder's icons lie in the corner or are not known (or the corner is
+      at rest: a minute, widgets hidden), so a widget there can be 30 s behind in the
+      fallback (10 s through the window server). The owner's call: keep 30 s, or 10 s
+      always and the fallback's cost with it.
     - Each change of the wallpaper's frame, each Desktop arrival with another picture and
       each icon change in the corner proves the call again with one ScreenCaptureKit still
       (as many as before this round, none at rest). If a proof once a launch and a screen
