@@ -12223,6 +12223,17 @@ def phase_alert():
                     break
                 time.sleep(0.2)
             if not check(bool(r.get("ok")), f"alert {which}: debug-click pressed the alert at {at['x']:.0f},{at['y']:.0f} ({r.get('error', 'ok')})"):
+                # What the window server lists of ours where the alert should be: on screen
+                # or not, at which layer (an alert's panel may be held back while the app is
+                # not active).
+                try:
+                    f = x.get("frame") or {}
+                    ours = [w for w in probe(OUR_ID)["windows"]
+                            if abs(w["bounds"]["w"] - f.get("w", -1)) < 2 and abs(w["bounds"]["h"] - f.get("h", -1)) < 2]
+                    say(f"    our windows of the alert's size, as the window server lists them: "
+                        f"{[(w['id'], w['layer'], w.get('onscreen'), fmt(w['bounds'])) for w in ours] or 'none listed'}")
+                except Exception as e:  # noqa: BLE001 - a diagnostic only
+                    say(f"    (the probe of our windows failed: {e!r})")
                 return None
             x = poll(lambda: (lambda y: y if y and (y.get("key_window") or not y.get("open")) else None)(look()), 3) or look() or {}
             if not check(x.get("open") and x.get("answer") is None, f"alert {which}: the press answered nothing (open {x.get('open')}, answer {x.get('answer')})"):
