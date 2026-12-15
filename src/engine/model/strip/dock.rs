@@ -15,6 +15,7 @@
 
 use super::super::{Model, Pid, SpaceId, Stage, StageId, WindowId};
 use super::StripOrder;
+use crate::engine::rules::same_bundle_id;
 
 /// One application item of the Dock, in the Dock's order (left to right; top to bottom for a
 /// Dock on the side).
@@ -97,11 +98,12 @@ impl Model {
         kept.or(ignored)
     }
 
-    /// True when a window's app is one of `[strip] dock_ignore` (by bundle id).
+    /// True when a window's app is one of `[strip] dock_ignore` (by bundle id, whatever the
+    /// case of its letters, as a rule's app).
     fn dock_ignored(&self, id: WindowId) -> bool {
         self.windows.get(&id).is_some_and(|w| {
             let bundle = w.meta.bundle_id.as_str();
-            !bundle.is_empty() && self.options.dock_ignore.iter().any(|b| b == bundle)
+            !bundle.is_empty() && self.options.dock_ignore.iter().any(|b| same_bundle_id(b, bundle))
         })
     }
 

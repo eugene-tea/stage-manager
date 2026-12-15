@@ -362,6 +362,19 @@ fn an_empty_list_lets_every_app_count_as_before_and_a_change_re_sorts() {
     assert!(!e.m.set_dock_ignore(vec![FINDER.into()]), "in place: creation order");
 }
 
+/// `[strip] dock_ignore` names an app whatever the case of its letters, as a rule's `app`.
+#[test]
+fn a_listed_app_in_other_case_counts() {
+    let mut e = Env::new(ActiveCard::Card, 9);
+    e.add(1, 101, RuleAction::Current);
+    e.finder(2, RuleAction::Current);
+    e.add(3, 102, RuleAction::New);
+    e.m.set_dock_order(dock_with_finder(&[102, 101]));
+    assert_eq!(e.ids(), [1, 3], "at the Finder's place (first)");
+    assert!(e.m.set_dock_ignore(vec!["COM.Apple.Finder".into()]), "the Finder is left out");
+    assert_eq!(e.ids(), [3, 1], "at 101's place, after 102");
+}
+
 #[test]
 fn a_stage_of_listed_apps_alone_sits_at_the_leftmost_of_them() {
     let mut e = Env::new(ActiveCard::Card, 9);

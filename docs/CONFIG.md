@@ -18,9 +18,10 @@ stage-manager config --reference           # the table below
 ```
 
 Rules for new windows are `[[rule]]` tables, checked in order; the first match wins. `app` is
-a bundle ID (exact) or `"*"`, and `title` an optional regular expression, matched anywhere in
-the title the window has when it appears (anchor it with `^…$`). `action` and `placement` take
-the same values as `[defaults]` below; a rule that leaves one out uses `[defaults]`:
+a bundle ID (the case of its letters does not matter) or `"*"`, and `title` an optional
+regular expression, matched anywhere in the title the window has when it appears (anchor it
+with `^…$`). `action` and `placement` take the same values as `[defaults]` below; a rule that
+leaves one out uses `[defaults]`:
 
 - `action`: `"native"` (Apple's: the app's stage, or a stage of its own for a newly opened
   app), `"current"` (the stage shown), `"new"` (a new stage, shown), `"stage:<name>"` (that
@@ -35,6 +36,9 @@ title = "^Scratch"
 action = "float"
 placement = "center"
 ```
+
+`config check` notes a rule's `app`, or a `[strip] dock_ignore` entry, that no app on this Mac
+has (a typo, or an app not installed here); the file still loads.
 
 `[animation] speed` multiplies every animation's timing in `[animation]`, `[motion]`, `[cards]`
 and `[drag]`. Their defaults are Apple's, measured.
