@@ -11,8 +11,9 @@
 //!   verified update once the app at `pid` has quit (the app starts it; the crate
 //!   `mac_app_updater` installs it, `self_update` says who the app is to it).
 //! - `stage-manager config check [file] | --print-defaults | --explain <section.key> |
-//!   --reference` validates a file (errors with line numbers), prints the commented default
-//!   config, explains a key, or prints the configuration table of `docs/CONFIG.md`.
+//!   --reference` validates a file (errors with line numbers; a note for a bundle ID no app
+//!   on this Mac has), prints the commented default config, explains a key, or prints the
+//!   configuration table of `docs/CONFIG.md`.
 //! - `stage-manager preview settings|settings-apple|welcome|welcome-apple|welcome-done|about|update|uptodate [--dark|--light]
 //!   [--pane PANE] [--png FILE]` opens one of the app's windows alone (nothing managed, no event monitor,
 //!   no Accessibility, no login item), or renders it to a PNG and exits.

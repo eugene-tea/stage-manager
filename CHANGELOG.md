@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A `[[rule]]`'s `app` and the apps of `[strip] dock_ignore` now match a bundle ID whatever
+  the case of its letters, as macOS does. Before, a rule written `com.example.App` did nothing
+  for an app whose ID is `com.example.app`. `stage-manager config check` also notes a bundle
+  ID that no app on this Mac has; the file still loads.
 - Windows minimized one after another out of the same stage now share one card, and the
   stage comes back whole when that card is clicked. Before, each minimized window got a card
   of its own, and the group had to be put together again by hand. It is on by default;

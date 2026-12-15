@@ -515,9 +515,9 @@ const HEADER: &str = "\
 ";
 
 const RULES_DOC: &str = "\
-# Rules for new windows, checked in order; the first match wins. `app` is a bundle ID
-# (exact) or \"*\"; `title` is an optional regular expression. Leave out `action` or
-# `placement` to use [defaults].
+# Rules for new windows, checked in order; the first match wins. `app` is a bundle ID (the
+# case of its letters does not matter) or \"*\"; `title` is an optional regular expression.
+# Leave out `action` or `placement` to use [defaults].
 #
 # [[rule]]
 # app = \"com.example.chat\"
@@ -649,6 +649,7 @@ pub const LEGACY_DEFAULTS: &[&str] = &[
     include_str!("legacy/default-56.toml"),
     include_str!("legacy/default-57.toml"),
     include_str!("legacy/default-58.toml"),
+    include_str!("legacy/default-59.toml"),
 ];
 
 #[cfg(test)]
