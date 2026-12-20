@@ -230,6 +230,26 @@ one window brings its stage in whole. Option-click is a plain click, as on Apple
 11-09: no app is hidden).
 Clicking a card's app icon brings every window of that app, from all stages.
 
+**A click during a switch.** A press on an arriving window's picture, before the window is
+unveiled under it, lands the switch's windows at once and goes to that window: the press is
+held back (100 ms at most; measured 12-09, the window was in place 11 ms after the press)
+until the window is shown there, then delivered unchanged, so a click, a double click, a
+right click and a drag act on the window as they would have a moment later. A press
+anywhere else (the strip, the Dock, the menu bar, an outgoing window's picture) is
+untouched. Until 12-09 the press went to whatever lay beneath the picture, the desktop: one
+Mac's logs had five such clicks in four days (12-06 to 12-09, each 440 to 660 ms into a
+switch), and each made Finder the active app 100 to 170 ms later; once Finder's stage came
+forward and the next ⌘P printed a file in it. When a press still slips through (secure input
+on, the hold run out), Finder's activation and its window's focus after it switch nothing
+and the keyboard goes back to the window the switch focused; a ⌘-Tab to Finder, a Dock click
+or another click after the press still counts as the user's. Live 12-09 (fixture windows,
+captures off, 24 clicks, 12 under each engine, each 530 to 700 ms into a switch): every
+press was given to the arriving window, its app stayed the active one and its stage in
+front; the window was in place 15 to 33 ms after the press under the Spaces engine and 14
+to 21 ms under the Corner engine, and the press delivered 17 to 35 ms and 17 to 27 ms after
+it was made. Not measured: what Apple's
+Stage Manager does with a click made during its own switch animation.
+
 **Activation.** ⌘-Tab, ⌘⇧-Tab or a Dock click to an app in another stage switches to that
 stage, animated as a card click: the stage you leave shrinks into the strip and the app's
 windows grow from their card. The keyboard goes to the app's window at once. In a stage
@@ -239,12 +259,39 @@ does the same for that window. A stage comes in whole: when one of its windows i
 screen at its place as the switch starts, none grows from the card and the rest shows at
 once with it (a recording, 11-18: under `engine = "spaces"` one window of a Dock-clicked
 stage sat there 145 ms before the other flew in; that window now waits out of sight until
-the switch). A Dock click on the app in front changes nothing, even with its other window in
-another stage: Apple's neither cycles nor brings the other window (measured 11-19,
+the switch). A plain Dock click on the app in front, its window in the stage in front and
+another of its windows in another stage of the same Desktop, brings that stage in front as a
+card click on it would, the app's window there in front with the keyboard (an extra, on:
+`[stages] dock_click_cycles`). The next stage is the app's one on that Desktop in front
+longest ago, so with two stages the clicks flip between them and with more they go round all
+of them. Apple's neither cycles nor brings the other window (measured 11-19,
 `scripts/probe_apple.py dock-front`, a press and a real click, under both "Show windows from
-an application" settings). With its other window on another Desktop, macOS goes to that
-Desktop (the logs of 10-13 and 11-22); under `engine = "spaces"` the window waits on no
-Desktop when its stage is hidden, so its Desktop is arranged at the press. A tab not selected
+an application" settings): with the key off ours changes nothing either. Under "All at Once"
+nothing is gathered: the click goes to the next stage as under "One at a Time", as a card
+click does. A click with ⌘, ⌥ or ⌃, a press held into the Dock's menu or dragged off, a click
+while a switch waits on macOS, an overview shows or the screen is frozen bring nothing; a
+second click while the switch plays lands it and goes on to the next stage, as a second card
+click does. A window of the app on another Desktop comes first: macOS goes to that Desktop
+(the logs of 10-13 and 11-22), and nothing of ours cycles; under `engine = "spaces"` the
+window waits on no Desktop when its stage is hidden, so its Desktop is arranged at the press.
+The owner's report of 12-09 (a browser's two windows in two stages of one Desktop, about 25
+clicks on its Dock item in ten seconds, nothing changed) is what the key is for. An app in
+front with none of its windows in front and a window in a stage of the Desktop shown (Finder
+after a wallpaper click with its window in a card, the desktop revealed, an app left active
+after its window in front closed) would get nothing either: macOS tells no activation of an
+app already active, and under `engine = "spaces"` a window in a stage Space is on no Desktop,
+so macOS has nothing to raise. With the key on, the click brings the stage of the app's
+focused window, else its most recently used stage there (what its activation brings), on
+the screen with the keyboard, as a card click on it would; with the desktop revealed that
+ends the reveal, as a card click does. Not when a pinned window of the app shows there, nor
+when the app's windows in those stages are all minimized (macOS un-minimizes one at the
+click), nor for an app with no window in a stage (macOS sends it a reopen). The answer is the
+press's case: a stage of the app brought in front between the press and the release by a
+notice handled first is not gone round from. Live 12-09 (fixture windows, posted clicks,
+both engines, twice each and once more in each suite): three clicks on the item of an app
+with two stages went to its other stage, back, and to the other again, its window there
+with the keyboard each time; with the desktop revealed one click brought its last stage;
+with the key off a click changed nothing. What Apple's does there is not measured. A tab not selected
 is listed on no Space and does not count as a window whose Desktop is unknown (11-23:
 Terminal in front with three such tabs, ten clicks on its Dock item did nothing).
 Under `engine = "spaces"` a ⌘-Tab or Dock click to an app slow to
@@ -279,8 +326,8 @@ window takes the app's only kept place whatever its title and frame; with severa
 and frame decide as at a restore, and where they cannot tell, nothing is guessed. The stage
 it was in takes it (in front, nothing switches; else that stage comes in front, as an
 activated app's stage does, once); a stage that went with the app's last window is made
-again with its name and number, on the Desktop where the window showed. The window keeps
-the frame its app gives it. Shift held as the app opens and a rule that places its windows
+again with its name and number, on the Desktop it was on (below; in Accessibility mode on
+the Desktop where the window showed). The window keeps the frame its app gives it. Shift held as the app opens and a rule that places its windows
 come first; `[stages] new_apps_join_current` does not (the app is back, not new). The
 finding behind it (the owner's logs, 11-24 to 12-07): two apps joined in one stage parted
 seven times in two weeks, each time within seconds of one of them quitting and opening
@@ -291,6 +338,35 @@ and was opened again 6 s later at a quite different frame. Live 12-07 (fixture w
 later is back in the stage it shared, no stage made, with that stage in front and with it in
 the strip (it comes in front once); with the key off it gets a stage of its own. Not
 measured: what Apple's Stage Manager does with a relaunched app that was in a group.
+A window that was in a stage of another Desktop goes back to that Desktop (Spaces mode,
+round relaunch-desktop; the finding, 12-09: a browser with a window in a stage on each of
+two Desktops, quit and opened again 2 s later from the first; macOS opened both windows
+there, and the second one's stage was made again on the first Desktop, the Desktop it
+lived on keeping nothing of it). macOS opens a relaunched app's windows on the Desktop
+shown; each is given back to its stage on the Desktop that stage is on, as if the app had
+not quit: onto that Desktop when its stage is in front there, hidden in it otherwise (the
+stage still there, else the one of its name there, else made again there in its place),
+and nothing comes in front there. A window held on its way in is never seen on the Desktop
+it opened on; one the hold missed is on screen there from its first frame until it is
+placed (on the bench 0 to 18 ms, up to 94 ms right after Mission Control closed), then
+gone with no motion. The app's activation at its launch is an activation like any other,
+judged once its windows are back: with a window of it in a stage of the Desktop shown,
+that stage is in front and the user stays, whichever window the app made key (when that
+is a window taken to another Desktop, the keyboard goes to its window in front here); with
+none here, macOS is taken to the Desktop of the window the app made key (the app not
+saying: the key window of its most recent stage elsewhere), that stage in front there,
+under macOS's "When switching to an application, switch to a Space with open windows for
+the application"; that setting off, the user stays and nothing here changes. It holds
+while that Desktop is still listed by the window server and on the same screen; otherwise,
+and in Accessibility mode (no public call moves a window to another Desktop), the window's
+stage is made again on the Desktop where it opened, as before. Live 12-09 (fixture windows,
+Spaces mode, two Desktops, once and once more in the suite): an app with a window in a
+stage on each Desktop, quit and opened again from the first; the window server had the
+second window on the other Desktop again and its stage there, the first stayed, both
+windows were held before they showed, and the user stayed on the first Desktop with the
+app's stage there in front. The app with its only window on the other Desktop was run on
+the bench only (both engines, loads 1, 3 and 10). Not measured: what Apple's Stage Manager
+does with a relaunched app whose windows were on two Desktops.
 An app that saved a hidden window's corner place when it quit, and reopens the window there
 within a day, has the window put back where it was before the quit (else centered).
 
@@ -662,6 +738,15 @@ window-server call per Desktop (one at a time they came one by one during the op
 windows over 237 ms, and Mission Control laid them out again at each: a log, 11-19). In
 `"shown"` mode its keyboard shortcut already starts the parks; the windows go onto the
 Desktop once it is listed, and get their frames back unseen when nothing shows within 1.5 s.
+A window parked at the key and still listed at its frame then is not put home with the
+others: on the Desktop at its frame Mission Control would fly it from there, not from its
+card. It follows on its retry, 60 to 90 ms after them (`mission`, 12-02 and 12-09: 64 and
+74 ms, once in a few runs; 12-12, once in eleven runs, on a busy Mac: 114 ms first to last,
+the first home call itself 44 ms and the retry 71 ms after the miss), and Mission Control
+lays the windows out again as it comes. The
+log's `a hidden window tried again went home` line says whether the retry found it listed
+parked with its app asked nothing (the move listed late) or asked its app again, and the
+round's `lent` line counts such windows (`tried_again`, `misses`).
 Apple's starts a hidden stage's window's flight at its strip thumbnail (Bravo at 16,280
 76x109), grows it over about 330 ms and settles it in a column on the left (28,90 188x153);
 the stage in front flies from its own frames (`scripts/probe_apple.py mission-open`, fixtures,
@@ -684,6 +769,28 @@ hidden window showed at its card (0,464 520x424) and was laid out on the left 10
 flies from its card is not measured (the probe's posted key is not heard). After
 a crash with windows out at their cards the guardian brings each back to its frame (its
 parked file names the card parks).
+A window dragged onto another Desktop in Mission Control's bar stays there, and its stage
+follows: when Mission Control closes the window server is asked at once where the windows
+of the Desktops shown are (each shown window, each window put home for it, and under the
+Accessibility engine each hidden one; about 22 µs a window), and one found on another
+Desktop leaves its stage here (or joins that Desktop's stages when it shows), keeps its own
+frame, and is placed there when that Desktop shows, in front when macOS goes there for it.
+A window put home for Mission Control and dragged away is not taken back. For 5 s after
+the close a hide, a take back, a pick's frames and the Spaces engine's check ask the
+window server for the windows they are about to move first, and a focus or an activation
+of a window on a Desktop no screen shows is no pick of a stage here: macOS is going there.
+Found in one Mac's log (12-09, `engine = "spaces"`, two Desktops): a browser window dragged
+to Desktop 2 came back to Desktop 1 at the next switch, a card click 0.6 s after the close
+once and a Dock click 0.9 s after it the next time; the Space check that would have
+followed it waits while Mission Control shows and for a second after. On the bench the
+same came back with a click on the card of its app's other stage at every load, and with
+nothing done at load 10 (the take back 1.5 s after the close came before the Space check);
+under the Accessibility engine it stayed on Desktop 2 before and after. Live 12-09 (fixture
+windows, Spaces mode, two Desktops, twice): a hidden stage's window, then the window in
+front, each put on the other Desktop by the app's test call while Mission Control showed,
+with a card clicked 0.5 s after the close; each was still on the other Desktop 3 s later
+and in no stage of the Desktop left, and joined its stages again once put back. The ask at
+the close took 0.1 to 0.45 ms for three or four windows.
 A Desktop picked inside Mission Control is recognized only once it closes; opened again
 before that, the hidden windows of the Desktop the window server shows are put home all the
 same (11-19 07:56: it lent nothing, the model still on the old Desktop), each onto the
@@ -743,7 +850,8 @@ window cycle.
 **Wallpaper click.** The active stage goes into the strip, and a second click brings it
 back (with "Click wallpaper to reveal desktop: Only in Stage Manager"; with "Always" macOS
 moves the windows aside itself, see the settings above). A double click counts as one click, and Finder becoming active after the click never
-switches stages. The Dock's window spans its whole screen, clear away from its bar: a click
+switches stages. A click on a window's picture while a switch brings it in is no wallpaper
+click, even where the desktop shows beneath the picture ("A click during a switch", above). The Dock's window spans its whole screen, clear away from its bar: a click
 there is on the wallpaper (or the window) below it, and only one on or near the bar (its
 magnified icons included) is the Dock's. So with the screenshot tool's window, which macOS
 leaves over the whole screen for minutes after a screenshot and which lets every click
@@ -943,6 +1051,21 @@ never probes, and is the default (GUIDE, Troubleshooting); `"spaces"` runs the p
 every launch and takes the Spaces way wherever it passes. The two are measured against each
 other in "Window engines measured", below.
 
+**macOS 27.3 turns the Spaces way down (measured 12-20).** On macOS 27.3 the probe fails: the
+trial window does not go into the trial Space, so `"spaces"` runs the park corner there. The
+operations of the Spaces way are handed by AppKit to macOS's window manager process, and on
+27.3 that process turns every one of them down, the ones that only read included (its log:
+"Rejecting bridged window management operation … from … Stage Manager"; none of these on
+27.2). The window server's own calls still make and destroy a Space for the app, but move no
+other app's window into it. Each of these was tried on test windows and left the window on its
+Desktop: the add with its removal, the add to Spaces and the removal from them, the move to a
+Desktop, a Space's owners, a process assigned to a Space, and the compatibility id other
+window managers took up after macOS 14.5 (answered "not implemented"). No way to hide another
+app's window in a Space is known on 27.3. Settings does not offer the Spaces way (1.11):
+Settings → Advanced → Mode shows it only while the config says `engine = "spaces"`, so it can
+be left there, with one line where the probe failed or the engine fell back; no macOS version
+is read. The config key still asks for it, behind the same probe.
+
 **A hidden window its app keeps showing (the park corner).** Apple's hidden windows are out
 of their apps' reach. A parked one is not: an app may move it back where it had it (one
 restoring its saved bounds, one re-centring its window). Such a window is parked again once
@@ -969,7 +1092,12 @@ watches with no input) it waits, then counts its 120 s from the end of that.
 An alert that comes from a Settings control (Check for Updates… and the install it leads
 to, a setting that can't be saved, Turn Off, a mode Apple's Stage Manager did not take) is a sheet on the Settings window while it is
 up, as Apple's HIG asks; the menu bar's counts as one from Settings while Settings is
-frontmost. The automatic check's notices and the others stand free, as before.
+frontmost. The automatic check's notices and the others stand free, as before. An alert's
+first button answers Return and its cancel button Escape; an alert with OK alone answers
+both, its OK the default button (Return its key, Escape through a key monitor of the app's
+own). Seen at a Mac 12-13 on "You're up to date": OK drawn as the default button, Return
+and Escape each closing it; until then its only button carried Escape as its key, was drawn
+plain, and Return did nothing.
 
 **Launch at login.** Apple's is part of macOS. Ours registers at its first launch from
 Applications, and Settings can turn that off. It registers as a login item
@@ -1201,7 +1329,8 @@ A window of a combined card lifts off as that picture from the first move, insid
 too, where Apple's leaves it on the card until the pointer is about 245 pt from the edge
 (Drag and drop, above).
 
-**Minimize** sends the window to the strip as a card of its own, as Apple's does. Apple's,
+**Minimize** sends the window to the strip as a card of its own, as Apple's does (one
+minimized out of a stage after another of its windows joins that one's card: below). Apple's,
 recorded 11-09 on the 5K at 60 fps (the yellow button on a 900×632 window): no genie and
 nothing in the Dock. From the first moving frame the window flies straight into a new card at
 the top of the strip (the other cards slide down one slot), turning and shrinking as a stage
@@ -1220,11 +1349,46 @@ Ours catches the two usual ways before macOS starts its genie, in an event tap
   does nothing, as the button's own.
 - **⌘M** (no other modifier) while the frontmost app's focused window is a managed one with
   an enabled minimize button and a settable `AXMinimized`. Any other window keeps its app's ⌘M.
+  So does an app whose menu bar gives ⌘M to an item that is not its Minimize (an image
+  editor's Curves, an app that passes the key on), as under Apple's, which takes no key at
+  all (`platform::menu_read`, decided in `engine::minimize_menu`). The app's menu bar is
+  read through Accessibility once its activation has settled (0.5 s) and nothing moves:
+  shortcuts, places and identifiers only, never a title. A ⌘M item directly in one of the
+  bar's last three menus and among its first three items (the Window menu comes before
+  Help, and Minimize first in it, in Apple's order and AppKit's), or with an identifier
+  naming minimize, is the app's Minimize; of several ⌘M items the first enabled one in the
+  bar's order counts, as AppKit looks for a key. Where it cannot be told that ⌘M is
+  something else (no item on ⌘M, Minimize on it, a menu bar that does not answer, an app not
+  read yet: the first half second after its first activation) ⌘M goes to the strip as
+  before. An app is read in full once while its menu bar is unchanged; each later activation
+  checks two messages (the bar and its number of menus). Live on fixture menus (12-12 and
+  12-13, `test-stages.sh cmd-m-menu`, both engines, seven runs of 25 checks): an AppKit
+  Window menu's Minimize read as the app's Minimize (`M`, modifiers 0, the place looked
+  at) and its ⌘M sent the window to the strip; with Curves… on ⌘M the key reached the
+  app's item and the window stayed; with the read held back, ⌘M went to the strip and the
+  app's item did not act, and reached the app once the read was done.
 
 The window then leaves as a stage does in a switch: its picture flies from its frame into
 its new card at the top of the strip, the others gliding one slot down; under Reduce Motion
 its picture fades out where it is while the card fades in. In place (`[strip] order`) the
 card takes its own place instead.
+
+**Windows minimized out of one stage share a card** (`[windows] minimize_keeps_group`, on
+by default; `engine::model::minimize_group`). A window minimized out of a stage joins the
+card of the windows minimized out of that same stage before it, behind them, while that card
+is still as those minimizes left it. So a stage whose windows are minimized one after
+another (two chat apps side by side, ⌘M on each) ends as one card, not one per window, and
+shown again it comes back in the order it had, front window first, each window at its own
+frame. The window's picture flies into that card as into a new one, and out of place the card
+takes the top slot again. The card stops taking minimizes when its stage is shown (by any
+way), when a window goes into it or out of it by anything else (a drag, a drop, a send, a new
+window opening there), when it is merged or a card is dropped on it, and once the stage the
+windows came out of holds none (a window that opens later in that stage, empty in front, is
+not of the group). A window of it closing does not end it, and no time does. Nothing of it is
+kept across a restart. The two ways a minimize comes (caught before the genie, heard after
+macOS's) follow the same rule. Not measured: what Apple's does with the second window of a
+group (11-09 recorded one window); `minimize_keeps_group = false` gives every minimized
+window a card of its own, as before.
 
 Everything else is macOS's minimize first: Window → Minimize from the menu bar, a
 double-click on the title bar set to minimize, an app minimizing its own window, ⌥⌘M, an
@@ -1271,6 +1435,7 @@ until used; the rest are off.
 | Card numbers, stage names, an edge tab, a strip above windows | off |
 | Stages come back after a restart or a new login (`[stages] restore_after_restart`) | on |
 | An app that quits and opens again within two minutes goes back to the stages it was in (`[stages] restore_after_relaunch`) | on |
+| A click on the Dock icon of the app in front brings its next stage on the same Desktop, going round them all, or its last stage when none of its windows is in front (`[stages] dock_click_cycles`) | on |
 | A window an app reopens after a restart at under half its saved size gets its saved frame back, once (`[restore] saved_size`) | on |
 | Windows keep their size and place for each set of screens: a screen plugged in or out puts them back where they were the last time the same screens were connected (`[displays] frames_per_setup`) | on |
 | A newly opened app joins the current stage; Shift then gives it a stage of its own (`[stages] new_apps_join_current`) | off |
@@ -1652,6 +1817,26 @@ corner for 121 to 155 ms before the switch's cover (37 ms with the timer; the ch
 Corner engine and 0.39 % under Spaces, with 150 against 63 window lists a minute and about
 300 LaunchServices lookups a minute under both.
 
+Measured again on 12-20 (macOS 27.3, an Apple silicon Mac, nobody at it, the Corner engine
+alone: the Spaces way does not run there; window pictures on, two sets of three runs, each the
+median with the range in brackets; `scripts/measure.sh`, the first set with the desktop's
+widgets hidden, the second with them shown). In both sets the corner's still stayed on its
+10 s timer, 6 a minute, because a Finder icon lay in the corner ("a desktop icon lies in the
+corner"), so the widgets setting did not change its pace: the sets differ in the window
+server's share, which varied most in the second (3.40 to 6.08). The still at rest (no icon in
+the corner, widgets hidden, a wallpaper that does not change by itself) was not measured. The
+app's CPU time is about 315 ms a minute.
+
+| | first set | second set |
+|---|---|---|
+| App CPU at rest | 0.52 (0.52-0.53) | 0.53 (0.52-0.53) |
+| Screen-capture service (replayd) CPU at rest | 0.23 (0.23-0.23) | 0.23 (0.23-0.27) |
+| Window server CPU at rest, app quit | 2.81 (2.71-4.01) | 2.80 (2.78-5.54) |
+| Window server CPU at rest, corner | 3.46 (3.45-3.55) | 3.95 (3.40-6.08) |
+| App wake-ups a second at rest | 3.8 | 3.8 |
+| Window lists a minute at rest | 76 | 75 |
+| With the system's share | about 1.4 | about 1.9 |
+
 Where the app's own time at rest goes, from the `sample` profiles of those runs (the mean
 of three, ms of work in 60 s; 390 under the Corner engine, 217 under Spaces):
 
@@ -1737,6 +1922,53 @@ call and 28 to 29 ms by ScreenCaptureKit, and at rest the next still listed noth
 desktop icon put in the corner (a disk image's) they were the same picture again (a mean of
 0.0, the worst cell 1 apart), and a double click and a drag on the icon went through the
 patch as before, a new still following the drag.
+
+Round corner-still-pace (12-12, not measured yet) takes that still on the timer only where
+something in the corner can change with no cause the app hears. Every cause it hears takes
+a still of its own: a Desktop's arrival, an icon moved in the corner, a press on the
+desktop, the wallpaper read naming another picture, frame or look, the frame the clock
+predicts, an unlock or a wake. The timer keeps 10 s (30 s through ScreenCaptureKit with no
+icon in the corner) where a Finder icon lies in the corner or the icons are not known; where
+widgets show on the desktop (`StandardHideWidgets` off, macOS's default: how a widget shows
+in the window server's list is not known, and `stage-manager probe-desktop` with a widget in
+the corner settles it); where the wallpaper changes by itself or was not read lately (a
+shuffle, Photos, an aerial, a video, a dynamic picture whose frame follows the time of day
+or the sun: macOS may switch a solar frame minutes after the boundary the clock gives); and
+where anything but the window server's, WindowManager's and Finder's whole-display windows
+and the window server's strip across the display's top edge lies at the desktop's level in
+the block (another app's, or one with a frame of its own). That set is what one Mac listed
+(`stage-manager probe-desktop`, 12-12, macOS 27, widgets hidden, no widget on the desktop,
+one 2560 by 1440 display), front to back: the window server's strip at the top (2560 by 122,
+the menu bar's backdrop), Finder's desktop, WindowManager's layer and the desktop picture
+(the window server's), the last three covering the display.
+Otherwise the wallpaper alone lies there and only a backstop still a minute is taken, one in
+six of the timer's; the block's desktop-level windows are looked at every 10 s meanwhile (a
+window list), and a change there, or anything else that ends the rest, takes a still at
+once. A still at rest stands for the corner up to 75 s old (45 s on the timer), so the
+patch never falls back for its age. The log names the pace once at each change (`the
+timer's pace in the park corner`), `ctl state`'s `desktop_still.pace` gives it, and
+`costs.desktop_looks` counts the looks.
+
+The two engines at rest without the still, on a quiet Mac (12-13, at night with nothing
+else at work; `SM_CAPTURE=0 RUNS=5 ENGINES="off corner spaces" scripts/measure.sh rest`,
+so no still is taken and the patch is drawn from the wallpaper's file; a 2560 by 1440
+display, four stages, 60 s untouched, five runs of each in turn, the median with the range
+in brackets):
+
+| | off | corner | spaces |
+|---|---|---|---|
+| App CPU at rest, % | | 0.43 (0.42-0.44) | 0.43 (0.42-0.43) |
+| App wake-ups a second at rest | | 3.7 (3.7-3.8) | 3.7 (3.7-3.8) |
+| Window server CPU at rest, % | 4.55 (4.51-8.81) | 4.78 (4.68-5.64) | 4.63 (4.58-4.76) |
+| Window lists a minute | | 72 | 72 |
+| Wallpaper reads a minute | | 42 | 23 |
+
+One run of "off" (8.81) and one of the corner (5.64) had other work in them. Without the
+still the engines cost the same: the app 0.43 % of a core under each, the window server 0.1
+to 0.2 % above its own load under each, where 11-25 read 0.7 % for the tick and its lists
+under the Corner engine (most likely other work in those runs: other apps were open). The
+corner patch's own read of the wallpaper (19 reads a minute more) costs nothing that shows.
+So what the Corner engine adds at rest is the still alone.
 
 Apple's own Stage Manager at rest, later the same evening (`ENGINES="corner off apple"
 scripts/measure.sh rest`: the app not running, Apple's switched on for the run in its own
@@ -1879,10 +2111,13 @@ What a person sees change, under both engines:
 - A Desktop change with no notice is followed within a fast tick with the window server's
   notices, within a second without (before: after two looks a second apart, and the
   activation during the slide could pull macOS back).
-- A window moved to another Desktop in Mission Control leaves its stage at once with the
-  window server's notices, at the next look without (before: after two looks a second
-  apart); one set to show on all Desktops is shown with every stage from the first Desktop
+- A window moved to another Desktop in Mission Control leaves its stage as Mission Control
+  closes (round mc-desktop-move: the window server asked at the close; before, at the first
+  look a second after it, and a switch in between took it back); one set to show on all Desktops is shown with every stage from the first Desktop
   change (before: from the third, in a stage of its own on each Desktop until then).
+- A window of an app opened again within two minutes of its quit goes back to the Desktop
+  its stage is on (the Spaces engine: "Windows" above; the one move of ours across
+  Desktops).
 - With several screens, a Desktop change on one screen leaves the others' stages alone.
 - After a Desktop arrives, a new window, a window moved here and a hidden window out of its
   stage are dealt with at once; before, nothing was inferred for a second.
@@ -1930,10 +2165,8 @@ screen's Desktop at once.
   (an inactive window's smaller shadow meanwhile; a recording, 11-18, at 60 fps: 12 %
   lighter beside its edge, out to 45 pt). A switch that an app's activation starts (⌘Tab,
   the Dock) has the app active already.
-- In the Spaces mode, a hidden stage's window dragged to another Desktop inside Mission
-  Control goes back into its stage when Mission Control closes; in the default mode it
-  moves. Opened by a gesture, a hot corner or the Dock, Mission Control gets the hidden
-  stages' windows up to two seconds late (found at the tick, 2 s at rest: they appear in its
+- In the Spaces mode, opened by a gesture, a hot corner or the Dock, Mission Control gets
+  the hidden stages' windows up to two seconds late (found at the tick, 2 s at rest: they appear in its
   layout with no motion, 11-20 07:49:14; the log's `found_within_ms` says how late it may have
   been found), and an app's hidden dialogs and panels are not shown there. Found during its
   opening, it flies them in from their cards at their own size, where Apple's grows each out
@@ -1958,6 +2191,10 @@ screen's Desktop at once.
 - New windows are matched to rules by the title they have when they appear.
 - Windows of a relaunched app are matched to their stages by title and frame; two of one
   app with the same title and no telling frame stay in view rather than guess.
+- In Accessibility mode a window of an app opened again stays on the Desktop where macOS
+  opened it, in a stage made for it there, when its stage was on another Desktop: no public
+  call moves a window to another Desktop. In Spaces mode it goes back, but not to a
+  Desktop of another screen.
 - With "Click wallpaper: Always" (macOS's default), a wallpaper click moves every window
   aside as macOS does outside Stage Manager, where Apple's puts the stage into the strip and
   the strip stays (recorded 11-09). Only "Only in Stage Manager" gives the click to Stage

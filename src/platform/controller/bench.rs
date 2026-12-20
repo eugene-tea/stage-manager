@@ -51,13 +51,17 @@ use crate::ui::strip_model::StripEvent;
 
 mod ahead;
 mod causes;
+mod click_in_switch;
 mod corner_screens;
 mod desktops;
+mod dock_cycle;
 mod guessed;
 mod kept_out;
 mod looks;
+mod mc_moves;
 mod reads;
 mod reconcile;
+mod relaunch_desktop;
 mod rest;
 mod screens;
 mod scenarios;
@@ -432,6 +436,28 @@ impl Bench {
         self.desk(|d| d.press(p));
     }
 
+    /// A press at `p` on an arriving window's picture, held by the switch-press tap
+    /// (`platform/switch_press_tap.rs`): the tap's question handled as the WM thread handles
+    /// it (`WmCommand::SwitchPress`), then the press itself goes on to what is there now (the
+    /// tap's outcome `went`, as the tap keeps it; the desk lists a window where it was set at
+    /// once, so the press goes on right after the landing).
+    pub(super) fn tap_press(&mut self, p: Point, went: crate::engine::switch_press::Went) {
+        use crate::engine::switch_press::{Button, Outcome};
+        use crate::platform::switch_press_tap::{self, Caught};
+        let heard = clock::now();
+        let caught = Caught { seq: switch_press_tap::next_seq(), at: p, button: Button::Left, clicks: 1, heard };
+        self.note(format!("switch-press tap holds a press at {:.0},{:.0}", p.x, p.y));
+        self.pace.stir(heard);
+        fake::handling(true);
+        self.c.switch_press(&mut self.ob, caught);
+        self.pump();
+        fake::handling(false);
+        self.after();
+        let landed = clock::now().saturating_duration_since(heard);
+        switch_press_tap::record(caught.seq, Outcome { went, to_landing: Some(landed), to_delivery: landed });
+        self.press(p);
+    }
+
     /// The left button let go where the pointer is.
     pub(super) fn release(&mut self) {
         self.desk(|d| d.release());
@@ -643,8 +669,8 @@ impl Bench {
 
     /// The button let go on the Dock item pressed: the click; macOS activates the app, every
     /// window of it forward, and slides to its Desktop when its windows are all on another;
-    /// for the app in front already it goes to another Desktop holding a window of it
-    /// ([`fake::Desk::dock_click`]).
+    /// for the app in front already it goes to another Desktop holding a window of it, and
+    /// with none it tells nothing ([`fake::Desk::dock_click`]).
     pub(super) fn dock_release(&mut self, pid: i32) {
         self.input(InputKind::MouseUp, None, |_| {});
         self.desk(|d| d.dock_click(pid));
@@ -725,6 +751,25 @@ impl Bench {
             d.make_key(window, fake::delays::FOCUS);
             d.post(0.0, Notice::Step(fake::Step::Activation { pid, raise_all: false }));
             d.mission_closes();
+        });
+    }
+
+    /// In Mission Control, the user drags `window` onto Desktop `to` in its bar: the press
+    /// (the key tap hears it while armed), 400 ms of drag with the button down, the drop
+    /// ([`fake::Desk::mission_drags_to_desktop`]). Mission Control stays open.
+    pub(super) fn mission_drag_to_desktop(&mut self, window: u32, to: u64) {
+        self.desk(|d| {
+            d.last_press = Some(clock::now());
+            d.last_click = d.last_press;
+            d.left_down = true;
+            if d.tap_hears && (d.tap_armed || d.tap_keys.is_none()) {
+                d.post(0.0, Notice::Mission(crate::platform::mission_key_tap::Heard::Click));
+            }
+        });
+        self.advance(400);
+        self.desk(|d| {
+            d.mission_drags_to_desktop(window, to);
+            d.left_down = false;
         });
     }
 

@@ -49,6 +49,14 @@ NSWorkspace notifications     persists state.json               ctl socket (test
   hearing of Mission Control and of a Desktop change's end: "The window server's notices",
   with Mission Control's key and the Dock's notice as the public way). No technique is an
   engine's only because its call is private.
+- **Hand-declared calls hold on both architectures.** Every C function and `objc_msgSend`
+  the code declares by hand follows a C signature from a public source (the SDK's headers,
+  CGSInternal, yabai, SketchyBar): a struct passed by value is declared by value (x86_64
+  puts one over 16 bytes on the stack, arm64 passes a pointer to it), integer widths are the
+  header's, and no raw declaration takes or returns `BOOL` as Rust's `bool`. A call whose
+  signature no public source confirms, where the two architectures pass it differently, is
+  not made by the Intel build: the layer takes its other way (today the bridged transform
+  operation; the classic `SLSSpaceSetTransform` lands instead).
 - **Engine is pure Rust** (`src/engine`, `src/config.rs`), unit tested: observations
   in, `Action`s out (`Hide`, `SetFrame`, `Raise`, `Focus`).
 - **Platform layer** (`src/platform`): AX, CGWindowList, ScreenCaptureKit, Carbon hotkeys,
@@ -64,6 +72,20 @@ NSWorkspace notifications     persists state.json               ctl socket (test
 - **UI** (`src/ui`): status item and menu, Settings, a strip panel per screen (CALayer
   cards), the motion overlay (just below floating windows; above everything only while a
   dragged window's card shows).
+- **Updates** are the crate `mac_app_updater` (Stage Manager's update code, made into a
+  crate other apps use too): the check of GitHub's newest release, the download, the proof
+  that the new app is the same developer's, notarized and newer, and the swap by a helper
+  (`stage-manager --update-helper`, started last at quit) that puts the old app back on any
+  failure. Public calls only. `src/self_update.rs` holds the app's side: who the app is to the
+  crate (`APP`, set first in `main`), and when a ready update installs; `src/ui/shell.rs`
+  decides when to check and what to show. The crate words nothing for a person: what
+  happened comes back as values (why this copy cannot replace itself, the cause of a failed
+  download or proof, how the helper left things in its note, written as JSON to
+  `update-result.txt`), and `src/update_words.rs` says each in Stage Manager's words, the
+  texts of 1.10.2 (a note an earlier helper wrote as a sentence is shown whole). Every name
+  an update shares across versions (the bundle, the working folder beside it, the release's
+  disk image, the helper's words, the `ctl ping` answer the helper waits for, the note's
+  file and its JSON) is held to its literal value by `self_update`'s tests.
 - **Threads:** every AX call runs on the WM thread with a 0.25 s timeout; the main thread
   never calls AX. Apps that do not answer yet (a login, the launch's recovery scan) are
   asked on threads of their own, so one busy app holds up no other; so are the parks of
@@ -71,7 +93,12 @@ NSWorkspace notifications     persists state.json               ctl socket (test
   for all within one deadline, then making the window-server calls itself). The minimize tap
   (`platform::minimize_tap`) asks on its own thread too, at 0.1 s a call and only for a press
   near a managed window's title-bar buttons or ⌘M: a minimize caught there goes to the WM
-  thread as a command. Frame writes run with
+  thread as a command. An app's menu bar is read on a thread of its own too
+  (`platform::menu_read`, rules in `engine::minimize_menu`), at 0.1 s a message, once its
+  activation settled and nothing moves (it stops when a switch, a drag or a press begins):
+  in full once per app while its menu bar is unchanged, two messages at each later
+  activation; the apps whose ⌘M is on an item that is not their Minimize go to the tap with
+  the windows it catches on. Frame writes run with
   the app's `AXEnhancedUserInterface` off (`platform::enhanced_ui`), on again after (also at
   quit, panic and SIGABRT). A late activation notice acts only if it fired after our latest
   switch began and its app is still frontmost (`engine::stale_activation`). A handle answering `kAXErrorInvalidUIElement` is looked up
@@ -153,12 +180,30 @@ NSWorkspace notifications     persists state.json               ctl socket (test
   (a system panel, a notification) coming or going with no click, key or notice: the list
   is then up to 2.2 s behind (0.8 s before). `ctl state`'s `slivers` says the list's age
   and whether a press would be judged on it.
+- **A press on a switch's picture** (round click-in-switch; `engine::switch_press`, pure;
+  `platform::switch_press_tap`, `controller/switch_press.rs`): while a switch's arriving
+  windows are held (`pending`), the WM thread publishes them to an active session tap
+  (`switch_press_tap::publish`) whose mask is the three button presses. A press inside a held
+  frame, off our cards, is held in the callback: the tap sends `WmCommand::SwitchPress`, the
+  WM thread lands the windows (`Landing::Click`, as the input monitor's press did) and
+  answers through a mutex and condvar (`switch_press_tap::answer`; it never waits on the
+  tap), the callback reads the window list every 2 ms until an arriving window is listed
+  under the point, then returns the same event: the window server routes it after the
+  session's taps, to the window now there. Its safety rule: **the event is never swallowed
+  or posted, and never held past `HOLD_MAX` (100 ms)**; past it, or with the tap off
+  (refused, secure input), the press goes on as it is, and the cause ledger's net makes the
+  echo of what lay beneath (Finder's first activation and focus, or another app's under the
+  picture) switch nothing and gives the keyboard back to the switch's window
+  (`Causes::pressed_beneath`, `PressEcho`, by order as the desktop echo). The input
+  monitor's word of the press logs one INFO line (`a press on an arriving window during a
+  switch`: where it went, ms to the landing and to the delivery, the button, the clicks).
 - **Idle subsystems** (1.9): what a mode has no use for does not run. The Apple mode and the
   stand-down run no controller of ours (no Dock order, corner upkeep, lock poll or park
   checks); the Apple mode's closed-window sweep runs only on the list its mirror read in
   that tick. The event taps (`platform::tap_switch`) are on only while they have something
   to catch: the inert slivers' while windows are parked with the shield on, the minimize
-  tap's while the WM thread arranges and `minimize_to_strip` holds, Mission Control's key tap
+  tap's while the WM thread arranges and `minimize_to_strip` holds, the switch-press tap's
+  while a switch holds its arriving windows (a fraction of a second), Mission Control's key tap
   while the Spaces engine arranges with `mission_control_stages` not `"off"`, and under every
   engine from ⌘Tab's Tab to the switcher's end. With no strip showing
   cards (hidden, or standing down) the strip lets go of the mouse moves' monitor and the
@@ -492,7 +537,22 @@ the engine's kind; with no listing each of these runs as before, by the windows 
   that shows one Desktop only, and nothing settles after it (`phase::Event::ArrivedRead`).
 - *Where a window went.* At the tick, a window of a Desktop shown that is not on screen, or
   one of another Desktop that is, is asked for its Desktop once (`desk_membership`): on one
-  other, it moved there (`Model::window_on_desk`); on its own or on none, nothing.
+  other, it moved there (`Model::window_on_desk`, through `follow_desk_moves`: a window lent
+  is let go by the engine where it is first, `WindowEngine::let_go_moved`); on its own or on
+  none, nothing. Not while an overview shows nor for its settle after, so a window moved in
+  Mission Control is asked apart (round mc-desktop-move, `platform/controller/desk_moves.rs`,
+  `engine::desk_move`): at its close, at the next step of whoever saw it close (the lends'
+  step, the looks', the Space check, the server notice's look) and before any card click,
+  focus or activation is decided, every standard window of the Desktops shown, shown, lent,
+  or hidden on its Desktop, with no settle; and for `MOVE_WATCH` (5 s) after it, the moves
+  of ours ask the windows they are about to move first: a batch's hides where a hide takes
+  a window off its Desktop (left out of the batch, the model following after it), a take
+  back of a window put home (`mission_control::Fate::Moved`), a pick's frames, and the
+  Spaces engine's check that hides a window again. One controller guard rather than one in
+  the engine's move: the engine's hide takes the model's Desktop over where a window is on
+  purpose (`spill::home_for`: a screen gone), and the controller alone knows Mission Control
+  closed a moment ago. A focus or an activation of a window on a Desktop no screen shows
+  in that time follows the window first, so that it is no pick here.
 - *A window found, an activation.* A new window is placed only when it is on the Desktop the
   model shows (`found_on_desk_shown`); an activation whose app's focused window, unknown to
   the model, is on a Desktop not shown belongs to that Desktop's slide
@@ -541,6 +601,31 @@ a map edit). A held window found out of its stage's Space, on any Desktop, shown
 hidden again from the model's Desktop (`forget_escaped`, then the tick's hide). No clock
 decides any of it: the engine's second record of the last Desktop, the change's 10 s settle
 and the last press (`hide_home`, `MID_CHANGE`) are gone.
+
+**A move of ours across Desktops** (round relaunch-desktop; `engine/relaunch.rs`,
+`platform/controller/relaunch.rs`). One thing moves a window to another Desktop on
+purpose: an app opened again within two minutes of its quit, whose window macOS opened on
+the Desktop shown while its stage is on another (`Model::rejoin_home`). The engine seam
+says whether it can (`WindowEngine::crosses_desktops`: the Spaces engine; the Corner engine
+moves no window through a private call and no public call does this) and the controller
+tells the model which Desktops the window server lists (`Model::set_desktops_to_cross`); the
+model asks nothing of the engine's kind. The move adds no call: a window whose stage is in
+front there goes onto that Desktop with the call a show makes (`WindowEngine::to_desktop`),
+one whose stage is hidden there is hidden by its batch, and the hide takes the model's
+Desktop for it (`spill::home_for`), so it goes into that stage's Space; from the launch
+watch's hold, so it never shows on the Desktop it opened on. **Its safety rule:** it is the
+one case where the model's Desktop is the truth and the window server's is stale, so the
+window is named to the asks of round mc-desktop-move for the length of the move
+(`Controller::relaunch_moving`; without it a hide within 5 s of Mission Control's close was
+refused as the user's move), it is read back from the window server, and when the window
+server does not have the window where the move put it nothing is forced: the mark is gone
+and the Space check follows the window server, as for any window. After it the two agree,
+and the Space check, the shadow and the engine's own check find nothing to correct. The
+launch's activation is then judged by one pure function (`relaunch::judge`: a window here,
+and the user stays; none, and macOS is taken to the key window's Desktop as
+`arrange_for_hidden_focus` takes it for a running app, under macOS's own setting), and for
+a moment the app's own focus notice and its activation asked again arrange nothing by
+themselves.
 
 **A Desktop macOS ended** (the first step of slice 5). At the tick, while the listing
 decides, a Desktop bound to a Space that no screen lists any more, for `spill::ENDED_AFTER`
@@ -696,16 +781,35 @@ a composite or a crop from it.
   the patch and the cover crop it (the crop shares the pixels and the space) and their
   layers match it to the screen, as they do ScreenCaptureKit's. The proof compares in the
   still's own space, so a shift fails it.
-- **Its pace.** Every 10 s with no cause, as before: a widget's content, an icon's preview,
-  label or badge and a selection made from the keyboard change with nothing the app hears,
-  and the call is cheap. Through ScreenCaptureKit the timer rests 30 s where Finder's icons
-  are known and none lies in the corner (the wallpaper's own changes are heard), 10 s
-  otherwise; after an unlock or a wake a still is taken again after the fade and once more
-  10 s later whatever the way.
+- **Its pace** (`engine/corner/still_pace.rs`, round corner-still-pace: one pure rule). Every
+  cause the app hears takes a still of its own; the timer is for what changes with nothing
+  heard: an icon's preview, label or badge, a selection made from the keyboard, a widget's
+  content, a picture that changes by itself, another app's window at the desktop's level.
+  So it keeps 10 s where Finder's icons lie in the corner or are not known, where widgets
+  show on the desktop (`StandardHideWidgets` off: where a widget lies and how it shows in
+  the window server's list are not known), where the wallpaper changes unheard or was not
+  read lately (a shuffle, an aerial, a video, a dynamic picture whose frame follows the
+  clock: `engine::wallpaper::changes_unheard`), and where anything but the desktop's own
+  windows meets the block (each listed below layer 0 must be the window server's,
+  WindowManager's or Finder's and cover the display, or be the window server's strip across
+  the display's top edge, the menu bar's backdrop: one Mac's list, macOS 27, widgets
+  hidden); through ScreenCaptureKit 30 s in
+  those cases with no icon in the corner, as before. Otherwise the wallpaper alone lies
+  there and its every change is heard, and the timer rests to a backstop of 60 s. While only
+  the desktop-level windows decide, they are looked at every 10 s (a window list); a change
+  there, or anything that ends the rest, takes a still at once, and a still may stand for
+  the corner up to its pace and 15 s (45 s on the timer). After an unlock or a wake a still
+  is taken again after the fade and once more 10 s later whatever the way. The pace is
+  logged once at each change; `stage-manager probe-desktop` lists the desktop-level windows
+  and what each corner's still would see (a run with a widget in the corner settles how
+  widgets show).
 - `ctl state`'s `desktop_still`: `route` (the way the kept still came) and `window_server`
   (`call`: works, untried, off or missing; `proven`; the last comparison's `diff`; `why` the
-  last still went the other way). `costs`: `desktop_stills` asked, `desktop_stills_fast`
-  taken by the window server, `desktop_stills_sck` asked of ScreenCaptureKit.
+  last still went the other way); `pace` (`every_s`, `rest`, `why`), `desk` (the last look:
+  how many desktop-level windows in the block, and why something but the desktop's own lies
+  there) and `wallpaper` (why its changes are not all heard). `costs`: `desktop_stills`
+  asked, `desktop_stills_fast` taken by the window server, `desktop_stills_sck` asked of
+  ScreenCaptureKit, `desktop_looks` at the corner's desktop-level windows.
   `STAGE_MANAGER_STILL_SCK` (a test run) forces ScreenCaptureKit; `ctl debug-desktop-still`
   (a test's) takes the corner both ways now and says how far apart they are.
 
@@ -905,6 +1009,21 @@ much on its way; until that Desktop comes (or `DOCK_SWITCH_CAP` passes) nothing 
 arranged on it for the next input (`reconcile::Bound`): its windows are sliding into view,
 and what the next input needs there is asked once it is the one shown.
 
+Where macOS does nothing at all, a click on the item of the app in front with no window of it
+on another Desktop (`Model::dock_gates` refuses: "stay"), the app's next stage on the
+Desktop shown comes in front (`[stages] dock_click_cycles`, on; `controller/dock_cycle.rs`,
+`engine/model/dock_cycle.rs`). The release decides, once, after the press's own path has
+run: `dock_released` notes the click when the app was in front at the press, and the input
+handler judges it right after (a pure gate, `cycle_gate`: no window elsewhere, the key on,
+the app still in front and not hidden, the screen not frozen, no overview, no switch
+playing, nothing waiting on macOS for an earlier input; then the model's target, the app's
+stage of that Desktop in front longest ago; with none of the app's windows in front, the stage
+of its focused window, else its most recent there, the press's case kept so a notice that
+answered the click first is not gone round from). It switches as a card click does
+(`Model::switch_to`, the app's window there made the stage's key first). macOS tells no
+activation for an app already active, and one told anyway finds the app's window in the
+stage in front: nothing switches back.
+
 Mission Control and App Exposé lay out only the windows of the Desktop, so under the Spaces
 engine the same lend is made for every hidden window of the Desktops shown while one of them
 shows (`engine::mission_control` decides when, `platform/controller/mission_control.rs`
@@ -919,7 +1038,9 @@ shortcuts before any app gets the key, so the global input monitor never hears t
 listen-only event tap at the HID level does (`platform::mission_key_tap`, the Accessibility
 permission; it forwards Mission Control's shortcuts and key, while it shows Escape and
 presses, and while ⌘Tab's switcher is up its Escape, ⌘'s release and presses, nothing else). At the close the windows go back into their stage Spaces, but a
-picked window's stage, which the activation's switch shows. An activation just after the
+picked window's stage, which the activation's switch shows, and a window dragged onto
+another Desktop in Mission Control's bar, which stays there, its lend let go where it is
+(asked at the close and before each take back: "Where a window went" above). An activation just after the
 key that closed it, with no click, is no pick (`engine::mission_close`): nothing switches
 and the stage in front's key window is focused again. The engine counts each as lent and parked, so a hide, a show, a
 quit's sweep and the guardian's scan of the park corner bring it back like ⌘Tab's.
@@ -1036,8 +1157,10 @@ guardian runs or the screen is locked.
   match): the app's only entry for its first window whatever its title and frame, else the
   scored matcher (confident takes the entry, low only into the stage shown). The stage still
   there takes the window, else it is made again (name, recency, place among the stages) on
-  the Desktop where the window showed; its frame is the app's, and its stage comes in front
-  as an app's does. Off, or past the two minutes, the app's entries go at its first window.
+  the Desktop it was on when the engine can take the window there ("A move of ours across
+  Desktops" above), else on the Desktop where the window showed; its frame is the app's,
+  and on the Desktop shown its stage comes in front as an app's does. Off, or past the two
+  minutes, the app's entries go at its first window.
 - **One pool after a restart:** Electron apps reopen on the Desktop shown; a confident match
   of another Desktop's entry recreates its stage there. Two Desktops' same-named stages feed
   one stage (`find_named`). Nothing tells the user: macOS moves no window between Desktops.

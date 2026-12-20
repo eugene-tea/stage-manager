@@ -68,6 +68,12 @@ impl Model {
     /// provisional Space first becomes the saved Desktop the window belongs to. A window
     /// another rule places takes its confident match out of the pending ones.
     ///
+    /// A standard window of an app that quit within the last two minutes goes back to the
+    /// stage it was in ([`Model::rejoin`], `[stages] restore_after_relaunch`), on the Desktop
+    /// that stage is on: when that is another than the one shown (and the window can be
+    /// taken there, [`Model::rejoin_home`]) the window is recorded there, hidden with a
+    /// hidden stage, nothing coming in front, and [`Model::take_rejoined`] tells the platform.
+    ///
     /// While the login burst settles after a restart ([`Model::settling`]) no window switches
     /// stages: one whose stage would come forward is parked in it instead (its card shows).
     /// But while the saved active stage is still empty, waiting for its windows, a window
@@ -81,6 +87,7 @@ impl Model {
         obs: &Observation,
     ) -> Vec<Action> {
         let mut actions = Vec::new();
+        self.rejoined = None;
         if let Some(w) = self.windows.get_mut(&meta.id) {
             w.meta.title = meta.title;
             return actions;
@@ -155,6 +162,11 @@ impl Model {
         // for a newly opened app (`[stages] restore_after_relaunch`). Shift held as the app
         // opened keeps its meaning, as a rule's own action does (not `native`).
         let rejoin = if decision.action == RuleAction::Native && !decision.own_stage { self.rejoin(&meta, space) } else { None };
+        // The Desktop its stage is on: the one shown, but for a relaunched app's window whose
+        // stage is on another Desktop ([`Model::rejoin_home`]). There nothing comes in front.
+        let home_space = rejoin.map_or(space, |r| r.space);
+        let across = home_space != space;
+        self.rejoined = rejoin.map(|r| super::Rejoined { window: meta.id, pid: meta.pid, stage: r.stage, space: r.space, crossed: across });
         if decision.action == RuleAction::Native && rejoin.is_none() {
             if self.restore.restoring {
                 // Matched no saved window: Apple's rule (counted for the restore's line).
@@ -182,8 +194,8 @@ impl Model {
             }
             RuleAction::Native => match rejoin {
                 // Back in the stage it was in before its app quit: its stage comes in front as
-                // an app's does (`Join`), no second switch.
-                Some(r) => (Home::Stage(r.stage), r.made, true),
+                // an app's does (`Join`), no second switch. On another Desktop nothing does.
+                Some(r) => (Home::Stage(r.stage), r.made, !across),
                 None => match self.native_target(meta.pid, display) {
                     NativeTarget::Join(s) => (Home::Stage(s), false, true),
                     NativeTarget::Fresh if self.stage_is_empty(active) => (Home::Stage(active), false, false),
@@ -228,15 +240,27 @@ impl Model {
                 restore,
                 parked: false,
                 original: None,
-                space,
+                space: home_space,
                 sticky: false,
             },
         );
         if let Home::Stage(s) = home
             && let Some(stage) = self.stage_mut(s)
         {
-            stage.windows.insert(0, id);
-            stage.key = Some(id);
+            match rejoin.filter(|_| across) {
+                // On a Desktop not shown: its place among its stage's windows as at its
+                // app's quit, the stage's key window only when it was (or none is left).
+                Some(r) => {
+                    stage.windows.insert(r.z.min(stage.windows.len()), id);
+                    if r.key || stage.key.is_none() {
+                        stage.key = Some(id);
+                    }
+                }
+                None => {
+                    stage.windows.insert(0, id);
+                    stage.key = Some(id);
+                }
+            }
         }
         self.fit_window(id);
         let restore = self.windows[&id].restore;
@@ -261,9 +285,9 @@ impl Model {
                 return actions;
             }
             self.park_window(id, &mut actions);
-            self.strip_enter(space, s);
+            self.strip_enter(home_space, s);
             if let Some(slot) = rejoin.and_then(|r| r.slot) {
-                self.back_in_slot(space, s, slot);
+                self.back_in_slot(home_space, s, slot);
             }
         }
         self.normalize_slots();
@@ -481,11 +505,10 @@ impl Model {
     /// `n == count + 1`, else is a no-op for a missing stage. Sending the last window out
     /// leaves the active stage empty.
     pub fn send_window(&mut self, id: WindowId, target: Target, obs: &Observation) -> Vec<Action> {
-        let mut actions = Vec::new();
+        let actions = Vec::new();
         let Some(id) = self.resolve_standard(id) else {
             return actions;
         };
-        let src = self.windows[&id].home;
         let mut space = self.windows[&id].space;
         if !self.is_shown_space(space) && self.windows[&id].sticky {
             // On every Desktop: it is on the one shown too, so it is sent from there (round
@@ -515,6 +538,16 @@ impl Model {
                 None => self.create_stage(space, Some(name)),
             },
         };
+        self.send_into(id, space, dest, false, obs)
+    }
+
+    /// The body of [`Model::send_window`]: standard window `id` of shown Space `space`, with
+    /// its children, into stage `dest` of that Space. `behind` puts it after `dest`'s windows,
+    /// whose key stays (a minimize joining its group's card, [`Model::minimize_joins`]);
+    /// otherwise it goes in front as the key window.
+    fn send_into(&mut self, id: WindowId, space: SpaceId, dest: StageId, behind: bool, obs: &Observation) -> Vec<Action> {
+        let mut actions = Vec::new();
+        let src = self.windows[&id].home;
         let src_display = self.space_display(space);
         if src == Home::Stage(dest) {
             return actions;
@@ -537,8 +570,13 @@ impl Model {
         }
         let dest_display = self.stage(dest).map_or(src_display, |s| s.display);
         if let Some(stage) = self.stage_mut(dest) {
-            stage.windows.insert(0, id);
-            stage.key = Some(id);
+            if behind {
+                stage.windows.push(id);
+                stage.key = stage.key.or(Some(id));
+            } else {
+                stage.windows.insert(0, id);
+                stage.key = Some(id);
+            }
         }
         self.set_home(id, Home::Stage(dest), dest_display);
 
@@ -833,26 +871,38 @@ impl Model {
 
     /// A minimize of a shown window (`[windows] minimize_to_strip`): instead of the Dock, the
     /// window goes to the strip as a stage of its own, as Apple's does; the view does not
-    /// switch. Its card takes the top slot and the other cards move down one, as Apple's
-    /// (recorded 11-09; in place, `[strip] order`, it takes its own place). Caught before
-    /// macOS's genie (the yellow button, ⌘M: [`crate::engine::minimize_press`]) nothing else
-    /// is needed; after it, the platform un-minimizes the window once parked. A no-op for
-    /// pinned, parked or unknown windows.
+    /// switch. With `[windows] minimize_keeps_group` (the default) a window minimized out of
+    /// a stage whose windows were minimized before it goes into their card instead, behind
+    /// them ([`Model::minimize_joins`]). Its card takes the top slot and the other cards move
+    /// down one, as Apple's (recorded 11-09; in place, `[strip] order`, it takes its own
+    /// place). Caught before macOS's genie (the yellow button, ⌘M:
+    /// [`crate::engine::minimize_press`]) nothing else is needed; after it, the platform
+    /// un-minimizes the window once parked. A no-op for pinned, parked or unknown windows.
     pub fn minimize_to_strip(&mut self, id: WindowId, obs: &Observation) -> Vec<Action> {
         let Some(id) = self.resolve_standard(id) else { return Vec::new() };
         let Some(w) = self.windows.get(&id) else { return Vec::new() };
-        if w.parked || w.home == Home::Pinned {
+        let Home::Stage(source) = w.home else { return Vec::new() };
+        if w.parked {
             return Vec::new();
         }
         let space = w.space;
-        let actions = self.send_window(id, Target::New, obs);
+        // A window on every Desktop is sent from the one shown ([`Model::send_window`]): it
+        // never joins a card.
+        let joins = if w.sticky || !self.is_shown_space(space) { None } else { self.minimize_joins(source) };
+        let actions = match joins {
+            Some(card) => self.send_into(id, space, card, true, obs),
+            None => self.send_window(id, Target::New, obs),
+        };
+        let Some(Home::Stage(stage)) = self.windows.get(&id).map(|w| w.home) else { return actions };
         if !self.options.strip.order.in_place()
-            && let Some(Home::Stage(stage)) = self.windows.get(&id).map(|w| w.home)
             && let Some(slots) = self.slots.get_mut(&space)
             && let Some(i) = slots.iter().position(|&s| s == stage)
         {
             let s = slots.remove(i);
             slots.insert(0, s);
+        }
+        if stage != source {
+            self.note_minimized(source, stage);
         }
         actions
     }

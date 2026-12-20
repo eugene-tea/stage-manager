@@ -14,8 +14,9 @@ exactly like Apple's. Everything can be changed in one config file.
 
 ## Install
 
-You need a Mac with Apple silicon (M1 or later) and macOS 14 Sonoma or later. Intel Macs are
-not supported.
+Stage Manager runs on Macs with Apple silicon or Intel, with macOS 14 Sonoma or later. The
+Intel build passes the project's automated tests; the app itself has not yet been tried on an
+Intel Mac.
 
 1. Download `Stage-Manager.dmg` from the
    [latest release](https://github.com/eugene-tea/stage-manager/releases/latest).
@@ -105,6 +106,13 @@ You can switch stages the same ways as with Apple's Stage Manager:
 - Press ⌘-Tab to an app whose windows are in another stage.
 - Click the app in the Dock.
 - Click a card's app icon to bring every window of that app, from all stages.
+
+Clicking the app in front in the Dock brings in its other stage on the same Desktop, and
+each click after that brings the next, round all its stages there. Apple's does nothing on
+that click; `[stages] dock_click_cycles = false` keeps it that way. When none of the app's
+windows is in front (after a click on the wallpaper, say), the click brings in its last
+stage. When the app also has a
+window on another Desktop, macOS goes there instead, as it always does.
 
 The stage you leave takes the card's place in the strip. As with Apple's, the new stage grows
 out of its card a little faster than the old one shrinks into the strip; each way has its own
@@ -262,7 +270,11 @@ minutes of its quit goes back to the stages it was in.
 ### ⌘M and the wallpaper
 
 ⌘M (or the yellow window button) sends a window to the strip as a card of its own, not to
-the Dock.
+the Dock. An app that uses ⌘M for a command of its own, such as Curves in an image editor,
+keeps it. Windows minimized one after another out of the same stage share one card, so the
+stage comes back whole; once that card is shown or changed, the next window minimized gets
+a card of its own again (drop one card onto another to merge them).
+`[windows] minimize_keeps_group = false` gives every minimized window a card of its own.
 
 Clicking the wallpaper shows the desktop and clicking it again brings your stage back. This
 follows macOS's own setting in System Settings → Desktop & Dock → "Click wallpaper to reveal
@@ -358,11 +370,14 @@ Applications and Settings appears. The buttons along its top switch between five
   holding Shift to choose the stage, merging stages by dropping cards, and the strip order
   (Apple's, Keep in Place or Follow the Dock).
 - **Windows:** keeping windows clear of the strip, animation speed, and keyboard shortcuts.
-- **Advanced:** the mode, the way stages are kept: **Accessibility**, **Spaces** or **With
-  Apple's** ([MODES.md](MODES.md) compares them), with a line on what the one chosen does and
-  costs. With Apple's turns Apple's Stage Manager on and follows it; Accessibility and Spaces
-  turn it off if it is on. A new engine applies after a relaunch, and **Relaunch** appears
-  beside it: every window comes back, and Stage Manager opens again. While Apple's Stage
+- **Advanced:** the mode, the way stages are kept: **Accessibility** or **With Apple's**
+  ([MODES.md](MODES.md) compares them), with a line on what the one chosen does and costs.
+  With Apple's turns Apple's Stage Manager on and follows it; Accessibility turns it off if it
+  is on. **Spaces** shows between them only while the config file says `[windows] engine =
+  "spaces"`, so it can be left from here; once another mode is chosen it is no longer offered.
+  Where macOS does not allow it (macOS 27.3 and later), a line under the mode says so and
+  windows are kept the default way. A new engine applies after a relaunch, and **Relaunch**
+  appears beside it: every window comes back, and Stage Manager opens again. While Apple's Stage
   Manager is on and Stage Manager is paused, no mode is selected. Below the mode: the config
   file (open it, or reveal it in Finder), and help for asking an AI assistant to change it.
 
@@ -533,10 +548,12 @@ was, and the next launch checks the corner again.
 
 **Windows flicker or go missing when the stage changes.** With `[windows] engine =
 "accessibility"`, hidden windows always wait in the park corner and macOS's own Spaces are
-never tried; this is the default. `"spaces"` hides each stage in a Space of macOS's own
-instead, wherever a trial at launch shows that it works, and goes back to the park corner
-for the rest of the run if a window is ever not where it was put. The setting is read at
-launch: Stage Manager has to be quit and opened again after it is changed. What each costs: [MODES.md](MODES.md).
+never tried; this is the default. `"spaces"`, set in the config file only, hides each stage
+in a Space of macOS's own instead, wherever a trial at launch shows that it works, and goes
+back to the park corner for the rest of the run if a window is ever not where it was put.
+macOS 27.3 and later do not allow it, so the park corner runs there. The setting is read at
+launch: Stage Manager has to be quit and opened again after it is changed (choosing
+Accessibility in Settings → Advanced writes it). What each costs: [MODES.md](MODES.md).
 
 Some limits to know about:
 

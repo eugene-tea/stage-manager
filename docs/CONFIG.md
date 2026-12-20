@@ -18,9 +18,10 @@ stage-manager config --reference           # the table below
 ```
 
 Rules for new windows are `[[rule]]` tables, checked in order; the first match wins. `app` is
-a bundle ID (exact) or `"*"`, and `title` an optional regular expression, matched anywhere in
-the title the window has when it appears (anchor it with `^…$`). `action` and `placement` take
-the same values as `[defaults]` below; a rule that leaves one out uses `[defaults]`:
+a bundle ID (the case of its letters does not matter) or `"*"`, and `title` an optional
+regular expression, matched anywhere in the title the window has when it appears (anchor it
+with `^…$`). `action` and `placement` take the same values as `[defaults]` below; a rule that
+leaves one out uses `[defaults]`:
 
 - `action`: `"native"` (Apple's: the app's stage, or a stage of its own for a newly opened
   app), `"current"` (the stage shown), `"new"` (a new stage, shown), `"stage:<name>"` (that
@@ -35,6 +36,9 @@ title = "^Scratch"
 action = "float"
 placement = "center"
 ```
+
+`config check` notes a rule's `app`, or a `[strip] dock_ignore` entry, that no app on this Mac
+has (a typo, or an app not installed here); the file still loads.
 
 `[animation] speed` multiplies every animation's timing in `[animation]`, `[motion]`, `[cards]`
 and `[drag]`. Their defaults are Apple's, measured.
@@ -165,13 +169,14 @@ and `[drag]`. Their defaults are Apple's, measured.
 | `windows.fit` | `"off"` | "off", "move", "narrow" | Keep placed windows clear of the strip: "move" right just enough, "narrow" also too-wide ones. Apple: "off". |
 | `windows.fit_margin` | `16.0` | number, 0 to 500 | With fit: room kept between the strip column and the windows. |
 | `windows.minimize_to_strip` | `true` | true or false | Cmd-M (minimize) sends the window to the strip as a card of its own, as Apple does, instead of the Dock. |
+| `windows.minimize_keeps_group` | `true` | true or false | With minimize_to_strip: a window minimized out of a stage joins the card of the windows minimized out of that stage before it, behind them, while that card is unchanged (not shown, no window put in or taken out); false gives every minimized window a card of its own. |
 | `windows.focus_echo_ms` | `700` | whole number, 0 to 10000 | How long after an action of ours on a window or an app a further notice about it still counts as our own doing. The first answer to a focus or a move of ours is told by order, however late. |
 | `windows.park_inside` | `1.0` | number, -10000 to 32 | Points of a parked window asked to stay inside the display's side (0: none; negative: asked beyond it). macOS keeps what it keeps; scripts/probe_park.py measures it. |
 | `windows.park_drop` | `-1.0` | number, -32 to 10000 | How far below the display's bottom edge a parked window's top is asked (-1: one point above it). macOS keeps each app's title strip on screen; scripts/probe_park.py measures it. |
 | `windows.corner_patch` | `true` | true or false | Cover the parked windows' slivers with the desktop under them, so the corner is clean as Apple's: a still of the desktop (wallpaper, icons and widgets as shown) where Screen Recording is allowed, else the desktop picture drawn from its file, which steps aside while it cannot be drawn exactly (videos, aerials, shuffles, Photos; Center and Tile, and Fit with no fill colour) or a desktop icon lies under it. |
 | `windows.corner_patch_reach` | `"auto"` | "auto" or a number, 0 to 400 | How far past a sliver the corner patch reaches, in points, to cover its shadow: "auto" is a parked (inactive) window's shadow, side by side; a number is used on every side. |
 | `windows.inert_slivers` | `true` | true or false | A press on the strip macOS keeps on screen of a parked window (the bottom-right corner) does nothing, as Apple's parked windows cannot be grabbed; false lets it reach the app (its stage comes on release). |
-| `windows.engine` | `"accessibility"` | "accessibility", "spaces" | How a stage's windows are hidden: "accessibility" keeps them in the Accessibility park corner and never tries Spaces; "spaces" puts each hidden stage in a Space of the window server's own where a trial at launch works, with the park corner otherwise and for the rest of a run in which a Space call fails. "accessibility" is the way back if windows go missing or flicker on a switch. Read at launch. |
+| `windows.engine` | `"accessibility"` | "accessibility", "spaces" | How a stage's windows are hidden: "accessibility" keeps them in the Accessibility park corner and never tries Spaces; "spaces" puts each hidden stage in a Space of the window server's own where a trial at launch works, with the park corner otherwise and for the rest of a run in which a Space call fails. "spaces" is set in this file only: Settings shows Spaces mode only while it is set, so it can be left there. macOS 27.3 and later turn the Space calls down, so the trial fails and the park corner runs there. "accessibility" is the way back if windows go missing or flicker on a switch. Read at launch. |
 | `windows.apple_stage_manager_on` | `"pause"` | "pause", "integrate" | What Stage Manager does while Apple's Stage Manager is on: "pause" brings every window back and arranges nothing until Apple's is off; "integrate" follows Apple's stages instead: the stage hotkeys and `ctl switch` switch between them, and Stage Manager shows no strip of its own. With Apple's off, Stage Manager runs its own stages either way. |
 | `windows.mission_control_stages` | `"shown"` | "off", "shown", "key" | With [windows] engine = "spaces": Mission Control and App Exposé show every stage's windows, as Apple's Stage Manager does and as they do with "accessibility". "shown" puts the hidden stages' windows on the Desktop, out of view at the screen's corner, once Mission Control shows, and back into their stages when it closes; "key" already at its keyboard shortcut; "off" leaves them hidden, so Mission Control shows only the stage in front. |
 | `windows.mission_control_key_keeps_stage` | `false` | true or false | Closing Mission Control with its key or Escape keeps the stage in front. Off is Apple's: macOS brings in front the app whose window is under the pointer, and its stage comes in front with it. |
@@ -189,6 +194,7 @@ and `[drag]`. Their defaults are Apple's, measured.
 | `stages.names` | `[]` | list of names | Named stages created at launch in this order (hotkey numbers 1, 2, ...); they stay when empty. |
 | `stages.restore_after_restart` | `true` | true or false | After a restart or a new login, windows go back to the stages and places they had, as their apps reopen them (with macOS's "Reopen windows when logging back in"). Off: saved windows not on screen at launch are forgotten and every app starts in a stage of its own, as Apple's does. Read at launch. |
 | `stages.restore_after_relaunch` | `true` | true or false | An app that quits and opens again within two minutes gets its windows back in the stages they were in. Off: an app opened again gets a stage of its own, as any newly opened app (Apple's). |
+| `stages.dock_click_cycles` | `true` | true or false | A click on the Dock icon of the app in front brings its next stage on the same Desktop in front, the one in front longest ago, so repeated clicks go round every stage holding a window of the app; with none of its windows in front (the desktop revealed, say), its last stage comes. A window of the app on another Desktop comes first: macOS goes there. Off is Apple's: such a click changes nothing. |
 | `stages.new_apps_join_current` | `false` | true or false | A newly opened app's first windows join the current stage; Shift held while opening it ([sugar] shift_brings_here) gives it a stage of its own. Off is Apple's: a newly opened app gets a stage of its own. Rules and a non-native [defaults] action come first; windows going back to their saved stages, and apps opening while stages come back after a launch, keep Apple's rule; an app opened again within two minutes of its quit goes back to its stages ([stages] restore_after_relaunch). |
 | `stages.restore_apple_stages` | `true` | true or false | With [windows] apple_stage_manager_on = "integrate", after a restart or a new login Apple's Stage Manager's stages are put back as they were, once their windows have reopened: a window of each stage brought to the front, the stage's other windows Shift-clicked in from Apple's strip and windows of other stages dragged out of it (the pointer jumps for each and comes back; nothing is posted during a click, typing or a held key). An app's windows stay in one stage under "Show windows from an application: All at Once". Off: Apple's Stage Manager arranges the reopened windows its own way. `ctl apple restore` puts back the stages saved when Stage Manager started following Apple's. |
 | `restore.saved_size` | `true` | true or false | A window its app reopens after a restart at under half its saved size (matched by its title, on the screen it was saved on) gets its saved frame back once, when first shown; moved or resized by you first, it keeps yours. Off: every window keeps the frame its app gives it, as Apple's does. |

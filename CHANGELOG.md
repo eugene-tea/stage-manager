@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.11.0 — 2026-12-20
+
+- Settings no longer offers Spaces mode. macOS 27.3 does not allow the calls it needs, and
+  Stage Manager then keeps windows the default way, as before. `[windows] engine = "spaces"`
+  in the config file still asks for it on a macOS that allows it; while it is set, Settings
+  shows Spaces mode so it can be left there, with a line where macOS does not allow it.
+- Stage Manager is now also built for Intel Macs with macOS 14 or later: the download and the
+  Homebrew cask hold one app for Apple silicon and Intel. The Intel build passes the project's
+  automated tests; the app itself has not yet been tried on an Intel Mac.
+- A `[[rule]]`'s `app` and the apps of `[strip] dock_ignore` now match a bundle ID whatever
+  the case of its letters, as macOS does. Before, a rule written `com.example.App` did nothing
+  for an app whose ID is `com.example.app`. `stage-manager config check` also notes a bundle
+  ID that no app on this Mac has; the file still loads.
+- Windows minimized one after another out of the same stage now share one card, and the
+  stage comes back whole when that card is clicked. Before, each minimized window got a card
+  of its own, and the group had to be put together again by hand. It is on by default;
+  `[windows] minimize_keeps_group = false` gives every minimized window a card of its own.
+- A click on a window that is still flying into place during a stage switch now goes to that
+  window. Before, it went to the desktop beneath: Finder became the active app, and when
+  Finder had a window in a stage, that stage came in front and took the next keystroke.
+- Spaces mode: a window dragged to another Desktop in Mission Control stays there. Before, a
+  card click or a Dock click within a second or two of Mission Control's close brought it
+  back to the Desktop it came from.
+- A click on the Dock icon of the app in front now brings in its other stage on the same
+  Desktop, and repeated clicks go round all its stages there. Before, nothing changed, as
+  in Apple's Stage Manager. A window of the app on another Desktop still takes macOS to
+  that Desktop. With none of the app's windows in front (the desktop revealed, or Finder
+  after a click on the wallpaper), the click brings in its last stage. It is on by default;
+  `[stages] dock_click_cycles = false` turns it off.
+- Spaces mode: an app that quits and opens again within two minutes gets each window back
+  on the Desktop it was on, in the stage it was in there; when none of its windows was on
+  the Desktop shown, macOS goes to its Desktop, as for a running app. Before, such a window
+  stayed on the Desktop where the app opened, in a stage made for it there, as it still
+  does in Accessibility mode.
+- When a downloaded update is refused (its signature is not valid, it is not notarized, it
+  is not newer), the alert says why and offers OK alone. Before, it also offered Download
+  and suggested downloading the new version from GitHub, the same file that was just
+  refused.
+- An alert with a single OK button, such as a refused update's or the note after an update,
+  now closes with Return as well as with Escape. Before, only Escape closed it.
+- ⌘M stays with an app that uses it for a command of its own, such as Curves in an image
+  editor: the command runs and the window stays. Before, the window went to the strip and
+  the app never got the key. In every other app ⌘M still sends the window to the strip.
+
 ## 1.10.2 — 2026-12-07
 
 - An app that quits and opens again within two minutes, such as one that restarts itself

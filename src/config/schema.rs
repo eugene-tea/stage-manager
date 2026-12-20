@@ -380,6 +380,8 @@ pub const KEYS: &[KeyDef] = &[
     k("windows", "fit_margin", f(0.0, 500.0), "16.0", "With fit: room kept between the strip column and the windows."),
     k("windows", "minimize_to_strip", Kind::Bool, "true",
         "Cmd-M (minimize) sends the window to the strip as a card of its own, as Apple does, instead of the Dock."),
+    k("windows", "minimize_keeps_group", Kind::Bool, "true",
+        "With minimize_to_strip: a window minimized out of a stage joins the card of the windows minimized out of that stage before it, behind them, while that card is unchanged (not shown, no window put in or taken out); false gives every minimized window a card of its own."),
     k("windows", "focus_echo_ms", i(0, 10_000), "700",
         "How long after an action of ours on a window or an app a further notice about it still counts as our own doing. The first answer to a focus or a move of ours is told by order, however late."),
     k("windows", "park_inside", f(-10_000.0, 32.0), "1.0",
@@ -395,7 +397,7 @@ pub const KEYS: &[KeyDef] = &[
     KeyDef {
         applies: Applies::Restart,
         ..k("windows", "engine", Kind::Choice(&["accessibility", "spaces"]), "\"accessibility\"",
-            "How a stage's windows are hidden: \"accessibility\" keeps them in the Accessibility park corner and never tries Spaces; \"spaces\" puts each hidden stage in a Space of the window server's own where a trial at launch works, with the park corner otherwise and for the rest of a run in which a Space call fails. \"accessibility\" is the way back if windows go missing or flicker on a switch. Read at launch.")
+            "How a stage's windows are hidden: \"accessibility\" keeps them in the Accessibility park corner and never tries Spaces; \"spaces\" puts each hidden stage in a Space of the window server's own where a trial at launch works, with the park corner otherwise and for the rest of a run in which a Space call fails. \"spaces\" is set in this file only: Settings shows Spaces mode only while it is set, so it can be left there. macOS 27.3 and later turn the Space calls down, so the trial fails and the park corner runs there. \"accessibility\" is the way back if windows go missing or flicker on a switch. Read at launch.")
     },
     k("windows", "apple_stage_manager_on", Kind::Choice(&["pause", "integrate"]), "\"pause\"",
         "What Stage Manager does while Apple's Stage Manager is on: \"pause\" brings every window back and arranges nothing until Apple's is off; \"integrate\" follows Apple's stages instead: the stage hotkeys and `ctl switch` switch between them, and Stage Manager shows no strip of its own. With Apple's off, Stage Manager runs its own stages either way."),
@@ -430,6 +432,8 @@ pub const KEYS: &[KeyDef] = &[
         "After a restart or a new login, windows go back to the stages and places they had, as their apps reopen them (with macOS's \"Reopen windows when logging back in\"). Off: saved windows not on screen at launch are forgotten and every app starts in a stage of its own, as Apple's does. Read at launch."),
     k("stages", "restore_after_relaunch", Kind::Bool, "true",
         "An app that quits and opens again within two minutes gets its windows back in the stages they were in. Off: an app opened again gets a stage of its own, as any newly opened app (Apple's)."),
+    k("stages", "dock_click_cycles", Kind::Bool, "true",
+        "A click on the Dock icon of the app in front brings its next stage on the same Desktop in front, the one in front longest ago, so repeated clicks go round every stage holding a window of the app; with none of its windows in front (the desktop revealed, say), its last stage comes. A window of the app on another Desktop comes first: macOS goes there. Off is Apple's: such a click changes nothing."),
     k("stages", "new_apps_join_current", Kind::Bool, "false",
         "A newly opened app's first windows join the current stage; Shift held while opening it ([sugar] shift_brings_here) gives it a stage of its own. Off is Apple's: a newly opened app gets a stage of its own. Rules and a non-native [defaults] action come first; windows going back to their saved stages, and apps opening while stages come back after a launch, keep Apple's rule; an app opened again within two minutes of its quit goes back to its stages ([stages] restore_after_relaunch)."),
     k("stages", "restore_apple_stages", Kind::Bool, "true",
@@ -511,9 +515,9 @@ const HEADER: &str = "\
 ";
 
 const RULES_DOC: &str = "\
-# Rules for new windows, checked in order; the first match wins. `app` is a bundle ID
-# (exact) or \"*\"; `title` is an optional regular expression. Leave out `action` or
-# `placement` to use [defaults].
+# Rules for new windows, checked in order; the first match wins. `app` is a bundle ID (the
+# case of its letters does not matter) or \"*\"; `title` is an optional regular expression.
+# Leave out `action` or `placement` to use [defaults].
 #
 # [[rule]]
 # app = \"com.example.chat\"
@@ -643,6 +647,10 @@ pub const LEGACY_DEFAULTS: &[&str] = &[
     include_str!("legacy/default-54.toml"),
     include_str!("legacy/default-55.toml"),
     include_str!("legacy/default-56.toml"),
+    include_str!("legacy/default-57.toml"),
+    include_str!("legacy/default-58.toml"),
+    include_str!("legacy/default-59.toml"),
+    include_str!("legacy/default-60.toml"),
 ];
 
 #[cfg(test)]

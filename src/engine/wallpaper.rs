@@ -1287,6 +1287,51 @@ pub fn frame_due(i: &Inputs) -> Option<f64> {
     frame.recheck_in
 }
 
+/// Why what macOS shows for the picture of `i` may change with no cause the corner patch's
+/// read hears (round corner-still-pace, [`super::corner::still_pace`]); `None` when its every
+/// change is heard: a picture file macOS's settings name for the screen, not shuffled, whose
+/// frame follows nothing but the look (a still picture; a light and dark one; a dynamic one
+/// under Light, Dark or Automatic). Another picture, placement, frame or look is what the
+/// read every 2 s hears ([`crate::ui::corner_patch`]), whatever the placement. A frame picked
+/// by the clock (the time of day, the sun) keeps the timer: macOS may switch it later than
+/// the boundary the file names (the sun's by minutes, [`SOLAR_LAG`]), so the still the
+/// predicted frame takes may come before the change. With the settings unreadable a picture
+/// is not told from a shuffle of Photos (which names a file too): not heard.
+pub fn changes_unheard(i: &Inputs) -> Option<&'static str> {
+    let Some(path) = i.path else { return Some("NSWorkspace reports no desktop picture") };
+    if i.is_dir {
+        return Some("a folder of pictures (a shuffle)");
+    }
+    let lower = path.to_ascii_lowercase();
+    let ext = lower.rsplit_once('.').map_or("", |(_, e)| e);
+    if matches!(ext, "mov" | "mp4" | "m4v" | "avi" | "hevc") {
+        return Some("a video wallpaper");
+    }
+    if ext == "madesktop" {
+        return Some("a system wallpaper description, not a picture file");
+    }
+    if lower.contains("com.apple.idleassetsd") || lower.contains("/aerials/") {
+        return Some("an aerial wallpaper");
+    }
+    let view = match consult(i.store, path) {
+        Err(why) => return Some(why),
+        Ok(None) => return Some("macOS's wallpaper settings are unreadable or name nothing (a shuffle is not told from a picture)"),
+        Ok(Some(view)) => view,
+    };
+    let Some(image) = i.image else { return Some("the picture cannot be read") };
+    let schedule = match image.schedule.as_ref() {
+        Ok(s) => s,
+        Err(why) => return Some(why),
+    };
+    match frame_candidates(schedule, view.style, i.dark, &i.clock, image.primary, image.count, None) {
+        Err(why) => Some(why),
+        Ok((frame, candidates)) if frame.recheck_in.is_some() || !candidates.is_empty() => {
+            Some("a dynamic picture whose frame follows the clock (the time of day or the sun)")
+        }
+        Ok(_) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1864,6 +1909,45 @@ mod tests {
         assert_eq!(frame_due(&inputs("/Pictures/beach.jpg", None, Some(&still))), None, "one frame");
         assert_eq!(frame_due(&Inputs { is_dir: true, ..inputs("/Pictures/Holiday", None, Some(&still)) }), None, "a shuffle");
         assert_eq!(frame_due(&inputs(HEIC_PATH, None, Some(&solar))), None, "the style unknown");
+    }
+
+    /// Round corner-still-pace: the timer rests only on a wallpaper whose every change the
+    /// read hears.
+    #[test]
+    fn a_wallpaper_rests_the_timer_only_when_its_every_change_is_heard() {
+        let still = facts(Ok(Schedule::Still), 1);
+        let beach = "/Pictures/beach.jpg";
+        let named = store_choices(&store_with(&[("file:///Pictures/beach.jpg", IMAGE, None, Some("Center"), false)]));
+        assert_eq!(changes_unheard(&inputs(beach, Some(&named), Some(&still))), None, "a picture, whatever its placement");
+        let solar = facts(schedule(None, None, Some(&ventura_solar())), 5);
+        for style in ["light", "dark", "automatic"] {
+            let store = store_choices(&store_with(&[(HEIC, IMAGE, Some(style), Some("Crop"), false)]));
+            assert_eq!(changes_unheard(&inputs(HEIC_PATH, Some(&store), Some(&solar))), None, "{style}: its frame follows the look");
+        }
+        let apr = facts(Ok(Schedule::Appearance { light: 0, dark: 1 }), 2);
+        let dynamic = store_choices(&store_with(&[(HEIC, IMAGE, Some("dynamic"), Some("Crop"), false)]));
+        assert_eq!(changes_unheard(&inputs(HEIC_PATH, Some(&dynamic), Some(&apr))), None, "light and dark: the look");
+        let clock_kept = Some("a dynamic picture whose frame follows the clock (the time of day or the sun)");
+        assert_eq!(changes_unheard(&inputs(HEIC_PATH, Some(&dynamic), Some(&solar))), clock_kept, "the sun");
+        let h24 = facts(Ok(Schedule::TimeOfDay { light: None, dark: None, times: vec![(0.25, 0), (0.75, 1)] }), 2);
+        assert_eq!(changes_unheard(&inputs(HEIC_PATH, Some(&dynamic), Some(&h24))), clock_kept, "the time of day");
+        // What changes by itself, or is not known.
+        let shuffle = store_choices(&store_with(&[("file:///Pictures/beach.jpg", IMAGE, None, None, true)]));
+        assert_eq!(changes_unheard(&inputs(beach, Some(&shuffle), Some(&still))), Some("a shuffling wallpaper"));
+        assert!(changes_unheard(&inputs(beach, None, Some(&still))).is_some(), "the settings unreadable");
+        assert!(changes_unheard(&inputs(beach, Some(&dynamic), Some(&still))).is_some(), "the settings name another picture (Photos?)");
+        assert!(changes_unheard(&Inputs { is_dir: true, ..inputs("/Pictures/Holiday", Some(&named), Some(&still)) }).is_some());
+        assert!(changes_unheard(&Inputs { path: None, ..inputs(beach, Some(&named), Some(&still)) }).is_some());
+        assert!(changes_unheard(&inputs(beach, Some(&named), None)).is_some(), "unreadable picture");
+        for path in [
+            "/Library/Application Support/com.apple.idleassetsd/Customer/4KSDR240FPS/x.mov",
+            "/System/Library/Desktop Pictures/Ventura Graphic.madesktop",
+            "/Library/Application Support/com.apple.idleassetsd/snapshots/x.png",
+        ] {
+            assert!(changes_unheard(&inputs(path, Some(&named), Some(&still))).is_some(), "{path}");
+        }
+        let unknown_style = store_choices(&store_with(&[(HEIC, IMAGE, None, Some("Crop"), false)]));
+        assert!(changes_unheard(&inputs(HEIC_PATH, Some(&unknown_style), Some(&solar))).is_some(), "the style unknown");
     }
 
     #[test]

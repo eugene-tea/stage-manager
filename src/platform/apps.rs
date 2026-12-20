@@ -472,6 +472,15 @@ pub fn bundle_of(pid: i32) -> Option<String> {
     running(pid).and_then(|a| a.bundleIdentifier()).map(|s| s.to_string())
 }
 
+/// True when an app with bundle id `bundle_id` is on this Mac, running or not: Launch
+/// Services' answer (`NSWorkspace.URLForApplicationWithBundleIdentifier:`, public API, any
+/// thread). It ignores the case of the id's letters, as bundle ids do (seen 12-15:
+/// `COM.APPLE.FINDER` finds the Finder). Only `stage-manager config check` asks, for its notes
+/// ([`crate::config::command`]); the running app never does.
+pub fn app_exists(bundle_id: &str) -> bool {
+    NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle_id)).is_some()
+}
+
 /// True when no process `pid` exists any more (`kill(pid, 0)` answers `ESRCH`: nothing is
 /// sent). A process of another user counts as there.
 pub fn process_gone(pid: i32) -> bool {
@@ -555,6 +564,15 @@ mod tests {
         assert_eq!(logout_note(test.clone(), Some(" dev.example.logout ".into())), Some("dev.example.logout".into()));
         assert_eq!(logout_note(None, Some("dev.example.logout".into())), None, "never outside a test");
         assert_eq!(logout_note(test, Some("  ".into())), None);
+    }
+
+    /// The real lookup, for an app every Mac has: found whatever the case of its letters (the
+    /// notes of `config check` rely on it), and a made-up id is not.
+    #[test]
+    fn launch_services_finds_the_finder_in_any_case() {
+        assert!(app_exists("com.apple.finder"));
+        assert!(app_exists("COM.Apple.Finder"), "Launch Services ignores the case of a bundle id");
+        assert!(!app_exists("com.example.no-such-app-1215"));
     }
 
     #[test]

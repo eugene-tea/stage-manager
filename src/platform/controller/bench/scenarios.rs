@@ -557,6 +557,86 @@ fn mission_control_at_the_key_with_late_listing() {
     expect(mission_control_at_the_key_moves_listed_40_ms_late, [all, all, all]);
 }
 
+/// `engine/mission_control.rs`, the retries (live 12-09, `mission` under the Spaces engine:
+/// first to last 74 ms against 20, once in a few runs): in `"shown"` mode, the default,
+/// Mission Control's key parks the three hidden windows; once it shows they go home. One
+/// window's park is listed `lag_ms` late, so it is still listed at its frame then: it stays
+/// hidden (put home there, it would show at its frame and Mission Control would fly it from
+/// there), the other two go home in one call, and it follows on its retry, listed at its
+/// park by then. What the calls putting windows on the Desktop were, and whether any of
+/// them carried a window listed off its park.
+fn mission_control_one_park_listed_late(load: f64, lag_ms: f64) -> Run {
+    let mut b = Bench::new(EngineKind::Spaces, DEFAULTS, load, 1, |d| {
+        d.add_app(A, "com.example.alpha", "Alpha");
+        d.add_app(B, "com.example.bravo", "Bravo");
+        d.add_app(C, "com.example.charlie", "Charlie");
+        d.add_window(11, A, frame(1), D1);
+        d.add_window(13, A, frame(3), D1);
+        d.add_window(14, C, frame(4), D1);
+        d.add_window(12, B, frame(2), D1);
+        d.front = Some(B);
+    });
+    b.advance(4000);
+    let hidden = b.hidden();
+    assert_eq!(hidden, BTreeSet::from([11, 13, 14]), "the start:\n{}", b.story());
+    b.desk(|d| {
+        d.lists_moves_of.insert(13, lag_ms);
+    });
+    let mark = b.desk(|d| d.calls.len());
+    b.mission_open();
+    // Each call putting windows on Desktop 1, when, and whether a window it carried was
+    // listed at its own frame then (at its frame on the Desktop).
+    let mut homes: Vec<(u64, Vec<u32>)> = Vec::new();
+    let mut at_frame = Vec::new();
+    for _ in 0..150 {
+        b.advance(10);
+        let new: Vec<(u64, Vec<u32>)> = b.desk(|d| {
+            d.calls[mark..].iter().filter_map(|(t, c)| match c {
+                fake::Call::IntoSpace(s, ids) if *s == D1 => Some((*t, ids.clone())),
+                _ => None,
+            }).collect()
+        });
+        for (t, ids) in new.into_iter().skip(homes.len()) {
+            for id in &ids {
+                let listed = b.desk(|d| d.listed_now(*id));
+                if listed.is_some_and(|r| crate::engine::lend_park::at_origin(r, frame(*id - 10))) {
+                    at_frame.push(*id);
+                }
+            }
+            homes.push((t, ids));
+        }
+    }
+    let out_while = b.on_a_desktop();
+    let gap = match (homes.first(), homes.last()) {
+        (Some((a, _)), Some((z, _))) => z - a,
+        _ => 0,
+    };
+    let calls: Vec<Vec<u32>> = homes.iter().map(|(_, ids)| ids.clone()).collect();
+    if calls.len() > 1 {
+        assert!(gap >= crate::engine::mission_control::RETRY_AFTER.as_millis() as u64, "the late one after its retry's pause: {gap} ms\n{}", b.story());
+    }
+    b.mission_close_by_key(None);
+    b.advance(8000);
+    let out = format!("put home {calls:?}, at its frame {at_frame:?}; in Mission Control {out_while:?}; after: {}", seen(&mut b));
+    Run::of(&b, out)
+}
+
+fn mission_control_one_park_listed_120_ms_late(load: f64) -> Run {
+    mission_control_one_park_listed_late(load, 120.0)
+}
+
+#[test]
+fn mission_control_with_one_park_listed_late() {
+    // The two listed at their parks go home in one call; the third, still listed at its
+    // frame then, never goes home there: it follows on a retry (78 ms after at load 1).
+    let retried = "put home [[14, 11], [13]], at its frame []; in Mission Control [11, 12, 13, 14]; after: front [12] shows [12] desktop 1 app 102 switches 0 slides 0";
+    // TIME DECIDES: RETRY_SPAN (900 ms from the first miss to the last try). At load 10 the
+    // park is listed 1.2 s late, after the last try: the window stays hidden, out of
+    // Mission Control, rather than shown at its frame.
+    let left = "put home [[14, 11]], at its frame []; in Mission Control [11, 12, 14]; after: front [12] shows [12] desktop 1 app 102 switches 0 slides 0";
+    expect(mission_control_one_park_listed_120_ms_late, [retried, retried, left]);
+}
+
 #[test]
 fn mission_control() {
     // While it shows, the hidden stage's window is on its Desktop too (lent).
@@ -1307,6 +1387,7 @@ pub(super) const ALL: &[Scenario] = &[
     ("the same with mission_control_key_keeps_stage", "controller/mission_control.rs, mc-key", mission_control_key_close_keeps_stage),
     ("Mission Control: a hidden stage's window picked", "engine/mission_control.rs, mc-pick 11-19", mission_control_pick),
     ("Mission Control at the key, the parks' moves listed 40 ms late", "engine/mission_control.rs, the retries, live 11-22", mission_control_at_the_key_moves_listed_40_ms_late),
+    ("Mission Control, one of three parks at its key listed 120 ms late", "engine/mission_control.rs, the retries, live 12-09", mission_control_one_park_listed_120_ms_late),
     ("a wallpaper click and Finder's echo", "engine/desktop_echo.rs, 11-09", wallpaper_click),
     ("Desktop keys between two known Desktops (Spaces)", "engine/slide_hold.rs, 10-23", desktop_keys_between_known_desktops),
     ("the first visit to a Desktop by its key (Spaces)", "engine/slide_hold.rs, 11-15", first_visit_to_a_desktop),
@@ -1351,7 +1432,7 @@ fn load_table() {
 fn bench_one() {
     let Ok(want) = std::env::var("BENCH_ONE") else { return };
     let load: f64 = std::env::var("BENCH_LOAD").ok().and_then(|l| l.parse().ok()).unwrap_or(1.0);
-    for (name, told, script) in ALL.iter().chain(super::causes::ALL).chain(super::switch::ALL).chain(super::desktops::ALL).chain(super::screens::ALL).chain(super::corner_screens::ALL).chain(super::looks::ALL).chain(super::kept_out::ALL).chain(super::ahead::ALL).filter(|(name, _, _)| name.contains(&want)) {
+    for (name, told, script) in ALL.iter().chain(super::causes::ALL).chain(super::switch::ALL).chain(super::desktops::ALL).chain(super::screens::ALL).chain(super::corner_screens::ALL).chain(super::looks::ALL).chain(super::kept_out::ALL).chain(super::ahead::ALL).chain(super::click_in_switch::ALL).chain(super::mc_moves::ALL).chain(super::relaunch_desktop::ALL).filter(|(name, _, _)| name.contains(&want)) {
         let run = script(load);
         println!("== {name} ({told}) at load {load}\n{}\n=> {}", run.story, run.outcome);
         for m in &run.margins {
@@ -1380,7 +1461,7 @@ fn verdicts(run: &Run) -> std::collections::BTreeMap<&'static str, (usize, usize
 /// The load table as Markdown.
 pub(super) fn table() -> String {
     let mut out = String::from("| Scenario | Told by | Load 1 | Load 3 | Load 10 | Limits crossed only under load |\n|---|---|---|---|---|---|\n");
-    for (name, told, script) in ALL.iter().chain(super::causes::ALL).chain(super::switch::ALL).chain(super::desktops::ALL).chain(super::screens::ALL).chain(super::corner_screens::ALL).chain(super::looks::ALL).chain(super::kept_out::ALL).chain(super::ahead::ALL) {
+    for (name, told, script) in ALL.iter().chain(super::causes::ALL).chain(super::switch::ALL).chain(super::desktops::ALL).chain(super::screens::ALL).chain(super::corner_screens::ALL).chain(super::looks::ALL).chain(super::kept_out::ALL).chain(super::ahead::ALL).chain(super::click_in_switch::ALL).chain(super::mc_moves::ALL).chain(super::relaunch_desktop::ALL) {
         let runs = LOADS.map(script);
         let base = verdicts(&runs[0]);
         let mut changed: Vec<String> = Vec::new();

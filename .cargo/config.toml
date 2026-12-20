@@ -1,0 +1,14 @@
+# Cargo settings of this repository: every cargo build, test and clippy run started in it
+# (cargo reads this file from the folder it runs in, not from --manifest-path), CI's too.
+
+[env]
+# The oldest macOS the app runs on, the same as LSMinimumSystemVersion in scripts/bundle.sh.
+# rustc reads it for both targets (aarch64-apple-darwin, x86_64-apple-darwin); without it an
+# Intel build aims at macOS 10.12, and the Swift libraries ScreenCaptureKit pulls in are then
+# named by @rpath, so the program does not start.
+MACOSX_DEPLOYMENT_TARGET = "14.0"
+
+# An x86_64 program is left unsigned by the linker (an arm64 one is signed ad hoc): this runner
+# signs it ad hoc before `cargo test` or `cargo run` starts it.
+[target.x86_64-apple-darwin]
+runner = "scripts/run-signed.sh"

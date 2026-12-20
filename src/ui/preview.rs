@@ -23,6 +23,7 @@ use std::process::ExitCode;
 use std::ptr::NonNull;
 
 use block2::RcBlock;
+use mac_app_updater::release;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSWindow};
 use objc2_foundation::{MainThreadMarker, NSTimer};
@@ -35,7 +36,6 @@ use crate::engine::recovery::EngineKind;
 use crate::platform::login_item::LoginStatus;
 use crate::platform::native_settings::RawSettings;
 use crate::platform::permissions::PermissionState;
-use crate::updates;
 
 const WINDOWS: &str = "settings|settings-apple|welcome|welcome-apple|welcome-done|about|update|uptodate";
 const MODES: &str = "accessibility|spaces|apple|paused|relaunch|fell-back";
@@ -123,7 +123,7 @@ fn make(mtm: MainThreadMarker, which: &str, pane: settings_window::Pane, mode: M
     let missing = PermissionState { accessibility: false, screen_recording: false };
     let granted = PermissionState { accessibility: true, screen_recording: true };
     let log = |a: welcome::WelcomeAction| tracing::info!(?a, "preview: welcome click");
-    let current = updates::current();
+    let current = release::current();
     Some(match which {
         "settings" => {
             let mut values = settings_values();
@@ -154,10 +154,10 @@ fn make(mtm: MainThreadMarker, which: &str, pane: settings_window::Pane, mode: M
             w
         }
         "update" => {
-            let release = updates::Release {
-                version: updates::Version { major: current.major, minor: current.minor + 1, patch: 0, pre: Vec::new() },
+            let release = release::Release {
+                version: release::Version { major: current.major, minor: current.minor + 1, patch: 0, pre: Vec::new() },
                 tag: String::new(),
-                page: updates::RELEASES_URL.into(),
+                page: mac_app_updater::releases_url().into(),
                 dmg: None,
                 dmg_size: None,
                 notes: "## What's new\n\n- Updates install themselves: Install and Relaunch\n- Windows come back before the relaunch".into(),
@@ -166,7 +166,7 @@ fn make(mtm: MainThreadMarker, which: &str, pane: settings_window::Pane, mode: M
             alert::build(mtm, shell::offer_spec(&release, &current, &target), |b| tracing::info!(b, "preview: update button"))
         }
         "uptodate" => {
-            let (title, text) = updates::up_to_date_text(&current);
+            let (title, text) = crate::update_words::up_to_date(&current);
             alert::build(
                 mtm,
                 alert::AlertSpec { key: "update", title, text, buttons: vec!["OK".into()], cancel: Some(0), warning: false, activate: false },

@@ -3,6 +3,7 @@
 
 pub mod about;
 pub(crate) mod alert;
+pub mod alert_check;
 pub mod app_icons;
 pub mod app_menu;
 pub(crate) mod assistive;

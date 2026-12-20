@@ -32,6 +32,9 @@
 //! - **Finder's echo of a press on the desktop** ([`Causes::desktop_pressed`],
 //!   [`Causes::desktop_heard`]; [`super::desktop_echo`]): the user's press, and the first
 //!   activation and focus of Finder it expects.
+//! - **The echo of a press that went beneath a switch's picture** ([`Causes::pressed_beneath`],
+//!   [`Causes::beneath_heard`]; [`super::switch_press::PressEcho`]): the app beneath and the
+//!   window the keyboard goes back to.
 //! - **The windows the user (or their app) focused since we last hid them**
 //!   ([`Causes::focus_not_ours`], [`Causes::focused_since_hidden`]): a focus judged not ours
 //!   stays on record until our next hide of its window, for the check that adopts a parked
@@ -70,6 +73,7 @@ use std::time::{Duration, Instant};
 use super::desktop_echo::{Cause, DesktopEcho, Told};
 use super::geometry::Rect;
 use super::margin::{self, End};
+use super::switch_press::{Beneath, KeyBack, PressEcho};
 
 /// How long an app we made frontmost may take to report its activation and still have it
 /// count as ours ([`Causes::is_app_echo`]): a busy app (Electron under load, an app answering
@@ -199,6 +203,9 @@ pub struct Causes {
     last_press: Option<(Pressed, Instant)>,
     /// The last press on the desktop, and what Finder still owes it.
     desktop: DesktopEcho,
+    /// The last press taken for an arriving window that went beneath its picture, and what
+    /// the app beneath still owes it.
+    beneath: Option<PressEcho>,
     /// The windows a focus not ours named since we last hid them, and when.
     users_focus: HashMap<u32, Instant>,
     /// The windows a batch of ours showed (set a frame for), and when.
@@ -226,6 +233,7 @@ impl Default for Causes {
             front: None,
             last_press: None,
             desktop: DesktopEcho::default(),
+            beneath: None,
             users_focus: HashMap::new(),
             shown: HashMap::new(),
             notes: Vec::new(),
@@ -419,9 +427,38 @@ impl Causes {
         self.desktop.desktop_pressed(now);
     }
 
-    /// A left mouse-up: a desktop press still down is released now.
+    /// A left mouse-up: a desktop press (or one that went beneath a switch's picture) still
+    /// down is released now.
     pub fn released(&mut self, now: Instant) {
         self.desktop.released(now);
+        if let Some(b) = self.beneath.as_mut() {
+            b.released(now);
+        }
+    }
+
+    /// A press taken for an arriving window went `beneath` its picture at `now`: that app's
+    /// first activation and first focus after it are its echo, and the keyboard goes back to
+    /// `back` ([`PressEcho`]).
+    pub fn pressed_beneath(&mut self, beneath: Beneath, back: KeyBack, now: Instant) {
+        self.beneath = Some(PressEcho::pressed(beneath, back, now));
+    }
+
+    /// The user did something else than that press (a press elsewhere, a ⌘ key, a card
+    /// picked): what the app beneath does next is theirs. True when an echo was pending.
+    pub fn beneath_over(&mut self) -> bool {
+        self.beneath.take().is_some_and(|mut b| b.user_acted())
+    }
+
+    /// App `pid` (bundle `bundle`) told `told`, received at `at`: when it is the echo of the
+    /// press that went beneath a switch's picture, where the keyboard goes back to. Call it
+    /// once per notice. An echo whose cap ran out is forgotten.
+    pub fn beneath_heard(&mut self, bundle: Option<&str>, pid: i32, told: Told, at: Instant) -> Option<KeyBack> {
+        let b = self.beneath.as_mut()?;
+        let back = b.heard(bundle, pid, told, at);
+        if !b.pending(at) {
+            self.beneath = None;
+        }
+        back
     }
 
     /// The user did something else than press the desktop (a mouse-down off it, a key
@@ -895,6 +932,38 @@ mod tests {
         assert!(c.focused_since_hidden(7));
         c.hid(7);
         assert!(!c.focused_since_hidden(7));
+    }
+
+    // ----- a press beneath a switch's picture -------------------------------------------------
+
+    /// Round click-in-switch: Finder's first activation and focus after a press that went
+    /// beneath a switch's picture are its echo, the keyboard going back; any later press,
+    /// a ⌘ key or a card ends it, and Finder's activation then is the user's.
+    #[test]
+    fn finders_echo_of_a_press_beneath_a_switchs_picture() {
+        use crate::engine::desktop_echo::DESKTOP_OWNER;
+        use crate::engine::switch_press::{Beneath, KeyBack};
+        let t0 = Instant::now();
+        let back = KeyBack { pid: 10, window: 7 };
+        let mut c = Causes::default();
+        assert_eq!(c.beneath_heard(Some(DESKTOP_OWNER), 50, Told::Activation, t0), None, "nothing pressed");
+        c.pressed_beneath(Beneath::Desktop, back, t0);
+        c.released(t0 + MS(70));
+        assert_eq!(c.beneath_heard(Some(DESKTOP_OWNER), 50, Told::Activation, t0 + MS(105)), Some(back));
+        assert_eq!(c.beneath_heard(Some(DESKTOP_OWNER), 50, Told::Focus, t0 + MS(140)), Some(back));
+        assert_eq!(c.beneath_heard(Some(DESKTOP_OWNER), 50, Told::Activation, t0 + MS(600)), None, "a second one");
+        // ⌘Tab to Finder before its echo: the user's.
+        c.pressed_beneath(Beneath::Desktop, back, t0 + MS(1000));
+        c.released(t0 + MS(1070));
+        assert!(c.beneath_over());
+        assert!(!c.beneath_over(), "nothing pending any more");
+        assert_eq!(c.beneath_heard(Some(DESKTOP_OWNER), 50, Told::Activation, t0 + MS(1150)), None);
+        // The cap: an echo that never came is forgotten.
+        c.pressed_beneath(Beneath::App(33), back, t0 + MS(2000));
+        c.released(t0 + MS(2050));
+        let late = t0 + MS(2050) + crate::engine::desktop_echo::WALLPAPER_ECHO;
+        assert_eq!(c.beneath_heard(Some("com.example.other"), 33, Told::Activation, late), None);
+        assert!(c.beneath.is_none());
     }
 
     // ----- an activation --------------------------------------------------------------------

@@ -166,12 +166,31 @@ impl RuleAction {
 }
 
 /// Which apps a rule applies to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Eq)]
 pub enum AppMatch {
     /// Every app (`app = "*"`).
     Any,
-    /// One bundle ID, compared exactly.
+    /// One bundle ID, kept as written and compared ignoring the case of its letters
+    /// ([`same_bundle_id`]).
     Exact(String),
+}
+
+/// Two `AppMatch::Exact` compare as the match does: ignoring case.
+impl PartialEq for AppMatch {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Any, Self::Any) => true,
+            (Self::Exact(a), Self::Exact(b)) => same_bundle_id(a, b),
+            _ => false,
+        }
+    }
+}
+
+/// True when two bundle IDs name the same app. Bundle IDs ignore case (Apple's
+/// `CFBundleIdentifier`; Launch Services finds `COM.APPLE.FINDER` as the Finder) and are
+/// ASCII (letters, digits, `-` and `.`), so ASCII case folding is enough.
+pub fn same_bundle_id(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
 }
 
 /// One `[[rule]]` entry.
@@ -220,11 +239,12 @@ impl Rule {
         })
     }
 
-    /// True when the rule applies to a window of `bundle_id` titled `title`.
+    /// True when the rule applies to a window of `bundle_id` titled `title`: the app's ID
+    /// ignoring case, the title as its regex says (case matters unless it says `(?i)`).
     pub fn matches(&self, bundle_id: &str, title: &str) -> bool {
         let app_ok = match &self.app {
             AppMatch::Any => true,
-            AppMatch::Exact(id) => id == bundle_id,
+            AppMatch::Exact(id) => same_bundle_id(id, bundle_id),
         };
         app_ok && self.title.as_ref().is_none_or(|re| re.is_match(title))
     }
@@ -412,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn bundle_match_is_exact() {
+    fn bundle_match_is_whole() {
         let set = RuleSet::new(
             vec![rule("com.example.app", None, Some("ignore"), None)],
             Decision::default(),
@@ -422,10 +442,42 @@ mod tests {
             set.decide("com.example.app.helper", "").action,
             RuleAction::Native
         );
-        assert_eq!(
-            set.decide("COM.EXAMPLE.APP", "").action,
-            RuleAction::Native
+        assert_eq!(set.decide("com.example", "").action, RuleAction::Native);
+    }
+
+    /// The owner's report, 12-15: a rule for an app whose ID is all lowercase, written with
+    /// capitals, did nothing. Bundle IDs ignore case, as Launch Services does.
+    #[test]
+    fn bundle_match_ignores_case() {
+        let set = RuleSet::new(
+            vec![rule("Com.Apple.TextEdit", None, Some("current"), None)],
+            Decision::default(),
         );
+        for id in ["com.apple.TextEdit", "com.apple.textedit", "COM.APPLE.TEXTEDIT"] {
+            assert_eq!(set.decide(id, "Untitled").action, RuleAction::Current, "{id}");
+        }
+        assert_eq!(set.decide("com.apple.TextEditor", "").action, RuleAction::Native, "still the whole ID");
+        // The rule keeps the ID as written (shown and written back as the user spelt it).
+        assert_eq!(set.rules[0].app, AppMatch::Exact("com.apple.textedit".into()));
+        let AppMatch::Exact(written) = &set.rules[0].app else { panic!("one app") };
+        assert_eq!(written, "Com.Apple.TextEdit");
+    }
+
+    #[test]
+    fn every_app_and_titles_are_as_before() {
+        let set = RuleSet::new(
+            vec![
+                rule("COM.EXAMPLE.TERM", Some("^Scratch"), Some("float"), None),
+                rule("*", None, Some("new"), None),
+            ],
+            Decision::default(),
+        );
+        assert_eq!(set.decide("com.example.term", "Scratch pad").action, RuleAction::Float);
+        // The title's regex keeps its case: only the app's ID ignores it.
+        assert_eq!(set.decide("com.example.term", "scratch pad").action, RuleAction::New, "\"*\" takes it");
+        assert_eq!(set.decide("com.example.other", "Scratch").action, RuleAction::New);
+        assert_eq!(rule("*", None, None, None).app, AppMatch::Any);
+        assert_ne!(AppMatch::Any, AppMatch::Exact("*x".into()));
     }
 
     #[test]
@@ -443,5 +495,14 @@ mod tests {
         let c = rule("*", Some("^b$"), None, None);
         assert_eq!(a, b);
         assert_ne!(a, c);
+    }
+
+    /// Two rules for one app in other case are the same rule, as they match the same windows.
+    #[test]
+    fn rules_compare_app_ids_as_they_match() {
+        assert_eq!(rule("com.example.App", None, Some("new"), None), rule("COM.example.app", None, Some("new"), None));
+        assert_ne!(rule("com.example.app", None, Some("new"), None), rule("com.example.ap", None, Some("new"), None));
+        assert_ne!(rule("com.example.app", None, None, None), rule("*", None, None, None));
+        assert_ne!(rule("com.example.app", Some("^A"), None, None), rule("com.example.app", Some("^a"), None, None));
     }
 }

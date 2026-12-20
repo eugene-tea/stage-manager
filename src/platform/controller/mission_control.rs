@@ -21,7 +21,12 @@
 //!   home once it shows, and get their frames back when it does not.
 //! - **Closed**: they go back into their stage Spaces together, their frames set again, but
 //!   one whose stage came in front (picked in Mission Control: macOS activates its app and
-//!   the activation's switch shows it), and for a moment those of the app in front.
+//!   the activation's switch shows it), and for a moment those of the app in front. One the
+//!   user dragged onto another Desktop in Mission Control's bar stays there (round
+//!   mc-desktop-move): the window server is asked at the close, before this step's take
+//!   backs ([`Controller::desk_moves_due`]), and again before each take back
+//!   ([`mc::Fate::Moved`]) and a pick's frames; the engine lets it go where it is and the
+//!   model follows it ([`Controller::follow_desk_moves`], [`Controller::mission_moved_away`]).
 //!
 //! - **Picked** ([`Controller::mission_pick`], round mc-pick): macOS's activation of a
 //!   picked window's app (or its focus of the window, the app in front already) comes with
@@ -40,7 +45,9 @@
 //!
 //! Every line in the log starts with `mission-control:`. The engine counts each window put
 //! home as lent and parked, so a hide, a show, a quit's sweep and the guardian bring it
-//! back whatever happens here.
+//! back whatever happens here; one dragged onto another Desktop is lent no more
+//! ([`crate::platform::window_engine::WindowEngine::let_go_moved`]), and nothing brings it
+//! back to the Desktop it was hidden from.
 
 use crate::platform::clock;
 use std::time::{Duration, Instant};
@@ -264,7 +271,7 @@ impl Controller {
     /// their own frames back now, still lent ([`mc::to_frames`]; Mission Control's close
     /// carries them there), and the switch waits for Mission Control's own window to go
     /// ([`Lends::pick_switch`]). True when it waits: the caller makes no switch now.
-    pub(super) fn mission_pick(&mut self, by: PickBy, predict: impl FnOnce(&mut Model) -> Vec<Action>, now: Instant) -> bool {
+    pub(super) fn mission_pick(&mut self, ob: &Observer, by: PickBy, predict: impl FnOnce(&mut Model) -> Vec<Action>, now: Instant) -> bool {
         if let Some(held) = self.spaces.mission.lends.pick_held()
             && held.pid() != by.pid()
         {
@@ -289,6 +296,13 @@ impl Controller {
             .collect();
         let lends = &self.spaces.mission.lends;
         let new = mc::to_frames(lends.out(), lends.placed_ids(), &arriving);
+        // Dragged onto another Desktop in Mission Control: no frame of ours, the model
+        // follows it there (round mc-desktop-move).
+        let ids: Vec<WindowId> = new.iter().map(|o| o.id).collect();
+        let moved = self.moved_before_ours(ob, &ids, "a pick's frames");
+        let new: Vec<Out> = new.into_iter().filter(|o| !moved.contains(&o.id)).collect();
+        let arriving: Vec<WindowId> = arriving.into_iter().filter(|id| !moved.contains(id)).collect();
+        let lends = &self.spaces.mission.lends;
         let placed_before = arriving.iter().any(|id| lends.is_placed(*id));
         if new.is_empty() && !placed_before {
             return false;
@@ -441,6 +455,20 @@ impl Controller {
         self.spaces.mission.lends.out().iter().any(|o| o.id == id)
     }
 
+    /// Window `id` was dragged onto another Desktop by the user (round mc-desktop-move): out
+    /// for Mission Control no more ([`Settled::Moved`]), and a pick's switch held for it
+    /// dropped (macOS goes to that Desktop).
+    pub(super) fn mission_moved_away(&mut self, id: WindowId) {
+        if !self.mission_out(id) {
+            return;
+        }
+        self.spaces.mission.lends.settle(id, Settled::Moved);
+        if self.spaces.mission.lends.pick_held().is_some_and(|p| matches!(p, PickBy::Window(w, _) if w == id)) {
+            self.spaces.mission.lends.drop_pick();
+        }
+        tracing::info!(window = id.0, "mission-control: a window put home was dragged onto another Desktop: it stays there, its lend over");
+    }
+
     /// True when hidden windows may be put home now: not while a Space change settles, the
     /// screen is locked, a full-screen app's Space shows, a switch plays or the user holds
     /// the button (a drag into Mission Control).
@@ -528,6 +556,9 @@ impl Controller {
                 "mission-control: no Mission Control showed after its key: the windows put home go back"
             );
         }
+        // Mission Control closed: where its windows are is asked before anything goes back
+        // (round mc-desktop-move).
+        self.desk_moves_due(ob);
         if let Some(early) = self.spaces.mission.lends.early_back(now) {
             let restored = self.engine.unpark_round(&early);
             tracing::info!(
@@ -548,7 +579,7 @@ impl Controller {
         if self.spaces.mission.lends.measure_due(now) {
             self.mission_measure();
         }
-        self.mission_back_round(now);
+        self.mission_back_round(ob, now);
         self.mission_publish(now);
     }
 
@@ -579,6 +610,8 @@ impl Controller {
                 move_ms = done.move_ms,
                 apps = done.apps,
                 first_to_last_ms,
+                tried_again = done.tried_again,
+                misses = done.misses,
                 "mission-control: lent {} windows in {} ms",
                 done.lent,
                 ms(done.took)
@@ -644,6 +677,18 @@ impl Controller {
         let homes = self.engine.home_round(&parked);
         self.spaces.mission.lends.homes_made(homes.ms, homes.calls);
         for (id, at, at_card) in homes.lent {
+            let misses = self.spaces.mission.lends.misses_of(id);
+            if misses > 0 {
+                // What the try found tells a park listed late from one the app did not make.
+                let found = parks.found.contains(&id);
+                tracing::info!(
+                    window = id.0,
+                    misses,
+                    found,
+                    "mission-control: a hidden window tried again went home: {}",
+                    if found { "listed at its park since its last try, its app not asked again" } else { "its app asked to park it again, listed there this time" }
+                );
+            }
             if let Some(pid) = pid_of(id) {
                 self.spaces.mission.lends.lent(Out { id, pid, parked: at, at_card });
             }
@@ -731,22 +776,31 @@ impl Controller {
         );
     }
 
-    /// After a close: each window out is left to its switch, waits for one, or goes back
-    /// ([`mc::fate`]), those going back together ([`crate::engine::lend_round::back_all`]);
-    /// the summary once none is out.
-    fn mission_back_round(&mut self, now: Instant) {
+    /// After a close: each window out is left to its switch, waits for one, goes back
+    /// ([`mc::fate`]), those going back together ([`crate::engine::lend_round::back_all`]),
+    /// or, dragged onto another Desktop, stays there, the model following it (asked of the
+    /// window server before a take back: [`Self::moved_among`]); the summary once none is
+    /// out.
+    fn mission_back_round(&mut self, ob: &Observer, now: Instant) {
         let Some(since) = self.spaces.mission.lends.closing(now) else { return };
         let front = apps::frontmost_pid();
         // An app found no pick at a close by key: its windows wait for no switch.
         let refused = self.spaces.mission.close.refused();
         let mut going = Vec::new();
         let mut cornering = Vec::new();
+        let mut moved = Vec::new();
         for out in self.spaces.mission.lends.out().to_vec() {
             // Shown by the model, its stage in front (the switch shows it), or gone.
             let shown = self.model.as_ref().is_none_or(|m| {
                 m.window(out.id).is_none_or(|w| !w.parked) || m.stage_of(out.id).is_some_and(|s| m.stage_in_front(s))
             });
-            let fate = mc::fate(shown, front == Some(out.pid) && refused != Some(out.pid), since);
+            let front_app = front == Some(out.pid) && refused != Some(out.pid);
+            // A take back is a move of ours between Spaces: the window server is asked first.
+            let elsewhere = match mc::fate(false, shown, front_app, since) {
+                Fate::TakeBack => self.moved_among(&[out.id], "a take back of a window put home"),
+                _ => Vec::new(),
+            };
+            let fate = mc::fate(!elsewhere.is_empty(), shown, front_app, since);
             if mc::corner_while_waiting(fate, out.at_card, self.spaces.mission.lends.is_placed(out.id)) {
                 match self.model.as_ref().and_then(|m| corner::park_frame(m, out.id)) {
                     Some(at) => cornering.push((out.id, out.pid, at)),
@@ -756,6 +810,7 @@ impl Controller {
                 continue;
             }
             match fate {
+                Fate::Moved => moved.extend(elsewhere),
                 Fate::Wait => {}
                 Fate::Forget => self.spaces.mission.lends.settle(out.id, Settled::Picked),
                 Fate::TakeBack => {
@@ -768,6 +823,8 @@ impl Controller {
                 }
             }
         }
+        // Settled as moved, out no more ([`Self::mission_moved_away`]).
+        self.follow_desk_moves(ob, moved, "a take back of a window put home");
         if !cornering.is_empty() {
             let started = clock::now();
             let took = self.engine.to_corner(&cornering);
@@ -796,6 +853,7 @@ impl Controller {
                 back = done.back,
                 picked = ?done.picked.iter().map(|w| w.0).collect::<Vec<_>>(),
                 not_back = ?done.missed.iter().map(|w| w.0).collect::<Vec<_>>(),
+                moved_to_another_desktop = ?done.moved.iter().map(|w| w.0).collect::<Vec<_>>(),
                 ms = ms(done.took),
                 "mission-control: put back {} windows; picked: {}",
                 done.back,
@@ -870,7 +928,7 @@ impl Controller {
             ["back"] => {
                 let out: Vec<u32> = self.spaces.mission.lends.out().iter().map(|o| o.id.0).collect();
                 self.spaces.mission.lends.ask_back(now);
-                self.mission_back_round(now);
+                self.mission_back_round(ob, now);
                 let left: Vec<u32> = self.spaces.mission.lends.out().iter().map(|o| o.id.0).collect();
                 json!({ "ok": true, "were_out": out, "still_out": left })
             }

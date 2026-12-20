@@ -49,8 +49,9 @@ pub const RING_KEEP: Duration = Duration::from_secs(30);
 /// Most lines in the ring.
 const RING_MAX: usize = 5000;
 
-/// What the ring keeps.
-const RING_DIRECTIVES: &str = "info,stage_manager=trace";
+/// What the ring keeps: the app's own code and its update code (`mac_app_updater`) at
+/// `trace`, other crates at `info`.
+const RING_DIRECTIVES: &str = "info,stage_manager=trace,mac_app_updater=trace";
 
 /// Which process writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

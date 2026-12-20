@@ -51,7 +51,13 @@
 //! [`retry_pause`] later, up to [`PARK_TRIES`] parks in all ([`retry`]: 10 of 50 opens,
 //! 11-18 to 11-20, left one to five windows out, never with a word of why; 11-22, a round at
 //! the key left all six and none was tried). A try looks first: a window listed at its park
-//! since goes home with no word to its app ([`super::lend_park::park`]).
+//! since goes home with no word to its app ([`super::lend_park::park`]). So a window parked
+//! at the key and still listed at its frame when Mission Control shows (live 12-02 and
+//! 12-09, once in a few runs) follows the others on its retry, 60 to 90 ms after them
+//! (`bench/scenarios.rs`, one of three parks listed late): put home with them it would be at
+//! its frame, flown by Mission Control from there instead of its card, and moved inside its
+//! layout when the park is listed. The log says what each retry found, and the round's
+//! summary how many windows went home after one ([`RoundDone::tried_again`]).
 //!
 //! **Parks at the key.** In [`Mode::Shown`] one of the keys starts the parks at once
 //! ([`By::KeyPark`]): the windows stay in their stage Spaces, so nothing shows, and they go
@@ -485,6 +491,10 @@ pub fn retry(why: Left, misses: u8, showing: bool) -> bool {
 /// What becomes of a window put home once Mission Control has closed ([`fate`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fate {
+    /// The user dragged it onto another Desktop in Mission Control's bar (round
+    /// mc-desktop-move): it stays there, its lend over, and the model follows; nothing of
+    /// ours moves it back.
+    Moved,
     /// The model shows it, or its stage is in front: the switch has it (it was picked).
     Forget,
     /// Its app is in front and its stage is not yet: the activation's switch may still come.
@@ -493,11 +503,15 @@ pub enum Fate {
     TakeBack,
 }
 
-/// What becomes of one window put home, `since_close` after Mission Control closed: `shown`
-/// when the model no longer counts it hidden or its stage is in front, `front_app` when its
-/// app is the one in front ([`PICK_WAIT`]).
-pub fn fate(shown: bool, front_app: bool, since_close: Duration) -> Fate {
-    if shown {
+/// What becomes of one window put home, `since_close` after Mission Control closed:
+/// `elsewhere` when the window server has it on another Desktop than its own
+/// ([`super::desk_move::moved_to`]: dragged there), `shown` when the model no longer counts
+/// it hidden or its stage is in front, `front_app` when its app is the one in front
+/// ([`PICK_WAIT`]).
+pub fn fate(elsewhere: bool, shown: bool, front_app: bool, since_close: Duration) -> Fate {
+    if elsewhere {
+        Fate::Moved
+    } else if shown {
         Fate::Forget
     } else if front_app && since_close < PICK_WAIT {
         Fate::Wait
@@ -565,6 +579,8 @@ pub enum Settled {
     /// It did not go back (shown or hidden since by something else, or the call missed: the
     /// tick's check of hidden windows has it then).
     Missed,
+    /// The user dragged it onto another Desktop ([`Fate::Moved`]): it stays there.
+    Moved,
 }
 
 /// What a look at the window list changed ([`Lends::saw`]).
@@ -600,6 +616,11 @@ pub struct RoundDone {
     /// From the first call putting windows home to the end of the last (`None`: none made):
     /// the gap between the first and the last window put home.
     pub first_to_last: Option<Duration>,
+    /// Those put home after a round had left them hidden and they were tried again
+    /// ([`retry`]): the gap then holds their pauses ([`retry_pause`]).
+    pub tried_again: usize,
+    /// The most times one of those had been left hidden (0: none was).
+    pub misses: u8,
 }
 
 /// The take backs after a close, as the log says them once no window is out.
@@ -611,6 +632,8 @@ pub struct BackDone {
     pub picked: Vec<WindowId>,
     /// Windows that did not go back.
     pub missed: Vec<WindowId>,
+    /// Windows the user dragged onto another Desktop, left there.
+    pub moved: Vec<WindowId>,
     /// Since Mission Control closed.
     pub took: Duration,
 }
@@ -630,6 +653,9 @@ struct Round {
     calls: Option<(Instant, Instant)>,
     /// When its last window was out (the round said in the log).
     done: Option<Instant>,
+    /// Windows put home after they were tried again, and the most misses of one.
+    tried_again: usize,
+    misses: u8,
 }
 
 /// Follows Mission Control for the lends: when a look for it is due, when the hidden windows
@@ -663,6 +689,7 @@ pub struct Lends {
     back: usize,
     picked: Vec<WindowId>,
     missed: Vec<WindowId>,
+    moved: Vec<WindowId>,
     /// Windows out whose own frames were set again for a pick ([`to_frames`]): still lent,
     /// until their switch shows them.
     placed: Vec<WindowId>,
@@ -902,7 +929,7 @@ impl Lends {
     pub fn plan(&mut self, windows: Vec<WindowId>, now: Instant) {
         let Some(by) = self.wanted.take() else { return };
         self.queue = windows.into_iter().filter(|id| !self.out.iter().any(|o| o.id == *id)).collect();
-        self.round = Some(Round { by, started: now, asked: self.queue.len(), lent: 0, parked: 0, park_ms: 0, parks_ms: 0, move_ms: 0, apps: 0, calls: None, done: None });
+        self.round = Some(Round { by, started: now, asked: self.queue.len(), lent: 0, parked: 0, park_ms: 0, parks_ms: 0, move_ms: 0, apps: 0, calls: None, done: None, tried_again: 0, misses: 0 });
     }
 
     #[cfg(test)]
@@ -1008,8 +1035,13 @@ impl Lends {
 
     /// A window was put home.
     pub fn lent(&mut self, out: Out) {
+        let misses = self.misses_of(out.id);
         if let Some(r) = self.round.as_mut() {
             r.lent += 1;
+            if misses > 0 {
+                r.tried_again += 1;
+                r.misses = r.misses.max(misses);
+            }
         }
         // Left hidden by an earlier round and listed at its park since: how long that took.
         if self.misses.iter().any(|(w, _)| *w == out.id)
@@ -1039,7 +1071,15 @@ impl Lends {
             move_ms: r.move_ms,
             apps: r.apps,
             first_to_last: r.calls.map(|(s, e)| e.saturating_duration_since(s)),
+            tried_again: r.tried_again,
+            misses: r.misses,
         })
+    }
+
+    /// How many times window `id` was left hidden by a round of this Mission Control (0:
+    /// never, or forgotten since: a close, a new opening).
+    pub fn misses_of(&self, id: WindowId) -> u8 {
+        self.misses.iter().find(|(w, _)| *w == id).map_or(0, |(_, n)| *n)
     }
 
     /// True when the window list is to be read at `now` for what Mission Control did with
@@ -1077,6 +1117,7 @@ impl Lends {
             Settled::Picked => self.picked.push(id),
             Settled::Back => self.back += 1,
             Settled::Missed => self.missed.push(id),
+            Settled::Moved => self.moved.push(id),
         }
     }
 
@@ -1088,9 +1129,10 @@ impl Lends {
             back: std::mem::take(&mut self.back),
             picked: std::mem::take(&mut self.picked),
             missed: std::mem::take(&mut self.missed),
+            moved: std::mem::take(&mut self.moved),
             took: now.saturating_duration_since(closed),
         };
-        (done.back > 0 || !done.picked.is_empty() || !done.missed.is_empty()).then_some(done)
+        (done.back > 0 || !done.picked.is_empty() || !done.missed.is_empty() || !done.moved.is_empty()).then_some(done)
     }
 
     /// True while Mission Control is listed.
@@ -1374,6 +1416,7 @@ mod tests {
         assert_eq!((done.by, done.asked, done.lent, done.took), (By::Shown, 3, 2, ms(40)));
         assert_eq!((done.park_ms, done.parks_ms, done.move_ms, done.apps), (40, 30, 3, 2));
         assert_eq!(done.first_to_last, Some(ms(16)), "from the first call to the end of the last");
+        assert_eq!((done.tried_again, done.misses), (0, 0), "w(3) was late for its turn, never left hidden");
         assert_eq!(l.round_done(t + ms(120)), None, "said once");
         assert!(!l.measure_due(t + ms(500)));
         assert!(l.measure_due(t + ms(110) + MEASURE_AFTER));
@@ -1449,7 +1492,7 @@ mod tests {
         assert!(l.retries_due(t + RETRY_AFTER));
         assert_eq!(l.take_queue(), vec![w(4)]);
         l.lent(out(4));
-        assert_eq!(l.round_done(t + RETRY_AFTER + ms(5)).map(|d| d.lent), Some(1));
+        assert_eq!(l.round_done(t + RETRY_AFTER + ms(5)).map(|d| (d.lent, d.tried_again, d.misses)), Some((1, 1, 1)), "put home after one miss");
         // Closed while one waits: forgotten, nothing goes into a queue after.
         let mut l = Lends::default();
         l.saw(true, t);
@@ -1494,8 +1537,9 @@ mod tests {
         assert!(!l.retries_due(t + ms(100) + RETRY_AFTER) && l.retries_due(t + ms(100) + RETRY_AFTER * 2));
         assert_eq!((1..PARK_TRIES).map(retry_pause).sum::<Duration>(), RETRY_SPAN);
         l.take_queue();
+        assert_eq!((l.misses_of(w(2)), l.misses_of(w(1))), (2, 0));
         l.lent(out(2));
-        assert_eq!(l.round_done(t + ms(230)).map(|d| (d.by, d.asked, d.lent)), Some((By::Key, 2, 2)));
+        assert_eq!(l.round_done(t + ms(230)).map(|d| (d.by, d.asked, d.lent, d.tried_again, d.misses)), Some((By::Key, 2, 2, 1, 2)), "one put home after its second miss");
         // Tried again before anything shows; no Mission Control within the key's wait: over.
         let mut l = Lends::default();
         l.set_mode(Mode::Key);
@@ -1681,6 +1725,24 @@ mod tests {
     }
 
     #[test]
+    fn a_window_dragged_to_another_desktop_is_out_no_more_and_said_moved() {
+        let t = Instant::now();
+        let mut l = Lends::default();
+        l.set_mode(Mode::Shown);
+        assert!(l.saw(true, t).is_some());
+        l.lent(out(1));
+        l.lent(Out { at_card: true, ..out(2) });
+        l.placed([w(2)]);
+        assert!(l.saw(false, t + ms(1000)).is_some());
+        l.settle(w(2), Settled::Moved);
+        assert!(!l.is_placed(w(2)), "placed for a pick no more");
+        assert_eq!(l.out().iter().map(|o| o.id).collect::<Vec<_>>(), vec![w(1)]);
+        l.settle(w(1), Settled::Back);
+        let done = l.back_done(t + ms(1040)).expect("the summary");
+        assert_eq!((done.back, done.moved, done.picked.len(), done.missed.len()), (1, vec![w(2)], 0, 0));
+    }
+
+    #[test]
     fn turned_off_while_windows_are_out_they_still_go_back_at_the_close() {
         let t = Instant::now();
         let mut l = Lends::default();
@@ -1768,7 +1830,7 @@ mod tests {
         assert_eq!(l.pick_held(), None);
         // Closed: the windows placed wait for their switch (their app in front), the rest go back.
         assert!(l.saw(false, pick + ms(800)).is_some());
-        assert_eq!(fate(false, true, ms(5)), Fate::Wait, "placed, the switch not shown yet");
+        assert_eq!(fate(false, false, true, ms(5)), Fate::Wait, "placed, the switch not shown yet");
         l.settle(w(3), Settled::Back);
         l.settle(w(1), Settled::Picked);
         l.settle(w(2), Settled::Picked);
@@ -1817,11 +1879,16 @@ mod tests {
 
     #[test]
     fn a_picked_windows_stage_is_left_to_its_switch() {
-        assert_eq!(fate(true, true, ms(0)), Fate::Forget, "its stage is in front");
-        assert_eq!(fate(true, false, ms(5000)), Fate::Forget);
-        assert_eq!(fate(false, false, ms(0)), Fate::TakeBack, "another app's: back at once");
-        assert_eq!(fate(false, true, ms(200)), Fate::Wait, "the app in front: its switch may still come");
-        assert_eq!(fate(false, true, PICK_WAIT), Fate::TakeBack, "none came");
+        assert_eq!(fate(false, true, true, ms(0)), Fate::Forget, "its stage is in front");
+        assert_eq!(fate(false, true, false, ms(5000)), Fate::Forget);
+        assert_eq!(fate(false, false, false, ms(0)), Fate::TakeBack, "another app's: back at once");
+        assert_eq!(fate(false, false, true, ms(200)), Fate::Wait, "the app in front: its switch may still come");
+        assert_eq!(fate(false, false, true, PICK_WAIT), Fate::TakeBack, "none came");
+        // Dragged onto another Desktop in Mission Control's bar (round mc-desktop-move): left
+        // there whatever else holds, never taken back nor waiting for a switch here.
+        for (shown, front, since) in [(false, false, ms(0)), (false, true, ms(200)), (false, true, PICK_WAIT), (true, true, ms(0))] {
+            assert_eq!(fate(true, shown, front, since), Fate::Moved, "shown {shown} front {front} since {since:?}");
+        }
     }
 
     #[test]

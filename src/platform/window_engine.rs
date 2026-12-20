@@ -103,6 +103,9 @@ pub struct Parks {
     /// Where each window asked was listed after its park's move (`None`: not listed, or the
     /// move not taken).
     pub landed: Vec<(WindowId, Option<Rect>)>,
+    /// Those of `took` listed at their park already: their apps were asked nothing (an
+    /// earlier park's move, listed since).
+    pub found: Vec<WindowId>,
     /// The apps asked at once.
     pub apps: usize,
     /// From the first park to the last answer, in milliseconds.
@@ -275,6 +278,38 @@ pub trait WindowEngine: Send + Sync {
     /// True while window `id`, hidden by this engine, is on its Desktop for a while
     /// ([`Self::lend_home`]): on a Desktop on purpose, not let out by something else.
     fn lent(&self, _id: WindowId) -> bool {
+        false
+    }
+
+    /// Window `id`, lent ([`Self::lend_home`], Mission Control's rounds), was dragged by the
+    /// user onto another Desktop (Mission Control's bar, round mc-desktop-move): this engine
+    /// lets it go where it is, with no move between Spaces, and counts it hidden and lent no
+    /// more; a park's frame is set again where it is, through Accessibility. Nothing goes
+    /// back to the Desktop it was hidden from later: no take back, no show of its, no
+    /// sweep. The Corner engine: nothing (it lends nothing).
+    fn let_go_moved(&self, _id: WindowId) {}
+
+    /// True when this engine can take a window to a Desktop that does not show: onto it
+    /// ([`Self::to_desktop`]), or into its hiding place for a stage of that Desktop (a
+    /// [`Self::hide`] from the Desktop [`Self::hidden_at`] noted). Asked for a window of an
+    /// app opened again within two minutes of its quit, whose stage is on another Desktop
+    /// than the one macOS opened it on (round relaunch-desktop,
+    /// [`crate::engine::model::Model::set_desktops_to_cross`]). The Corner engine: false. It
+    /// moves no window through a private call, and no public call moves a window to another
+    /// Desktop.
+    fn crosses_desktops(&self) -> bool {
+        false
+    }
+
+    /// Takes window `id`, shown or held on its way in ([`Self::about_to_show`]), onto
+    /// Desktop `desk` (the window server's id, listed now, shown or not), out of every other
+    /// Space; true when the window server lists it there and nowhere else. A move of ours
+    /// across Desktops: the one case where the model's Desktop for a window is the truth and
+    /// the window server's is stale, so the caller says so to whoever asks the window server
+    /// first (`controller/relaunch.rs`). Not for a window the model counts hidden there: its
+    /// hide takes it into its stage's hiding place. Under an engine that cannot
+    /// ([`Self::crosses_desktops`]): nothing, false. WM thread.
+    fn to_desktop(&self, _id: WindowId, _desk: u64) -> bool {
         false
     }
 

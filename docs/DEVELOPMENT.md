@@ -7,8 +7,12 @@ app should behave is in [UX-SPEC.md](UX-SPEC.md); publishing a release is in
 
 ## Requirements
 
-- A Mac with Apple silicon (the app is built for arm64 only), macOS 14 or later
-- Rust: `rust-toolchain.toml` pins the version (rustup installs it on the first build)
+- A Mac with Apple silicon or Intel, macOS 14 or later. A release is one universal program
+  (arm64 and x86_64); on Apple silicon the Intel half and its tests run under Rosetta
+  (`softwareupdate --install-rosetta`)
+- Rust: `rust-toolchain.toml` pins the version and both targets (rustup installs them on the
+  first build). Run cargo from the repository's folder: `.cargo/config.toml` there sets the
+  oldest macOS of every build (`MACOSX_DEPLOYMENT_TARGET`, 14.0) and the Intel runner
 - Xcode command-line tools (`swiftc` builds the test fixture)
 - The local signing identity (below)
 
@@ -34,18 +38,18 @@ terminal has its approvals checked against the terminal, not the app.
 
 | Target | What it does |
 |---|---|
-| `make build` | `cargo build --release` (`FEATURES=probes` adds the probes) |
+| `make build` | `cargo build --release` (`FEATURES=probes` adds the probes; `ARCH=universal`, `x86_64` or `arm64` builds for that, default the host's: `scripts/build.sh`) |
 | `make bundle` | assembles `target/Stage Manager.app` (version from `Cargo.toml`) |
 | `make sign` | signs the bundle with the local identity (hardened runtime) |
 | `make dev` | builds with the probes, signs, then copies the app to `~/Library/Application Support/Stage Manager Dev/` |
 | `make run` | `dev`, then launches that copy and tails today's log |
 | `make install` | copies the signed app to `~/Applications` (refused while that copy runs: quit it first) |
 | `make fixture` | builds `target/SM Fixture.app`, the test window app |
-| `make check` | `cargo test --features probes` and `cargo clippy --all-targets -- -D warnings`, with and without the probes |
+| `make check` | `cargo test --features probes` and `cargo clippy --all-targets -- -D warnings`, with and without the probes (`ARCH=x86_64`: for the Intel target) |
 | `make icon` | regenerates the app icon (needs Xcode 26; outputs are committed) |
 | `make dmg-art` | re-renders the DMG window from `art/dmg.py` and `art/dmg/text.json` |
 | `make social-art` | re-renders the info page's link-preview card from `art/social.py` |
-| `make dmg` | a DMG of the locally signed app, for checking its layout only |
+| `make dmg` | a DMG of the locally signed universal app, for checking its layout only |
 | `make release` | the public, notarized DMG and Homebrew cask ([RELEASING.md](RELEASING.md)) |
 
 Dev runs and tests always launch from the fixed dev copy. macOS approves screen capture per
@@ -69,6 +73,30 @@ The model's tests run once per window engine: a test inside `both_engines! { .. 
 and the fake desk (`Desk`) hide windows the way that engine does. A test of the park
 corner's own geometry goes in `corner_nuance! { .. }` and runs on the Corner engine only;
 the Spaces engine's own tests are in `src/engine/spaces.rs`.
+
+### Intel
+
+`make check ARCH=x86_64` runs the same tests and clippy for the Intel target; on Apple silicon
+the tests run under Rosetta. The linker leaves an x86_64 program unsigned (an arm64 one is
+signed ad hoc), so cargo starts it through `scripts/run-signed.sh`, which signs it ad hoc
+first: the tests of the program's own signature then prove the same on both. CI runs the
+checks on Apple silicon and natively on GitHub's Intel image, builds the universal program,
+and on Intel prints what `probe-spaces read` and `probe-spaces names` find (read only).
+
+The live scripts run on the Intel half with `ARCH=x86_64`: `ARCH=x86_64 scripts/test-stages.sh`
+builds the test copy as a thin Intel program (its `make sign` reads `ARCH`), and
+`scripts/dev-app.sh` puts that copy in the dev location, where Rosetta runs it; the fixture
+stays the host's. `make dev ARCH=x86_64` does the same for a dev copy, and
+`make install ARCH=universal` installs the universal app. Rosetta for ordinary apps ends with
+macOS 28, and GitHub's Intel image in fall 2027; after that neither checks the Intel half.
+
+Run 12-20 (macOS 27.3, an Apple silicon Mac, nobody at it): under the Corner engine the suite
+on the Intel half gave what the Apple silicon half and a build without this work gave the
+same day, 1121 checks passed. The 11 that failed on each are the Spaces engine's launch probe,
+which macOS 27.3 turns down (UX-SPEC, "How windows are hidden"). The Intel copy's first launch
+under Rosetta is slow: two checks of the capture phase's first seconds failed in the first run
+and passed in the next. A universal copy runs its Apple silicon half there (`lsappinfo`:
+`Arch=ARM64`).
 
 ### The bench
 
@@ -121,6 +149,16 @@ doing, the desk plays with `Desk::at` (at a time) and `Desk::on_raise` (a while 
 app's raise of a window). Print what to assert:
 `BENCH_PRINT=1 cargo test --lib switch::print_them -- --nocapture`.
 
+`src/platform/controller/bench/click_in_switch.rs` pins a press on an arriving window's
+picture during a switch (round click-in-switch): ⌘Tab to an app in another stage, a press
+inside its window's frame while the switch holds it, then ⌘P, under both engines, with
+Finder holding a window in a stage or not. Without the switch-press tap the press reaches the
+wallpaper and the desk activates Finder 105 ms on (`Desk::finder_after_wallpaper`); the
+outcome reads that Finder's notices were the press's echo, the stage in front and the
+keyboard on the app's window. With the tap (`Bench::tap_press`, the tap's question handled
+as the WM thread handles it) the press goes to the window. Print them:
+`BENCH_PRINT=1 cargo test --lib click_in_switch::print_them -- --nocapture`.
+
 `src/platform/controller/bench/reads.rs` pins what the first Tab of ⌘Tab and a press on a
 Dock item read: the desk counts every read of the window server (a window list, windows
 described, SkyLight's reads), every Accessibility message and every read of the Dock's
@@ -159,7 +197,9 @@ the app's own predictions (the module's docs have each rule and what is left out
 | R4 | once quiet, always: nothing lent, arranged ahead or kept; each Desktop shows one stage whole or nothing; every shown window at its own frame; the model and the desk agree |
 | R5 | a click on the app in front that has a window on the other Desktop: one slide there, a stage of it in front |
 | R6 | a click on a card of the Desktop shown: no slide, that stage in front, its app active |
-| R0 | ⌘ let go on the app in front, or a click on it with no window elsewhere: nothing changes |
+| R7 | a click on the app in front with no window elsewhere, its window in the stage in front and another stage of it here: no slide, that other stage in front (`[stages] dock_click_cycles`) |
+| R8 | a click on the app in front with no window elsewhere, none in the stage in front and a stage of it here: no slide, a stage of it in front (`[stages] dock_click_cycles`) |
+| R0 | ⌘ let go on the app in front, or a click on it with no window elsewhere, its window in front and no other stage here: nothing changes |
 
 A rule's name with `s` (`R1s`) means macOS ended where it should and a window showed on the
 way that is in no stage the burst had in front. What the desk cannot judge is counted, not
@@ -205,9 +245,13 @@ its ctl socket and reading the window server's view of the windows:
 
 ```sh
 scripts/test-stages.sh                    # every phase: m3 safety m4 m6 restore strip native
-                                          # relaunch visible parity motion slots expose mission looks capture raise park
+                                          # relaunch dock-cycle visible parity motion slots expose mission looks capture raise park
                                           # kept offscreen enhanced stale handles displays reads
 scripts/test-stages.sh m3 safety          # some phases
+scripts/test-stages.sh dock-cycle         # three clicks on the Dock item of the app in front
+                                          # go round its two stages; with the desktop revealed
+                                          # one brings its last stage; key off: nothing
+                                          # (captures off; SM_ENGINE=spaces for the Spaces engine)
 scripts/test-stages.sh still              # by name only, as away, glass and crop (a combined
                                           # card drawn whole, one of its windows lifted off
                                           # alone in the column, dropped in a gap, dragged out)
@@ -219,6 +263,29 @@ scripts/test-stages.sh rest               # by name only: the housekeeping rests
 scripts/test-stages.sh key-landing [--rounds N]   # by name only: a switch's incoming window is
                                           # key, its app active, before it shows (the fixtures'
                                           # own events, captures off; either engine)
+scripts/test-stages.sh click-in-switch [--rounds N]   # by name only: a click posted on a switch's
+                                          # arriving window's picture 0.3 s in reaches that
+                                          # window (the fixture's own mouse-down), its stage
+                                          # stays in front, Finder is not active, the log's
+                                          # line says "given to the window" with its ms
+                                          # (captures off; either engine). It finds its own
+                                          # place first: a read of the window list
+                                          # (probe-windows --all, nothing clicked) for every
+                                          # point with only the wallpaper, clear of other apps'
+                                          # windows, the strip, the Dock and the menu bar; the
+                                          # fixtures open at the frame holding the most, and
+                                          # the clicks go at the first still clear once the app
+                                          # runs (its desktop icons known); none: skipped
+                                          # (scripts/click_place.py; offline:
+                                          # python3 scripts/test_click_place_unit.py)
+scripts/test-stages.sh alert              # by name only: an alert of the app's own with one
+                                          # button closes by Return and again by Escape; with
+                                          # two, Return answers the first and Escape the cancel
+                                          # one; each button's key and VoiceOver title read
+                                          # back (`ctl debug-alert`; keys posted to the app's
+                                          # own pid only, no fixture, captures off); with
+                                          # nobody at the Mac it presses the alert's top
+                                          # margin first (`debug-click`) to make it key
 scripts/test-stages.sh spaces             # the two-Desktop check, guided (you switch Desktops)
 scripts/test-stages.sh spaces --auto      # the same, hands-free, on an unlocked idle Mac
 SM_DESKTOPS=guess scripts/test-stages.sh spaces --auto   # the same with the Desktops guessed
@@ -245,10 +312,46 @@ topmost along the whole path, and the pointer is put back afterwards.
 `scripts/test-update-quit.sh` checks an update installed at the user's Quit with a local
 fake release: a test build (`--features update-test`) runs from a scratch folder, a copy
 relabelled 99.0.0 sits on a local disk image, and the script checks that `ctl quit` installs
-nothing, the next launch removes the left-behind copy and owes an early check, and the
-menu's Quit (`ctl debug-menu-quit`) installs 99.0.0 without reopening it. It manages no app
-and refuses to run beside a running Stage Manager; run it while at the Mac (an automatic
-install goes by itself after 120 s with no input).
+nothing, the next launch keeps the left-behind copy and owes an early check, and the
+menu's Quit (`ctl debug-menu-quit`) installs 99.0.0 without reopening it. A fourth step puts
+the old version back and installs as Install and Relaunch does (`ctl debug-update` without
+`STAGE_MANAGER_UPDATE_AUTO`): the helper opens 99.0.0 and waits for its `ctl ping` answer,
+nothing is rolled back and no note is left (a test build answers `ping` with its bundle's
+version, so the relabelled copy answers 99.0.0; a copy that answers another version is
+taken as not started, stopped after 45 s, and the old version comes back with a note). A
+fifth step, only without `SM_OLD_BIN`, does that on purpose: the old version again, started
+with `STAGE_MANAGER_UPDATE_NO_ANSWER`, installs as Install and Relaunch does; the helper
+opens 99.0.0, hears no answer, stops it after 45 s, puts the old version back and opens it,
+and the old version shows the helper's note in its own words (the sentence 1.10.2's helper
+wrote) and leaves no note file; `ctl quit` then ends it with the note's alert open. It
+manages no app and refuses to run beside a running Stage Manager; run it while at the Mac
+(an automatic install goes by itself after 120 s with no input). macOS shows its own
+Accessibility request for the test copy, which is signed with the local identity and was
+never given access: the test needs none, and the request can be left alone or denied.
+`SM_OLD_BIN=<binary>` bundles the copy that runs from an older
+checkout's test build (`--features update-test`) while the fake release stays this
+checkout's: an old version's own updater and helper installing a new one, as an installed
+release does. `SM_KEEP_LOGS=<dir>` copies the scratch home's logs, the helper's note if any
+and a listing of the scratch apps folder into `<dir>` before the scratch folder goes.
+
+`scripts/test-update-release.sh` checks what the script above cannot: a real release's proof.
+For a copy signed with the local identity the update code skips it (the copy is not strict),
+so this script needs `CERT_NAME` set to a Developer ID Application identity (its name, as
+`security find-identity -p codesigning` lists it) and refuses without one. It signs the same
+test build (`target/update-test`) with that identity, runs it from a scratch folder with
+`STAGE_MANAGER_UPDATE_CURRENT=0.0.1` (so the newest release on GitHub is newer) and nothing
+local, and `ctl debug-update` installs the newest release as Install and Relaunch does: the
+script checks that the copy proves updates strictly with its team, that GitHub offers the
+release, that the disk image is downloaded and it and the app on it are verified (the disk
+image's signature, Developer ID and team, notarization, a newer version), that the helper
+installs it and the released version answers `ctl ping` from another process, and that the
+installed copy is the release and not the test copy (Gatekeeper accepts it as a notarized
+Developer ID app, where it does not take the test copy for notarized; another build or
+commit in `ping`; another executable), whole, with no working folder, note, rollback or
+failed proof left and nothing running. When GitHub cannot be reached it says so in one line
+and exits with 2. A Developer ID copy is the installed app to macOS, so no request of
+macOS's shows. It installs the release already published, never the one being made.
+`SM_KEEP_LOGS=<dir>` as above.
 
 ### Measuring cost
 
@@ -330,7 +433,11 @@ STAGE_MANAGER_ONLY=dev.eugene.stagemanager.fixture STAGE_MANAGER_NO_PROMPT=1 mak
 `FIXTURE_WINDOWS`, `FIXTURE_PANEL=1`, `FIXTURE_BACKGROUND=1` and `FIXTURE_TITLE`.
 `--events-file F` appends the app's own events to `F`, one line each with the wall clock in
 ms: `app-active`, `app-inactive`, and per window `key`, `not-key`, `main`, `not-main`,
-`visible`, `not-visible` (`test-stages.sh key-landing` reads them, with no screen capture).
+`visible`, `not-visible` (`test-stages.sh key-landing` reads them, with no screen capture),
+and each press one of its windows gets: `mouse-down` or `right-mouse-down`, the window and
+the click count (`test-stages.sh click-in-switch`). `--menu standard` gives the fixture a
+standard Window menu (Minimize on ⌘M) and `--menu other` an Image ▸ Adjustments ▸ Curves… on
+⌘M that writes `cmd-m-item` to the events file (`test-stages.sh cmd-m-menu`).
 Every option is listed at the top of `scripts/fixture/main.swift`.
 
 ## Environment variables
@@ -361,6 +468,7 @@ The installed app is never started with any of them, so none acts on a user's co
 | `STAGE_MANAGER_ENGINE` | yes, `ONLY` | `spaces`: the Spaces window engine, whatever the config says (`SM_ENGINE` sets it) |
 | `STAGE_MANAGER_PROBE_FAIL` | yes, `ONLY` | `hide` or `show`: that step of the Spaces engine's launch probe is not sent, as on a Mac that refuses it |
 | `STAGE_MANAGER_DEBUG_ACTIVATION_DELAY_MS` | yes, `ONLY` | activation notices reach the WM thread this late (as under load; `test-stages.sh stale`) |
+| `STAGE_MANAGER_DEBUG_MENU_READ_DELAY_MS` | yes, `ONLY` | an app's menu bar is read this much later after its activation: an app "not read yet" for ⌘M (`test-stages.sh cmd-m-menu`) |
 | `STAGE_MANAGER_CAPTURE_SCK` | yes, `ONLY` | every window picture and the desktop's still through ScreenCaptureKit, the window server's own source off (as before 1.9) |
 | `STAGE_MANAGER_STILL_SCK` | yes, `ONLY` | the still of the desktop in the park corner through ScreenCaptureKit alone, the window server's call off (as before round desktop-still; `SM_STILL=sck` sets it) |
 | `STAGE_MANAGER_DESKTOPS_GUESS` | yes, `ONLY` | the window server's Desktops are not read: Desktops by the windows on screen (as 1.9.2 under the Corner engine) |
@@ -375,6 +483,8 @@ The installed app is never started with any of them, so none acts on a user's co
 | `STAGE_MANAGER_UPDATE_VERSION` | builds with `--features update-test` only | the update check offers this version instead of asking GitHub |
 | `STAGE_MANAGER_UPDATE_DMG` | builds with `--features update-test` only | an update installs from this local disk image instead of downloading one (a locally signed app then trusts its own designated requirement) |
 | `STAGE_MANAGER_UPDATE_AUTO` | builds with `--features update-test` only | `1` makes `ctl debug-update` ready the update as an automatic install (it waits for the user to be away, or installs at the user's Quit) |
+| `STAGE_MANAGER_UPDATE_NO_ANSWER` | builds with `--features update-test` only | set and not empty, the installer helper hears no `ctl ping` answer from the new version (as if it never came up): it stops it after 45 s and puts the old version back |
+| `STAGE_MANAGER_UPDATE_CURRENT` | builds with `--features update-test` only | a version (X.Y.Z): the app takes itself to be it for updates, the version a release must be newer than in the check and the proof (the bundle's and `ping`'s stay the build's) |
 | `STAGE_MANAGER_THUMBNAIL_MS` | `strip-demo` only | the demo's capture interval |
 | `STAGE_MANAGER_DEMO_LAYOUT` | `strip-demo` only | `chunks`: each app's windows in stages of 1, 2, 3 (default `native`, one stage per app) |
 | `STAGE_MANAGER_DEMO_NUMBERS` | `strip-demo` only | `1`: number badges on the cards |
@@ -391,7 +501,7 @@ The installed app is never started with any of them, so none acts on a user's co
 | `SM_APP`, `SM_BIN` | `scripts/bundle.sh` | the bundle to assemble and the binary to put in it (default `target/Stage Manager.app`, `target/release/stage-manager`) |
 | `SM_DEV_APP` | `scripts/dev-app.sh`, `test_stages.py` | where the dev copy goes and runs from (`make install` points it at `~/Applications`) |
 | `SM_FIXTURE_ID` | `test-stages.sh`, `measure.sh`, `test_stages.py` | the main fixture's bundle id |
-| `SM_ENGINE` | `test-stages.sh`, `test_stages.py`, `measure_stages.py` | `spaces` runs the suite under the Spaces engine (sets `STAGE_MANAGER_ENGINE`); default the Corner engine |
+| `SM_ENGINE` | `test-stages.sh`, `test_stages.py`, `measure_stages.py` | `spaces` runs the suite under the Spaces engine (sets `STAGE_MANAGER_ENGINE`); default the Corner engine. Where the launch probe fails by itself (macOS 27.3), a `spaces` run stops at its first launch and says why, and the Corner suite skips the Spaces engine's own checks |
 | `SM_DESKTOPS` | `test_stages.py`, `test_spaces.py` | `guess` runs every app with the window server's Desktop reads off (sets `STAGE_MANAGER_DESKTOPS_GUESS`); default the reads on |
 | `SM_STILL` | `test_stages.py` | `sck` runs every app with the desktop's still through ScreenCaptureKit alone (sets `STAGE_MANAGER_STILL_SCK`); default the window server's call first. The `still` and `capture` phases run both ways |
 | `SM_SCREENSHOTS` | `test_stages.py` | a folder: turns on the visible phase's strip screenshots |
@@ -463,7 +573,16 @@ ID` takes our handle on a window for dead until it is looked up afresh (`test-st
 handles`); each refuses to act outside the app's own and `STAGE_MANAGER_ONLY` windows.
 `debug-switch N` switches to stage N with the switch's motion, as a card click or a hotkey
 plays it (`switch N` plays none; `test-stages.sh key-landing`): it acts on stages, as
-`switch` does, and only in a test run (`STAGE_MANAGER_TEST`). See `src/platform/ctl.rs`.
+`switch` does, and only in a test run (`STAGE_MANAGER_TEST`). `debug-arriving-click X Y
+[hold=MS]` clicks inside the frame of a fixture's window a switch holds off the Desktop now
+(the topmost window at the point ours, a fixture's or the desktop itself; `test-stages.sh
+click-in-switch`). `debug-alert one|two` shows a test alert of the app's ordinary kind
+(one button, OK; or OK and Not Now, Not Now the cancel one), `debug-alert` says whether it
+is open and key, which button answered, its window's frame, a point on it clear of every
+button to press (`press_at`) and each button's title, key, VoiceOver title and frame,
+`debug-alert return|escape` types that key to the app's own pid, only while the test alert
+is the key window, and `debug-alert close` closes it (`test-stages.sh alert`). See
+`src/platform/ctl.rs`.
 
 ## Other tools
 
@@ -475,7 +594,7 @@ The probes, the strip demo and the previews below (`probe-spaces`, `probe-shadow
 `make install`, `make dmg` and `make release` build without it, and such a build answers
 each of them with one line and a non-zero exit. The feature adds only the probes' own modules
 and their dispatch, so the live suite tests the product code a release ships.
-`probe-windows`, `probe-screen` and `debug-post-space` are in every build.
+`probe-windows`, `probe-screen`, `probe-desktop` and `debug-post-space` are in every build.
 
 - `stage-manager preview settings|welcome|about|update|… [--dark|--light] [--pane PANE] [--mode MODE] [--png FILE]`
   opens one of the app's windows alone, or draws it to a PNG, without managing anything.
@@ -486,6 +605,11 @@ and their dispatch, so the live suite tests the product code a release ships.
   `--features debug-render`) are described in `src/ui/strip_demo.rs`.
 - `stage-manager probe-windows <bundle-id>…` (or `--all`), `probe-screen` and `probe-patch` print the
   window server's view of apps, of the screen, and what the corner patch would draw.
+- `stage-manager probe-desktop` prints what lies at the desktop's level on screen (each window
+  below layer 0 with its owner's process name, layer and frame, never a title), what a still
+  of each corner would show and whether the corner's timer could rest there, and
+  `StandardHideWidgets`: run with a widget placed in a corner, it shows how a widget lies in
+  the window server's list.
 - `scripts/probe_park.py` measures where macOS leaves a parked window.
 - `scripts/probe_apple.py [dock-front|mission-pick|mission-open|mission-close-key|…-ours|frames-setup]`
   measures Apple's Stage Manager on the fixtures (with `SM_TEST_TOGGLE_APPLE_SM=1`; it restores
@@ -790,10 +914,12 @@ one-line explanation. That table drives parsing, the commented default file, `co
 
 - `src/engine`, `src/config.rs` — the pure engine and configuration: stages, rules,
   placement, Desktops, persistence, safety decisions. Unit tested.
-- `src/logbook`, `src/updates.rs`, `src/self_update.rs`, `src/app_state.rs` — the daily log,
-  update checks, update installs (what a new version must prove, the swap and its rollback)
-  and the app's own memory, also pure. `src/platform/updater.rs` downloads, verifies and
-  hands the swap to `stage-manager --update-helper` at quit.
+- `src/logbook`, `src/app_state.rs` — the daily log and the app's own memory, also pure.
+- `src/self_update.rs` — the app's side of updating itself: who the app is to the crate
+  `mac_app_updater` (which checks, downloads, verifies and hands the swap to
+  `stage-manager --update-helper` at quit), when a ready update installs, and the tests that
+  hold every name an update shares across versions. `src/update_words.rs` — every sentence a
+  person reads about an update (the crate words nothing for a person: it gives values).
 - `src/platform` — macOS glue: Accessibility, the window server, ScreenCaptureKit, hotkeys,
   input, displays, the WM thread, safety (registry, signals, guardian), ctl, login item.
   `src/platform/fake.rs` and `src/platform/controller/bench.rs` are test only (the bench).

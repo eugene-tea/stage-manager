@@ -13,6 +13,7 @@
 //! the wrong type is an error, and a bad file keeps the previous config: at a reload the one
 //! in force, at launch the last good copy ([`last_good`]).
 
+pub(crate) mod app_check;
 pub(crate) mod edit;
 pub(crate) mod hotkey;
 pub mod last_good;
@@ -23,7 +24,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::engine::model::{ActiveCard, ModelOptions, StripOptions, StripOrder};
-use crate::engine::rules::{Decision, Placement, Rule, RuleAction, RuleSet};
+use crate::engine::rules::{Decision, Placement, Rule, RuleAction, RuleSet, same_bundle_id};
 use crate::engine::settings::NativeSettings;
 
 pub use hotkey::{Hotkey, HotkeyCommand, HotkeyConfig, Key, Mods, NumberedHotkey};
@@ -422,6 +423,9 @@ pub struct WindowsConfig {
     pub fit: FitMode,
     pub fit_margin: f64,
     pub minimize_to_strip: bool,
+    /// A window minimized out of a stage joins the card of the windows minimized out of it
+    /// before, while that card is as they left it ([`crate::engine::model::ModelOptions::minimize_alone`]).
+    pub minimize_keeps_group: bool,
     pub focus_echo_ms: u64,
     /// A press on a parked window's sliver does nothing (Apple's parked windows cannot be
     /// grabbed); off, it reaches the app and its stage comes on release.
@@ -505,6 +509,11 @@ pub struct StagesConfig {
     /// stages they were in (on by default); off, a stage of its own, as any newly opened app
     /// (Apple's).
     pub restore_after_relaunch: bool,
+    /// A plain click on the Dock item of the app in front brings its next stage on the
+    /// same Desktop in front, the one in front longest ago, or its last one when none of its
+    /// windows is in front (on by default); off, Apple's: nothing changes. A window of the app on another Desktop comes first (macOS goes
+    /// there).
+    pub dock_click_cycles: bool,
     /// With `[windows] apple_stage_manager_on = "integrate"`, after a restart or a new login Apple's stages
     /// are put back as saved once their windows have reopened (on by default).
     pub restore_apple_stages: bool,
@@ -512,7 +521,7 @@ pub struct StagesConfig {
 
 impl Default for StagesConfig {
     fn default() -> Self {
-        Self { names: Vec::new(), restore_after_restart: true, new_apps_join_current: false, restore_after_relaunch: true, restore_apple_stages: true }
+        Self { names: Vec::new(), restore_after_restart: true, new_apps_join_current: false, restore_after_relaunch: true, dock_click_cycles: true, restore_apple_stages: true }
     }
 }
 
@@ -560,14 +569,15 @@ impl LogLevel {
     }
 
     /// The filter directives it stands for (`RUST_LOG` syntax): other crates stay at
-    /// `info` while ours are at `debug` or `trace`.
+    /// `info` while ours are at `debug` or `trace`: the app's own code and its update code
+    /// (the crate `mac_app_updater`, Stage Manager's update code made into a crate).
     pub fn directives(self) -> &'static str {
         match self {
             Self::Error => "error",
             Self::Warn => "warn",
             Self::Info => "info",
-            Self::Debug => "info,stage_manager=debug",
-            Self::Trace => "info,stage_manager=trace",
+            Self::Debug => "info,stage_manager=debug,mac_app_updater=debug",
+            Self::Trace => "info,stage_manager=trace,mac_app_updater=trace",
         }
     }
 }
@@ -968,7 +978,8 @@ impl Config {
             let b = b.trim();
             if b.is_empty() {
                 warnings.push("[strip] dock_ignore: an empty bundle id was ignored".to_string());
-            } else if !dock_ignore.iter().any(|d| d == b) {
+            } else if !dock_ignore.iter().any(|d| same_bundle_id(d, b)) {
+                // The first spelling stays; one in other case names the same app.
                 dock_ignore.push(b.to_string());
             }
         }
@@ -1154,6 +1165,7 @@ impl Config {
                 },
                 fit_margin: v.num("windows.fit_margin"),
                 minimize_to_strip: v.flag("windows.minimize_to_strip"),
+                minimize_keeps_group: v.flag("windows.minimize_keeps_group"),
                 focus_echo_ms: v.uint("windows.focus_echo_ms"),
                 inert_slivers: v.flag("windows.inert_slivers"),
                 park_inside: v.num("windows.park_inside"),
@@ -1173,6 +1185,7 @@ impl Config {
                 restore_after_restart: v.flag("stages.restore_after_restart"),
                 new_apps_join_current: v.flag("stages.new_apps_join_current"),
                 restore_after_relaunch: v.flag("stages.restore_after_relaunch"),
+                dock_click_cycles: v.flag("stages.dock_click_cycles"),
                 restore_apple_stages: v.flag("stages.restore_apple_stages"),
             },
             restore: RestoreConfig { saved_size: v.flag("restore.saved_size") },
@@ -1212,6 +1225,7 @@ impl Config {
             main_only: self.displays.main_only,
             keep_app_frames: !self.restore.saved_size,
             relaunch_fresh: !self.stages.restore_after_relaunch,
+            minimize_alone: !self.windows.minimize_keeps_group,
         }
     }
 }
@@ -1374,9 +1388,27 @@ impl ConfigStore {
 }
 
 /// `stage-manager config ...`: `check [file]` (or `--check`: errors and warnings with their
-/// line numbers), `--print-defaults`, `--explain <section.key>`, `--reference` (the table in
+/// line numbers, and a note for each bundle ID no app on this Mac has, [`app_check`]),
+/// `--print-defaults`, `--explain <section.key>`, `--reference` (the table in
 /// `docs/CONFIG.md`). Returns the exit code and output.
 pub fn command(args: &[String]) -> (i32, String) {
+    command_with(args, &app_on_this_mac)
+}
+
+/// Launch Services' answer for `config check`'s notes.
+#[cfg(target_os = "macos")]
+fn app_on_this_mac(bundle_id: &str) -> bool {
+    crate::platform::apps::app_exists(bundle_id)
+}
+
+/// No Launch Services (not macOS): every app counts as there and nothing is noted.
+#[cfg(not(target_os = "macos"))]
+fn app_on_this_mac(_: &str) -> bool {
+    true
+}
+
+/// [`command`] with the lookup of `config check`'s notes passed in (a fake in tests).
+fn command_with(args: &[String], installed: app_check::Installed) -> (i32, String) {
     match args.first().map(String::as_str) {
         Some("--print-defaults") => (0, default_file()),
         Some("--reference") => (0, schema::markdown_reference()),
@@ -1398,11 +1430,17 @@ pub fn command(args: &[String]) -> (i32, String) {
         Some("check" | "--check") => {
             let path = args.get(1).map(PathBuf::from).or_else(default_path);
             let Some(path) = path else { return (2, "no config path\n".into()) };
-            match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| Config::parse(&t).map_err(|e| e.0)) {
-                Ok(p) => {
+            let checked = std::fs::read_to_string(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|t| Config::parse(&t).map(|p| (t, p)).map_err(|e| e.0));
+            match checked {
+                Ok((text, p)) => {
                     let mut out = format!("{}: ok\n", path.display());
                     for w in p.warnings {
                         out.push_str(&format!("warning: {w}\n"));
+                    }
+                    for n in app_check::notes(&text, &p.config, installed) {
+                        out.push_str(&format!("note: {n}\n"));
                     }
                     (0, out)
                 }
@@ -1489,6 +1527,16 @@ mod tests {
         // Each key alone: one off leaves the other on.
         assert!(p.config.stages.restore_after_restart);
         assert!(parse("[stages]\nrestore_after_restart = false\n").config.stages.restore_after_relaunch);
+    }
+
+    #[test]
+    fn dock_click_cycles_is_on_by_default_and_can_be_turned_off() {
+        // It fills a gap Apple left (a Dock click on the app in front does nothing), so it
+        // ships on; off is Apple's.
+        assert!(Config::default().stages.dock_click_cycles);
+        let p = parse("[stages]\ndock_click_cycles = false\n");
+        assert!(!p.config.stages.dock_click_cycles && p.warnings.is_empty(), "{:?}", p.warnings);
+        assert!(p.config.stages.restore_after_relaunch, "one key alone");
     }
 
     #[test]
@@ -1593,7 +1641,7 @@ mod tests {
         assert_eq!(c.level.directives(), "info");
         let p = parse("[log]\nlevel = \"debug\"\ndays = 3\nmax_mb_per_day = 5\nmax_mb_total = 0\ntitles = true\n");
         assert_eq!(p.config.log, LogConfig { level: LogLevel::Debug, days: 3, max_mb_per_day: 5, max_mb_total: 1, titles: true });
-        assert_eq!(p.config.log.level.directives(), "info,stage_manager=debug");
+        assert_eq!(p.config.log.level.directives(), "info,stage_manager=debug,mac_app_updater=debug");
         assert_eq!(p.warnings.len(), 1, "max_mb_total clamped: {:?}", p.warnings);
         assert!(Config::parse("[log]\nlevel = \"loud\"\n").is_err());
     }
@@ -1930,9 +1978,10 @@ swipe = true
         let read = |t: &str| parse(t).config.strip.dock_ignore;
         assert_eq!(Config::default().strip.dock_ignore, ["com.apple.finder"]);
         assert_eq!(read("[strip]\ndock_ignore = []"), Vec::<String>::new(), "an empty list: every app counts");
-        let p = parse("[strip]\ndock_ignore = [\" com.example.files \", \"\", \"com.example.files\", \"com.apple.finder\"]");
-        assert_eq!(p.config.strip.dock_ignore, ["com.example.files", "com.apple.finder"], "trimmed, no empties, no repeats");
+        let p = parse("[strip]\ndock_ignore = [\" com.example.files \", \"\", \"com.example.files\", \"COM.Example.Files\", \"com.apple.finder\"]");
+        assert_eq!(p.config.strip.dock_ignore, ["com.example.files", "com.apple.finder"], "trimmed, no empties, no repeats in any case");
         assert_eq!(p.warnings.len(), 1, "the empty id warns: {:?}", p.warnings);
+        assert_eq!(read("[strip]\ndock_ignore = [\"Com.Example.Files\", \"com.example.files\"]"), ["Com.Example.Files"], "the first spelling, as written");
         assert_eq!(p.config.model_options(NativeSettings::default(), 5).dock_ignore, p.config.strip.dock_ignore);
         assert!(Config::parse("[strip]\ndock_ignore = \"com.apple.finder\"").is_err(), "a list");
         assert!(Config::parse("[strip]\ndock_ignore = [1]").is_err(), "of bundle ids");
@@ -2063,5 +2112,33 @@ swipe = true
         let (code, out) = command(&["--check".into(), path.display().to_string()]);
         assert_eq!(code, 0);
         assert!(out.contains("warning"));
+    }
+
+    /// `config check` notes a rule's app no app on this Mac has, and still says ok (exit 0);
+    /// an app's ID in other case, and `"*"`, get no note.
+    #[test]
+    fn config_check_notes_an_app_id_no_app_has() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("c.toml");
+        let check = |text: &str| {
+            std::fs::write(&path, text).expect("write");
+            let here = |id: &str| id.eq_ignore_ascii_case("com.apple.TextEdit");
+            command_with(&["check".into(), path.display().to_string()], &here)
+        };
+        let (code, out) = check("[[rule]]\napp = \"com.example.gone\"\naction = \"new\"\n");
+        assert_eq!(code, 0);
+        assert_eq!(
+            out,
+            format!("{}: ok\nnote: line 2: [[rule]] #1 app \"com.example.gone\": no app on this Mac has this ID\n", path.display())
+        );
+        let (code, out) = check("[[rule]]\napp = \"COM.Apple.TextEdit\"\naction = \"current\"\n\n[[rule]]\napp = \"*\"\naction = \"new\"\n");
+        assert_eq!((code, out), (0, format!("{}: ok\n", path.display())));
+        // After the warnings; an error still fails, with no notes.
+        let (code, out) = check("[[rule]]\napp = \"com.example.gone\"\nbogus = 1\n");
+        assert_eq!(code, 0);
+        let lines: Vec<&str> = out.lines().collect();
+        assert!(lines.len() == 3 && lines[1].starts_with("warning: ") && lines[2].starts_with("note: "), "{out}");
+        let (code, out) = check("[[rule]]\napp = \"com.example.gone\"\naction = \"sideways\"\n");
+        assert!(code == 1 && !out.contains("note"), "{out}");
     }
 }

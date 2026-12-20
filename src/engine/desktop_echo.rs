@@ -109,7 +109,19 @@ impl DesktopEcho {
     /// and the press is down, or it is the owner's first such notice since the release and
     /// the echo is still pending. Call it once per notice of the owner: it counts the notice.
     pub fn heard(&mut self, bundle_id: Option<&str>, told: Told, now: Instant) -> Cause {
-        let (Some(t), true) = (self.since, bundle_id == Some(DESKTOP_OWNER)) else { return Cause::Other };
+        if bundle_id != Some(DESKTOP_OWNER) {
+            return Cause::Other;
+        }
+        self.counts(told, now)
+    }
+
+    /// [`Self::heard`] for a notice already known to come from the app the press went to
+    /// (the desktop's owner here; another app for a press that went beneath a switch's
+    /// picture, [`super::switch_press::PressEcho`]): the press's own while it is down, else
+    /// its echo when it is the first of its kind since the release and the cap has not run
+    /// out. Counts the notice.
+    pub fn counts(&mut self, told: Told, now: Instant) -> Cause {
+        let Some(t) = self.since else { return Cause::Other };
         if self.down {
             // The user holds the desktop: the owner's, however many.
             let pending = self.pending(now);

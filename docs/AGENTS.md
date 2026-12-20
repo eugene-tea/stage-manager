@@ -47,7 +47,9 @@ B="/Applications/Stage Manager.app/Contents/MacOS/stage-manager"
 ```
 
 Prints `…: ok` and any warnings (exit 0), or the error with its line number (exit 1). Fix
-every error and warning you caused.
+every error and warning you caused. A `note:` line names a bundle ID that no app on this Mac
+has: check it for a typo (the case of its letters does not matter); a rule for an app not
+installed here is fine.
 
 ## Read the app's state
 

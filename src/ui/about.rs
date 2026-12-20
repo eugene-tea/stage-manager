@@ -14,7 +14,7 @@ use objc2_foundation::{
     MainThreadMarker, NSAttributedString, NSBundle, NSDictionary, NSMutableAttributedString, NSString, NSURL,
 };
 
-use crate::updates::{PAGES_URL, REPO_URL};
+use crate::self_update::PAGES_URL;
 
 /// The copyright line.
 pub const COPYRIGHT: &str = "© 2026 Eugene T";
@@ -75,7 +75,7 @@ pub fn credits() -> Retained<NSAttributedString> {
     out.appendAttributedString(&run("By ", None, &grey));
     out.appendAttributedString(&run("eugene-tea", Some(PAGES_URL), &grey));
     out.appendAttributedString(&run("\n", None, &grey));
-    out.appendAttributedString(&run("Source code on GitHub", Some(REPO_URL), &grey));
+    out.appendAttributedString(&run("Source code on GitHub", Some(mac_app_updater::repo_url()), &grey));
     out.into_super()
 }
 

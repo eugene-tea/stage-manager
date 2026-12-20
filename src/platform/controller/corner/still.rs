@@ -11,6 +11,7 @@ use super::cover::cover_desktop_forced;
 use crate::engine::geometry::{Point, Rect};
 use crate::engine::model::Display;
 use crate::engine::corner::patch_still::{self as ps, Still, TakeFacts};
+use crate::engine::corner::still_pace::Widgets;
 use crate::platform::{desktop, desktop_shot, windows};
 
 /// What [`Controller::corner_still`] found.
@@ -39,7 +40,9 @@ impl Controller {
     /// Never taken while a switch runs, an overview is up, a Space change is being recognized
     /// or a Desktop slides, nor just after a Space change or a drop ([`ps::may_take`]); none on
     /// a full-screen Space, and none at rest ([`desktop_shot::rest`]: the screen locked, the
-    /// display asleep; for a cover alone, also no input and no switch for 2 min).
+    /// display asleep; for a cover alone, also no input and no switch for 2 min). The timer's
+    /// pace is the rule's ([`crate::engine::corner::still_pace`]): it rests where the
+    /// wallpaper alone lies in the corner, widgets hidden on the desktop among its facts.
     pub(super) fn corner_still(&self, d: &Display, rect: Option<Rect>, items: Option<&[Rect]>, now: Instant) -> CornerStill {
         let config = self.store.config();
         let Some(rect) = rect.filter(|_| config.windows.corner_patch) else { return CornerStill::default() };
@@ -69,7 +72,10 @@ impl Controller {
             since_input: input::since_last_input(),
             since_switch: self.last_switch.map(|t| now.saturating_duration_since(t)),
         };
-        desktop_shot::keep_fresh(screen, key.clone(), block, moment, desktop_shot::Wants { cover, patch: true }, safety, now);
+        // Widgets hidden on the desktop: none can lie in the corner (round corner-still-pace:
+        // the timer may rest where the wallpaper alone lies there).
+        let widgets = if self.settings.hide_widgets_standard { Widgets::Hidden } else { Widgets::Shown };
+        desktop_shot::keep_fresh(screen, key.clone(), block, moment, desktop_shot::Wants { cover, patch: true }, widgets, safety, now);
         let still = desktop_shot::for_patch(screen, rect, &key, moment, safety, now);
         // As before this round: the file's picture is kept rendered for a cover's still of the
         // icons only, never during an overview, a Space change, a full-screen Space or a

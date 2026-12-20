@@ -113,7 +113,9 @@ phase: a click or key press ends the restore window early). Run by name only: st
 corner patch drawn from a still of the desktop, with window captures on: a disk image of the
 test's own mounted and its icon placed under the park corner; the patch shows over it, the
 icon opens with a double click through the patch and drags out, a new still follows; the
-volume is ejected after), and away (after a simulated restart the windows saved on one Desktop and
+volume is ejected after), still-rest (attended runs only, captures on: the still of the corner
+rests where the wallpaper alone lies there, and a disk image's icon put under the corner
+brings a still at once and the timer back; see `phase_still_rest`), and away (after a simulated restart the windows saved on one Desktop and
 shown on another are named in the restore's line, titles hashed, and nowhere else; an old
 config's `[stages] restore_notice` loads without a warning; hands off the Mac, as in
 restore; see `phase_away`).
@@ -184,6 +186,22 @@ LIVE_LANDING = ENGINE == "spaces" and (os.environ.get("STAGE_MANAGER_LANDING") o
 SPACES = ENGINE == "spaces"
 if ENGINE != "corner":
     ENV["STAGE_MANAGER_ENGINE"] = ENGINE
+# Where macOS turns the Spaces engine's calls down (macOS 27.3: UX-SPEC, "How windows are
+# hidden"), a launch that asks for it runs the Corner engine, its launch probe failed by
+# itself. The reason is the app's own (`ctl state` `engine.probe.reason`), never a macOS
+# version. Set once a launch has shown it (note_refused): the checks that need the Spaces
+# engine running then skip with it (refused_skip), and a run under SM_ENGINE=spaces stops at
+# its first launch (SpacesRefused).
+SPACES_REFUSED = None
+# The first launch of a run under SM_ENGINE=spaces that asks for the Spaces engine is still to
+# come (start_app).
+FIRST_SPACES_LAUNCH = True
+
+
+class SpacesRefused(BaseException):
+    """A run under SM_ENGINE=spaces whose first launch found the Spaces engine refused: the
+    run stops there (main says why). A BaseException, as SystemExit is, so that no phase's
+    `except Exception` around a poll takes it for a failed one."""
 # SM_DESKTOPS=guess: every app run has the window server's Desktop reads forced off
 # (STAGE_MANAGER_DESKTOPS_GUESS): Desktops by the windows on screen, as 1.9.2 under the
 # Corner engine. Default: the reads on, under both engines.
@@ -663,8 +681,32 @@ def archive_log():
     os.rename(log, path)
     return path
 
+def note_refused(engine, forced=False):
+    """The launch probe's reason when a launch that asked for the Spaces engine (`engine`:
+    `ctl state` `engine`) runs the Corner one because its probe failed by itself; else None.
+    `forced`: the launch asked the probe to fail (STAGE_MANAGER_PROBE_FAIL), which says
+    nothing of this Mac. Kept in SPACES_REFUSED."""
+    global SPACES_REFUSED
+    e = engine or {}
+    p = e.get("probe") or {}
+    if forced or e.get("kind") != "corner" or p.get("ok") is not False:
+        return None
+    SPACES_REFUSED = p.get("reason") or "no reason given"
+    return SPACES_REFUSED
+
+
+def refused_skip(what):
+    """True (and one skip line) once the Spaces engine is known not to run on this Mac."""
+    if SPACES_REFUSED:
+        skip(what, f"the Spaces engine cannot run on this Mac: its launch probe fails ({SPACES_REFUSED})")
+    return bool(SPACES_REFUSED)
+
+
 def start_app(expect_windows, extra_env=None, fresh_log=True, capture=False):
-    """Launches the app (window captures off unless `capture`) and waits for its windows."""
+    """Launches the app (window captures off unless `capture`) and waits for its windows.
+    Under SM_ENGINE=spaces, the run's first launch that asks for the Spaces engine and finds
+    it refused (note_refused) stops the run: SpacesRefused."""
+    global FIRST_SPACES_LAUNCH
     if app_pid():
         stop_app()
     if fresh_log:
@@ -691,11 +733,16 @@ def start_app(expect_windows, extra_env=None, fresh_log=True, capture=False):
     ok = wait_until(app_pid, 15, "the app")
     if not ok:
         return None
-    return wait_until(
+    up = wait_until(
         lambda: (lambda s: s if s.get("ok") and len(s["windows"]) >= expect_windows else None)(ctl("state")),
         20,
         f"{expect_windows} managed windows",
     )
+    if SPACES and FIRST_SPACES_LAUNCH and env.get("STAGE_MANAGER_ENGINE") == "spaces":
+        FIRST_SPACES_LAUNCH = False
+        if note_refused((up or ctl("state")).get("engine"), forced=bool(env.get("STAGE_MANAGER_PROBE_FAIL"))):
+            raise SpacesRefused(SPACES_REFUSED)
+    return up
 
 def wait_gone(pid, timeout=10):
     def gone():
@@ -851,10 +898,23 @@ def ensure_something_parked():
     return check(any(w["parked"] for w in state()["windows"]), "drill setup: a window is parked")
 
 
+def parked_on_screen():
+    """True once the window server lists a fixture window where the engine under test keeps
+    hidden windows (`tucked`). The model marks a window parked before its move lands."""
+    wins, d = fixture_windows()
+    return any(tucked(w, d) for w in wins)
+
+
 def drill(name, kill, evidence):
     say(f"-- drill: {name}")
     start_app(1, extra_env={"STAGE_MANAGER_TEST": "1"})
     ensure_something_parked()
+    # The exit comes once a window is really hidden, not only marked so: a kill -9 about
+    # 150 ms after the launch came before the park landed (12-12, a busy Mac), the guardian's
+    # scan had nothing to bring back, and its watch brought the window back a moment later
+    # by another line than the drill reads.
+    check(bool(wait_until(parked_on_screen, 5, "a fixture window where hidden windows are kept")),
+          f"{name}: a window is hidden on screen before the exit")
     pid = app_pid()
     guards = guardian_pids(pid)
     kill(pid)
@@ -1486,6 +1546,8 @@ def drill_handoff_to_spaces():
     say("-- drill: a Corner copy's guardian hands its watch to a Spaces run (review 1.9, C-2/C-3)")
     if corner_only("a Corner copy's window parked in the corner, handed to a Spaces run"):
         return
+    if refused_skip("handoff to Spaces"):
+        return
     start_app(1, extra_env={"STAGE_MANAGER_TEST": "1"})
     ensure_something_parked()
     time.sleep(1.0)
@@ -1517,8 +1579,21 @@ def drill_handoff_to_spaces():
     b = app_pid()
     for g in guards_a:
         wait_gone(g, 15)
-    check((ctl("state").get("engine") or {}).get("kind") == "spaces", "handoff to Spaces: B runs the Spaces engine")
     check(set(parked_ids) <= set(ctl("state").get("taken") or []), "handoff to Spaces: B took the window")
+    b_engine = ctl("state").get("engine") or {}
+    if note_refused(b_engine):
+        # B runs the Corner engine: a Corner-to-Corner handoff, which drill_handoff checks.
+        refused_skip("handoff to Spaces: B's Spaces engine and the window in its card")
+        os.kill(fixture[0], signal.SIGINFO)
+        time.sleep(1.5)
+        guards_b = guardian_pids(b)
+        ctl("quit")
+        wait_gone(b)
+        for g in guards_b:
+            wait_gone(g, 15)
+        all_onscreen("handoff to Spaces drill (B on the Corner engine)")
+        return
+    check(b_engine.get("kind") == "spaces", "handoff to Spaces: B runs the Spaces engine")
     mark = len(log_text())
     # Its Desktop shows: the window is ordered in where it was, in the park corner.
     os.kill(fixture[0], signal.SIGINFO)
@@ -2650,7 +2725,9 @@ def phase_relaunch():
     The same with Charlie's stage in front and the group in the strip (an app that crashed
     while another stage was shown): the group comes in front, both windows in it.
     With the key off (a live reload) the same quit and launch give Alpha a stage of its own,
-    in front (Apple's). Past the two minutes is the unit tests' (`quit/rejoin_tests.rs`)."""
+    in front (Apple's). Past the two minutes is the unit tests' (`quit/rejoin_tests.rs`).
+    Last, under the Spaces engine with a second Desktop: a window of another Desktop goes back
+    to its stage there (`relaunch_two_desktops`, round relaunch-desktop)."""
     say("\n== relaunch: an app quit and opened again within two minutes goes back to its stage ==")
     stop_app()
     stop_all_fixtures()
@@ -2729,11 +2806,218 @@ def phase_relaunch():
         check(s is not None and len(s["stages"]) == n + 1,
               f"key off: a stage of its own, in front ({stage_titles(state())})")
         consistent("relaunch, key off")
+        relaunch_two_desktops()
     finally:
         stop_app()
         all_onscreen("relaunch phase quit")
         stop_all_fixtures()
         write_config(None)
+
+
+# The INFO line of a click on the Dock item of the app in front that brings its next stage,
+# and that of one with none of its windows in front that brings its last stage.
+DOCK_CYCLE_LINE = "dock: the app in front's item clicked: its next stage comes in front"
+DOCK_LAST_LINE = "dock: the app in front's item clicked with none of its windows in front: its last stage comes in front"
+
+
+def phase_dock_cycle():
+    """`[stages] dock_click_cycles` (on by default, round dock-cycle): a plain click on the
+    Dock item of the app in front, with no window of it on another Desktop, brings its next
+    stage on the same Desktop in front, as a card click on it would; Apple's does nothing
+    there (UX-SPEC, "Activation"). Alpha with two windows, each in a stage of its own, and
+    Bravo with one; Alpha 1's stage in front, Alpha active. Alpha's Dock item gets three
+    posted clicks (`ctl debug-dock-click … real`, through the input monitor as a person's),
+    1.5 s apart: after each the other Alpha stage is in front (Alpha 2, Alpha 1, Alpha 2),
+    Alpha 2 or Alpha 1 has the keyboard, the log has the cycle's INFO line once, and every
+    window is where the model says. Then the desktop revealed (`ctl reveal`, no click: Alpha
+    stays in front, else that part is skipped) and one more click: Alpha 2's stage, its most
+    recent and its focused window's, comes back, Alpha 2 with the keyboard, the other INFO
+    line once. With the key off (a live reload) a last click changes nothing and logs no
+    such line. Window captures off (`start_app`'s default); either engine
+    (`SM_ENGINE`). A window on another Desktop, Mission Control and a modifier are the
+    bench's (`bench/dock_cycle.rs`)."""
+    say("\n== dock-cycle: a Dock click on the app in front brings its next stage on this Desktop ==")
+    stop_app()
+    stop_all_fixtures()
+    write_config(None)
+    start_extra("a", 2)
+    start_extra("b", 1)
+    activate("a")
+    time.sleep(1.0)
+    s = start_app(3, extra_env={"STAGE_MANAGER_TEST": "1"})
+    if not check(s is not None, "app up with Alpha's two windows and Bravo's"):
+        return
+    try:
+        titles = by_title(s)
+        if not check("Alpha 1" in titles and "Alpha 2" in titles, f"Alpha 1 and Alpha 2 managed ({stage_titles(s)})"):
+            return
+        if number_of(s, "Alpha 1") == number_of(s, "Alpha 2"):
+            do("new", titles["Alpha 2"]["id"])
+        s = wait_state(lambda x: number_of(x, "Alpha 1") != number_of(x, "Alpha 2"), "Alpha's windows in two stages")
+        if not check(s is not None, f"Alpha's two windows in two stages ({stage_titles(state())})"):
+            return
+        do("switch", number_of(state(), "Alpha 1"))
+        activate("a")
+        s = wait_state(lambda x: active_titles(x) == {"Alpha 1"}, "Alpha 1's stage in front")
+        if not check(s is not None, f"Alpha 1's stage in front, Alpha 2's in the strip ({stage_titles(state())})"):
+            return
+        time.sleep(0.8)  # past the activation echo window
+        consistent("dock-cycle start")
+        for k, want in enumerate(("Alpha 2", "Alpha 1", "Alpha 2"), 1):
+            before = len(log_text())
+            t0 = time.time()
+            r = ctl("debug-dock-click", EXTRA["a"][0], "real")
+            if not check(r.get("ok"), f"click {k}: Alpha's Dock item got a posted click ({r.get('error') or 'ok'})"):
+                return
+            time.sleep(max(0.0, t0 + 1.5 - time.time()))
+            s = state()
+            key = by_title(s).get(want, {}).get("id")
+            check(active_titles(s) == {want}, f"click {k}: {want}'s stage in front ({stage_titles(s)})")
+            check(key is not None and s.get("focused") == key, f"click {k}: {want} has the keyboard (focused {s.get('focused')}, {want} {key})")
+            lines = log_text()[before:].count(DOCK_CYCLE_LINE)
+            check(lines == 1, f"click {k}: the cycle's INFO line, once ({lines})")
+            consistent(f"dock-cycle click {k}")
+        say("-- the desktop revealed, Alpha in front: a click on its item brings its last stage")
+        do("reveal")
+        s = wait_state(lambda x: not active_titles(x), "the desktop revealed")
+        front = frontmost_bundle()
+        if s is None:
+            check(False, f"the desktop revealed ({stage_titles(state())})")
+        elif front != EXTRA["a"][0]:
+            skip("dock-cycle, the desktop revealed", f"Alpha did not stay in front with the desktop revealed ({front})")
+        else:
+            time.sleep(0.8)
+            before = len(log_text())
+            r = ctl("debug-dock-click", EXTRA["a"][0], "real")
+            if check(r.get("ok"), f"revealed: Alpha's Dock item got a posted click ({r.get('error') or 'ok'})"):
+                time.sleep(1.5)
+                s = state()
+                key = by_title(s).get("Alpha 2", {}).get("id")
+                check(active_titles(s) == {"Alpha 2"}, f"revealed: Alpha 2's stage back in front ({stage_titles(s)})")
+                check(key is not None and s.get("focused") == key, f"revealed: Alpha 2 has the keyboard (focused {s.get('focused')}, Alpha 2 {key})")
+                lines = log_text()[before:].count(DOCK_LAST_LINE)
+                check(lines == 1, f"revealed: the last stage's INFO line, once ({lines})")
+                consistent("dock-cycle, revealed")
+        if active_titles(state()) != {"Alpha 2"}:
+            do("switch", number_of(state(), "Alpha 2"))
+            activate("a")
+            wait_state(lambda x: active_titles(x) == {"Alpha 2"}, "Alpha 2's stage in front")
+        say("-- the key off: a click on Alpha's item changes nothing (Apple's)")
+        check(set_config_live("[stages]\ndock_click_cycles = false\n"), "the key turned off")
+        time.sleep(0.8)
+        before = len(log_text())
+        r = ctl("debug-dock-click", EXTRA["a"][0], "real")
+        check(r.get("ok"), f"key off: Alpha's Dock item got a posted click ({r.get('error') or 'ok'})")
+        time.sleep(1.5)
+        s = state()
+        check(active_titles(s) == {"Alpha 2"}, f"key off: Alpha 2's stage still in front ({stage_titles(s)})")
+        check(DOCK_CYCLE_LINE not in log_text()[before:] and DOCK_LAST_LINE not in log_text()[before:], "key off: no cycle in the log")
+        consistent("dock-cycle, key off")
+    finally:
+        stop_app()
+        all_onscreen("dock-cycle phase quit")
+        stop_all_fixtures()
+        write_config(None)
+
+
+def relaunch_go(direction, steps, what):
+    """`steps` Desktop switches by the shortcut (`ctl debug-space`, which answers once the
+    change is handled); the state after, or None when one did not change the Desktop."""
+    for _ in range(steps):
+        before = ctl("space").get("space")
+        ctl("debug-space", direction)
+        if not wait_until(lambda: (lambda v: v.get("space") != before and not v.get("settling"))(ctl("space")), 8, what):
+            return None
+    time.sleep(1.0)
+    return state()
+
+
+def relaunch_two_desktops():
+    """Round relaunch-desktop (the owner's report of 12-09: a browser with a window in a stage
+    on each of two Desktops, quit and opened again from the first, had both windows opened
+    there). Spaces engine only (`SM_ENGINE=spaces`), with a second Desktop on the main screen
+    and the Desktop shortcuts (⌃← ⌃→) on; else skipped. Runs inside `phase_relaunch`, the app
+    up with the three fixture apps.
+
+    Alpha with two windows on Desktop A; "Alpha 2" is put on Desktop B (the app's test call,
+    `ctl debug-window-desktop`, as a drag in Mission Control's bar) and Desktop B is visited
+    once, so that it is in a stage there; back on A. Alpha quits and opens again 2 s later:
+    macOS opens both windows on Desktop A. 3 s later: the window server has the new "Alpha 2"
+    on Desktop B and the model in a stage there, "Alpha 1" is in a stage of Desktop A, nobody
+    left Desktop A, one move across Desktops was made and none missed. Then Desktop B is
+    visited: "Alpha 2" shows there. Fixture windows only."""
+    say("-- two Desktops: Alpha's window of Desktop B goes back to its stage there")
+    if not SPACES:
+        skip("relaunch, two Desktops", "the Spaces engine's own (the Accessibility mode moves no window to another Desktop); run with SM_ENGINE=spaces")
+        return
+    listing = (state().get("desks") or {}).get("listing") or []
+    order = [d["id"] for d in (listing[0].get("desks") or [])] if listing else []
+    home = listing[0].get("current") if listing else None
+    if home not in order or len(order) < 2:
+        skip("relaunch, two Desktops", "one Desktop only on the main screen: add a Desktop and run again")
+        return
+    at = order.index(home)
+    there = at + 1 if at + 1 < len(order) else at - 1
+    other, to, back = order[there], ("right" if there > at else "left"), ("left" if there > at else "right")
+    if not check(set_config_live("[stages]\nrestore_after_relaunch = true\n"), "two Desktops: the key on again"):
+        return
+    stop_extra("a")
+    wait_state(lambda x: not any(t.startswith("Alpha") for t in by_title(x)), "Alpha's windows to go")
+    start_extra("a", 2)
+    s = wait_state(lambda x: {"Alpha 1", "Alpha 2"} <= set(by_title(x)), "Alpha 1 and Alpha 2 managed", timeout=10)
+    if not check(s is not None, f"two Desktops: Alpha runs with two windows ({stage_titles(state())})"):
+        return
+    space_a = s["space"]
+    r = ctl("debug-window-desktop", by_title(s)["Alpha 2"]["id"], other)
+    if not check(r.get("ok") and r.get("desktop") == other, f"two Desktops: Alpha 2 put on Desktop B ({r})"):
+        return
+    wait_state(lambda x: "Alpha 2" not in by_title(x), "Alpha 2 to leave Desktop A's stages", timeout=8)
+    s = relaunch_go(to, 1, "Desktop B to show")
+    if not s:
+        skip("relaunch, two Desktops", "the Desktop shortcut changed nothing (⌃← and ⌃→ off in Keyboard Shortcuts → Mission Control?)")
+        return
+    space_b = s["space"]
+    s = wait_state(lambda x: "Alpha 2" in by_title(x) and by_title(x)["Alpha 2"]["space"] == space_b, "Alpha 2 in a stage on Desktop B", timeout=8)
+    ok = check(s is not None and not by_title(s)["Alpha 2"]["parked"], f"two Desktops: on Desktop B, Alpha 2 is in a stage there, in front ({stage_titles(state())})")
+    s = relaunch_go(back, 1, "Desktop A to show")
+    if not (ok and check(s is not None and s["space"] == space_a, "two Desktops: back on Desktop A")):
+        return
+    time.sleep(0.8)
+
+    before = len(log_text())
+    crossed = (s.get("relaunch") or {}).get("crossed", 0)
+    stop_extra("a")
+    wait_state(lambda x: not any(t.startswith("Alpha") for t in by_title(x)), "Alpha's windows to go")
+    time.sleep(2.0)
+    start_extra("a", 2)
+    s = wait_state(lambda x: {"Alpha 1", "Alpha 2"} <= set(by_title(x)), "Alpha 1 and Alpha 2 managed again", timeout=10)
+    if not check(s is not None, f"two Desktops: Alpha opened again with two windows ({stage_titles(state())})"):
+        return
+    time.sleep(3.0)
+    s = state()
+    t = by_title(s)
+    a1, a2 = t.get("Alpha 1"), t.get("Alpha 2")
+    if not check(a1 is not None and a2 is not None, "two Desktops: both windows still managed 3 s later"):
+        return
+    where = mc_move_where(a2["id"])
+    rl = s.get("relaunch") or {}
+    text = log_text()[before:]
+    check(a2["space"] == space_b and a1["space"] == space_a,
+          f"two Desktops: the model has Alpha 2 in a stage on Desktop B and Alpha 1 on Desktop A (spaces {a2['space']} and {a1['space']}; A is {space_a}, B is {space_b})")
+    check(where == other, f"two Desktops: the window server has Alpha 2 on Desktop B (on {where}; B is {other}, A is {home})")
+    check(s["space"] == space_a, "two Desktops: nobody left Desktop A")
+    check(rl.get("crossed", 0) == crossed + 1 and rl.get("missed", 0) == 0,
+          f"two Desktops: one move across Desktops, none missed (relaunch {rl})")
+    check("moved to its Desktop" in text and "taken to the Desktop its stage is on" in text, "two Desktops: the rejoin's and the move's log lines")
+    say(f"    held by the launch's watch before it showed: {text.count('held_new=true')} of {text.count('taken to the Desktop its stage is on')} (a window not held is on Desktop A from its first frame to its placement)")
+    consistent("relaunch, two Desktops")
+    s = relaunch_go(to, 1, "Desktop B to show")
+    if check(s is not None and s["space"] == space_b, "two Desktops: Desktop B shows"):
+        w = by_title(s).get("Alpha 2")
+        check(w is not None and not w["parked"] and w["space"] == space_b and mc_move_where(w["id"]) == other,
+              f"two Desktops: on Desktop B, Alpha 2 is shown in its stage ({stage_titles(s)})")
+        consistent("relaunch, on Desktop B")
+        relaunch_go(back, 1, "Desktop A to show")
 
 
 # ----- native: wallpaper clicks and Finder ----------------------------------------------
@@ -5937,13 +6221,18 @@ def still_compare_check(label, what):
 def still_pace_check(label):
     """Round desktop-still: with a sliver showing and nothing touched, the next still comes
     the same way as the kept one and by that way alone (`costs`): the window server's with no
-    still asked of ScreenCaptureKit (10 s at most), or with SM_STILL=sck ScreenCaptureKit's
-    (30 s at most with no icon in the corner, 10 s with one)."""
+    still asked of ScreenCaptureKit, or with SM_STILL=sck ScreenCaptureKit's. It comes within
+    the timer's pace as `desktop_still.pace` gives it (round corner-still-pace: 10 s, 30 s
+    through ScreenCaptureKit with no icon in the corner, 60 s at rest where the wallpaper
+    alone lies there)."""
     s0 = state()
     c0, serial = s0.get("costs") or {}, (s0.get("desktop_still") or {}).get("serial")
+    pace = (s0.get("desktop_still") or {}).get("pace") or {}
+    every = pace.get("every_s") or (30 if STILL_SCK else 10)
+    say(f"    the timer's pace: every {every} s{' (at rest)' if pace.get('rest') else ''}: {pace.get('why')}")
     t0 = time.time()
     fresh = wait_until(lambda: (lambda x: x if (x.get("desktop_still") or {}).get("serial") not in (None, serial) else None)(state()),
-                       38 if STILL_SCK else 16, "the next still of the desktop")
+                       every + 8, "the next still of the desktop")
     c1 = (fresh or state()).get("costs") or {}
     fast = c1.get("desktop_stills_fast", 0) - c0.get("desktop_stills_fast", 0)
     sck = c1.get("desktop_stills_sck", 0) - c0.get("desktop_stills_sck", 0)
@@ -5954,6 +6243,167 @@ def still_pace_check(label):
         check(fresh is not None and fast >= 1 and sck == 0,
               f"{label}: at rest the next still is the window server's alone, no listing ({fast} window server, {sck} ScreenCaptureKit; "
               f"one asked of ScreenCaptureKit is a proof again: the wallpaper or an icon changed)")
+
+
+STILL_REST_S = float(os.environ.get("SM_STILL_REST_S", "50"))
+
+
+def still_now(s=None):
+    """`ctl state`'s `desktop_still` (the main screen's)."""
+    return (s or state()).get("desktop_still") or {}
+
+
+def stills_taken(s):
+    """Stills of the desktop asked for since the launch (`costs.desktop_stills`)."""
+    return (s.get("costs") or {}).get("desktop_stills") or 0
+
+
+def wait_next_still(serial, timeout, what):
+    """The state once a still other than `serial` is kept, or None after `timeout` s."""
+    return wait_until(lambda: (lambda x: x if still_now(x).get("serial") not in (None, serial) else None)(state()), timeout, what)
+
+
+def still_rest_span(label, span):
+    """Untouched for `span` s right after a still: no still of the desktop is taken (the
+    backstop is 60 s), the pace stays at rest, and the patch still draws the still kept,
+    past the 45 s a still on the timer may stand. True when it held."""
+    s0 = state()
+    c0, serial = stills_taken(s0), still_now(s0).get("serial")
+    time.sleep(span)
+    s1 = state()
+    taken, ds = stills_taken(s1) - c0, still_now(s1)
+    age = (ds.get("age_ms") or 0) / 1000.0
+    say(f"    {span:.0f} s at rest: {taken} stills taken, the still kept {age:.0f} s old, the patch {ds.get('patch')}, pace {ds.get('pace')}")
+    ok = check(taken == 0 and ds.get("serial") == serial, f"{label}: no still of the desktop for {span:.0f} s at rest ({taken} taken)")
+    check((ds.get("pace") or {}).get("rest") is True, f"{label}: the pace is still the rest ({ds.get('pace')})")
+    check(ds.get("patch") == "ready" and patch_plan(s1).get("still") == serial,
+          f"{label}: the patch draws the still kept, {age:.0f} s old ({ds.get('patch')}, plan {patch_plan(s1)})")
+    return ok
+
+
+def phase_still_rest():
+    """Round corner-still-pace: the still of the desktop in the park corner rests where the
+    wallpaper alone lies there. ATTENDED RUNS ONLY: window captures are on (as in the still
+    phase), and an unattended run must not raise macOS's screen-capture alert. With a fixture
+    window parked and nothing in the corner but the wallpaper, `desktop_still.pace` comes to
+    rest (a backstop of 60 s) and, right after a still, no still is taken for SM_STILL_REST_S
+    seconds (50) untouched, the patch drawing the still kept past the timer's 45 s. Then the
+    test's own disk image (made in the test's home, never a file of the owner's Desktop) is
+    mounted and its icon moved under the corner with Finder's `desktop position`, as in the
+    still phase: a still follows at once (within the plan after the app reads the icon), the
+    pace is the timer's 10 s for the icon, and the next still comes within it. The image
+    ejected, the rest comes back and no still is taken for 30 s. Needs widgets hidden on the
+    desktop (`StandardHideWidgets` 1): with them shown the timer keeps its pace by design,
+    which is checked, and the rest is skipped; SM_STILL_REST_HIDE_WIDGETS=1 sets the value for
+    the phase and puts the old one back after (com.apple.WindowManager, restored whatever
+    happens). A wallpaper that changes by itself (a shuffle, an aerial, a dynamic picture by
+    the clock) or a desktop icon of the owner's in the corner keeps the timer too: skipped
+    with the app's reason. Run by name only."""
+    say("\n== still-rest: no still of the desktop on the timer where the wallpaper alone lies in the corner ==")
+    old_hide = wm_default("StandardHideWidgets")
+    wrote = False
+    name = f"SM Fixture Icon {os.getpid()}"
+    dmg = os.path.join(HOME, "icon-rest.dmg")
+    mount = None
+    try:
+        if old_hide != "1" and os.environ.get("SM_STILL_REST_HIDE_WIDGETS") == "1":
+            r = subprocess.run(["defaults", "write", "com.apple.WindowManager", "StandardHideWidgets", "-int", "1"], capture_output=True, text=True)
+            wrote = check(r.returncode == 0, f"still-rest: widgets hidden on the desktop for the phase ({r.stderr.strip() or 'ok'})")
+        stop_app()
+        stop_fixture()
+        p = os.path.join(HOME, "state.json")
+        if os.path.exists(p):
+            os.remove(p)
+        start_fixture(2)
+        s = start_app(2, extra_env={"STAGE_MANAGER_TEST": "1"}, capture=True)
+        if not check(s is not None, "still-rest: app up with captures on"):
+            return
+        t = by_title(s)
+        do("send", 2, t["Fixture 1"]["id"])
+        ready = wait_until(lambda: (lambda x: x if still_now(x).get("patch") == "ready"
+                                    and patch_plan(x).get("show") and patch_plan(x).get("still") is not None else None)(state()),
+                           20, "the corner patch drawn from a still of the desktop")
+        if not check(ready is not None, f"still-rest: the patch is drawn from a still ({still_now()})"):
+            return
+        if wm_default("StandardHideWidgets") != "1":
+            time.sleep(12)
+            pace = still_now().get("pace") or {}
+            check(pace.get("rest") is False and "widgets" in (pace.get("why") or ""),
+                  f"still-rest: widgets shown on the desktop keep the timer ({pace})")
+            skip("still-rest: the rest", "widgets are shown on the desktop (StandardHideWidgets); SM_STILL_REST_HIDE_WIDGETS=1 hides them for the phase")
+            return
+        rested = wait_until(lambda: (lambda x: x if (still_now(x).get("pace") or {}).get("rest") else None)(state()), 30, "the timer at rest")
+        if rested is None:
+            pace = still_now().get("pace") or {}
+            why = pace.get("why") or ""
+            if any(w in why for w in ("wallpaper", "picture", "shuffl", "aerial", "video", "clock", "icon")):
+                skip("still-rest: the rest", f"the app keeps the timer here: {why}")
+            else:
+                check(False, f"still-rest: the timer comes to rest with the wallpaper alone in the corner ({pace}; desk {still_now().get('desk')})")
+            return
+        say(f"    at rest: {still_now(rested).get('pace')}; desk {still_now(rested).get('desk')}; wallpaper {still_now(rested).get('wallpaper')}")
+        check(wait_next_still(still_now(rested).get("serial"), 70, "the backstop's still") is not None, "still-rest: the backstop takes a still within its minute")
+        still_rest_span("still-rest", STILL_REST_S)
+
+        say("-- a desktop icon put under the corner: a still at once, the timer back")
+        rect = patch_plan(state()).get("show") or patch_plan(ready)["show"]
+        display = ready["display"]["frame"]
+        r = subprocess.run(["hdiutil", "create", "-ov", "-size", "2m", "-fs", "HFS+", "-volname", name, dmg], capture_output=True, text=True)
+        if not check(r.returncode == 0, f"still-rest: a disk image made ({r.stderr.strip() or 'ok'})"):
+            return
+        r = subprocess.run(["hdiutil", "attach", dmg], capture_output=True, text=True)
+        mount = next((ln.split("\t")[-1].strip() for ln in r.stdout.splitlines() if "/Volumes/" in ln), None)
+        if not check(mount is not None, f"still-rest: the disk image mounted ({r.stderr.strip() or mount})"):
+            return
+        before = [tuple(i.values()) for i in still_now().get("icons") or []]
+
+        def new_icon():
+            fresh = [i for i in still_now().get("icons") or [] if tuple(i.values()) not in before]
+            return fresh[0] if len(fresh) == 1 else None
+
+        if wait_until(lambda: name in (finder_script("get name of every disk") or ""), 10, "Finder listing the disk image") is None:
+            skip("still-rest: an icon in the corner", "Finder does not list the disk image, or did not answer (the permission to control Finder)")
+            return
+        s_before = state()
+        serial = still_now(s_before).get("serial")
+        want = (display["x"] + display["w"] - 40, rect["y"] + rect["h"] / 2)
+        if finder_script(f'set desktop position of disk "{name}" to {{{want[0]:.0f}, {want[1]:.0f}}}') is None:
+            skip("still-rest: an icon in the corner", "Finder did not move the disk image's icon (are disks shown on the desktop?)")
+            return
+        icon = wait_until(new_icon, 8, "the app reading the icon")
+        seen_at = time.time()
+        if icon is None or not intersect(icon_image(icon), {"x": display["x"] + display["w"] - 640, "y": display["y"] + display["h"] - 640, "w": 640, "h": 640}):
+            skip("still-rest: an icon in the corner", f"the app read no icon in the corner's zone ({icon}; Sort By or Snap to Grid?)")
+            return
+        fresh = wait_next_still(serial, 4, "a still for the icon")
+        took = time.time() - seen_at
+        check(fresh is not None, f"still-rest: an icon come into the corner takes a still at once ({took:.1f} s after the app read it)")
+        pace = still_now().get("pace") or {}
+        check(pace.get("rest") is False and pace.get("every_s") == 10 and "icon" in (pace.get("why") or ""),
+              f"still-rest: an icon in the corner puts the timer back to 10 s ({pace})")
+        serial = still_now().get("serial")
+        check(wait_next_still(serial, 16, "the timer's next still") is not None, "still-rest: with the icon there the next still comes within 10 s")
+
+        say("-- the icon gone: the rest again")
+        subprocess.run(["hdiutil", "detach", mount, "-force"], capture_output=True)
+        mount = None
+        gone = wait_until(lambda: True if new_icon() is None else None, 10, "the icon gone from the app's read")
+        check(gone is not None, "still-rest: the icon ejected is gone from the app's read")
+        rested = wait_until(lambda: (lambda x: x if (still_now(x).get("pace") or {}).get("rest") else None)(state()), 30, "the timer at rest again")
+        if check(rested is not None, f"still-rest: the timer rests again once the icon left ({still_now().get('pace')})"):
+            still_rest_span("still-rest, the icon gone", 30)
+    finally:
+        if mount:
+            finder_script(f'close (every Finder window whose name is "{name}")')
+            subprocess.run(["hdiutil", "detach", mount, "-force"], capture_output=True)
+        if os.path.exists(dmg):
+            os.remove(dmg)
+        if wrote:
+            back = (["defaults", "delete", "com.apple.WindowManager", "StandardHideWidgets"] if old_hide is None
+                    else ["defaults", "write", "com.apple.WindowManager", "StandardHideWidgets", "-int", old_hide])
+            r = subprocess.run(back, capture_output=True, text=True)
+            check(r.returncode == 0 and wm_default("StandardHideWidgets") == old_hide,
+                  f"still-rest: StandardHideWidgets put back as it was ({old_hide}; {r.stderr.strip() or 'ok'})")
 
 
 def phase_still():
@@ -6577,9 +7027,11 @@ def phase_parity():
     check(r.get("ok"), f"Cmd-M typed ({r.get('error', 'ok')})")
     s = wait_state(lambda x: by_title(x)["Alpha 2"]["parked"], "Alpha 2 to go to the strip")
     if check(s is not None, "Cmd-M sends the window to the strip"):
+        # Minimized out of the stage Alpha 1 was minimized out of: into Alpha 1's card, behind
+        # it ([windows] minimize_keeps_group, on in the generated config; round minimize-group).
         home = by_title(s)["Alpha 2"]["home"]
-        check(stage_titles(s)[home] == ["Alpha 2"] and s["strip"][:1] == [home],
-              f"as a card of its own, at the top of the strip ({s['strip']})")
+        check(stage_titles(s)[home] == ["Alpha 1", "Alpha 2"] and s["strip"][:1] == [home],
+              f"into Alpha 1's card, behind it, at the top of the strip ({stage_titles(s)}, strip {s['strip']})")
     direct_minimize_check(sampler_out(sampler, "Cmd-M"), a2["id"], a2["restore"], log_text()[before_min:], "Cmd-M")
     consistent("Cmd-M")
 
@@ -6632,6 +7084,208 @@ def phase_parity():
     consistent("icon click")
     stop_app()
     all_onscreen("parity quit")
+    stop_all_fixtures()
+
+
+# ----- minimize-group: windows minimized out of one stage share a card (round minimize-group) -
+
+
+def minimize_by_button(title):
+    """Gives `title` the keyboard at its own frame, clicks its yellow button (posted) and waits
+    for it to be parked; the state then, or None."""
+    w = by_title(state())[title]
+    r = ctl("debug-frame", w["id"], *(int(round(w["restore"][k])) for k in ("x", "y", "w", "h")))
+    check(r.get("ok"), f"{title} focused ({r.get('error', 'ok')})")
+    time.sleep(0.8)
+    r = ctl("debug-minimize-button", w["id"])
+    if not check(r.get("ok"), f"{title}'s minimize button read ({r.get('error', 'ok')})"):
+        return None
+    f = r["frame"]
+    r = ctl("debug-click", f["x"] + f["w"] / 2, f["y"] + f["h"] / 2)
+    check(r.get("ok"), f"{title}'s yellow button clicked ({r.get('error', 'ok')})")
+    s = wait_state(lambda x: by_title(x)[title]["parked"], f"{title} to go to the strip")
+    check(s is not None, f"{title} goes to the strip")
+    return s
+
+
+def phase_minimize_group():
+    """Round minimize-group. Alpha's two windows share a stage; each is minimized by its yellow
+    button, the stage's front window first. With [windows] minimize_keeps_group = true: one
+    card holding both, the first in front, at the top of the strip, each window at its own
+    frame, the view on the stage left (empty); clicked, the card brings both back in that
+    order. With false: two cards, as before. Fixture windows only, no captures; every fixture
+    window back on screen at the end."""
+    say("\n== minimize-group: windows minimized out of one stage share a card ==")
+    for keeps in (True, False):
+        word = "true" if keeps else "false"
+        say(f"-- [windows] minimize_keeps_group = {word}")
+        stop_app()
+        stop_all_fixtures()
+        write_config(f"[windows]\nminimize_keeps_group = {word}\n")
+        start_extra_frames("a", 2, "400,80,600,400;460,140,620,420")
+        start_extra_frames("b", 1, "420,100,640,420")
+        activate("a")
+        time.sleep(1.0)
+        s = start_app(3, extra_env={"STAGE_MANAGER_TEST": "1"})
+        if not check(s is not None, f"{word}: app up with Alpha (2 windows) and Bravo"):
+            continue
+        t = by_title(s)
+        if t["Alpha 1"]["home"] != s["active"]:
+            do("switch", t["Alpha 1"]["home"])
+            time.sleep(1.2)
+            s = state()
+            t = by_title(s)
+        if not check(t["Alpha 1"]["home"] == t["Alpha 2"]["home"] == s["active"],
+                     f"{word}: Alpha 1 and 2 in the stage in front ({stage_titles(s)})"):
+            continue
+        order = stage_titles(s)[s["active"]]
+        order = [n for n in order if n.startswith("Alpha")]
+        frames = {n: t[n]["restore"] for n in order}
+        if minimize_by_button(order[0]) is None or minimize_by_button(order[1]) is None:
+            continue
+        time.sleep(1.0)
+        s = state()
+        t = by_title(s)
+        homes = [t[n]["home"] for n in order]
+        check(all(close(t[n]["restore"], frames[n]) for n in order), f"{word}: each window keeps its own frame")
+        check(not any(n.startswith("Alpha") for n in active_titles(s)), f"{word}: the view stays on the stage left ({active_titles(s)})")
+        if keeps:
+            check(homes[0] == homes[1] and stage_titles(s)[homes[0]] == order,
+                  f"true: one card holding both, {order[0]} in front ({stage_titles(s)})")
+            check(s["strip"][:1] == [homes[0]], f"true: the card at the top of the strip ({s['strip']})")
+        else:
+            check(homes[0] != homes[1] and all(stage_titles(s)[h] == [n] for h, n in zip(homes, order)),
+                  f"false: a card for each, as before ({stage_titles(s)})")
+            check(s["strip"][:1] == [homes[1]], f"false: the last one's card at the top ({s['strip']})")
+        consistent(f"minimize-group, {word}, both minimized")
+        if keeps:
+            do("switch", homes[0])
+            s = wait_state(lambda x: set(order) <= active_titles(x), "the card's two windows shown")
+            if check(s is not None, "true: the card clicked brings both windows back"):
+                back = [n for n in stage_titles(s)[s["active"]] if n.startswith("Alpha")]
+                check(back == order, f"true: in the order the stage had ({back})")
+                t = by_title(s)
+                check(all(close(t[n]["restore"], frames[n]) for n in order), "true: each at its own frame")
+            consistent("minimize-group, the card shown")
+        stop_app()
+        all_onscreen(f"minimize-group {word} quit")
+    stop_all_fixtures()
+
+
+# ----- cmd-m-menu: Cmd-M is taken only where it is the app's Minimize (round cmd-m) ---------
+
+
+def menu_verdict(s, pid):
+    """What the app's Cmd-M was read as from its menu bar (`ctl state`'s menu_keys): none,
+    minimize, other, unanswered, unread; None when never looked at."""
+    return (((s or {}).get("menu_keys") or {}).get("apps") or {}).get(str(pid))
+
+
+def cmd_m_items(path):
+    """The fixture's "cmd-m-item" lines in its events file: its Curves… (on Cmd-M) acted."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return [line.split() for line in f if " cmd-m-item" in line]
+    except OSError:
+        return []
+
+
+def phase_cmd_m_menu():
+    """Round cmd-m. Alpha has a standard Window menu (Minimize on Cmd-M), Bravo an image
+    editor's (Image > Adjustments > Curves... on Cmd-M, its Minimize on no key). A posted
+    Cmd-M sends Alpha's window to the strip as before; in Bravo the key reaches the app (its
+    events file says so) and the window stays. An app not read yet (the read held back 8 s
+    in a second run) has its Cmd-M taken, as before. No captures."""
+    say("\n== cmd-m-menu: Cmd-M is taken only where it is the app's Minimize ==")
+    stop_app()
+    stop_all_fixtures()
+    write_config(None)
+    ev_a = os.path.join(HOME, "cmd-m-events-a.txt")
+    ev_b = os.path.join(HOME, "cmd-m-events-b.txt")
+    for path in (ev_a, ev_b):
+        if os.path.exists(path):
+            os.remove(path)
+    start_extra_args("a", 1, "--frames", "400,80,600,400", "--menu", "standard", "--events-file", ev_a)
+    start_extra_args("b", 1, "--frames", "460,140,620,420", "--menu", "other", "--events-file", ev_b)
+    activate("b")
+    time.sleep(1.0)
+    s = start_app(2, extra_env={"STAGE_MANAGER_TEST": "1"})
+    if not check(s is not None, "app up with Alpha (a standard Window menu) and Bravo (Curves... on Cmd-M)"):
+        return
+    pa, pb = extra_pid("a"), extra_pid("b")
+
+    def focus(title):
+        """Brings the window in (its stage first when it is in a card) and gives it the keyboard."""
+        w = by_title(state())[title]
+        if w["parked"]:
+            do("switch", w["home"])
+            time.sleep(1.2)
+            w = by_title(state())[title]
+        r = ctl("debug-frame", w["id"], *(int(round(w["restore"][k])) for k in ("x", "y", "w", "h")))
+        check(r.get("ok"), f"{title} focused ({r.get('error', 'ok')})")
+        return w
+
+    say("-- a standard Window menu: Cmd-M sends the window to the strip, as before")
+    focus("Alpha 1")
+    s = wait_state(lambda x: menu_verdict(x, pa) == "minimize", "Alpha's menu bar read", timeout=8)
+    check(s is not None, f"Alpha's Cmd-M read as its Minimize ({menu_verdict(state(), pa)})")
+    time.sleep(0.3)
+    r = ctl("debug-cmd-m")
+    check(r.get("ok"), f"Cmd-M typed in Alpha ({r.get('error', 'ok')})")
+    s = wait_state(lambda x: by_title(x)["Alpha 1"]["parked"], "Alpha 1 to go to the strip")
+    if check(s is not None, "Cmd-M sends Alpha 1 to the strip"):
+        home = by_title(s)["Alpha 1"]["home"]
+        check(stage_titles(s)[home] == ["Alpha 1"] and home in s["strip"], f"as a card of its own ({s['strip']})")
+    consistent("Cmd-M, a standard Window menu")
+
+    say("-- Curves... on Cmd-M: the key reaches the app and the window stays")
+    b1 = focus("Bravo 1")
+    s = wait_state(lambda x: menu_verdict(x, pb) == "other", "Bravo's menu bar read", timeout=8)
+    check(s is not None, f"Bravo's Cmd-M read as another item ({menu_verdict(state(), pb)})")
+    before, before_log = len(cmd_m_items(ev_b)), len(log_text())
+    time.sleep(0.3)
+    r = ctl("debug-cmd-m")
+    check(r.get("ok"), f"Cmd-M typed in Bravo ({r.get('error', 'ok')})")
+    got = wait_until(lambda: len(cmd_m_items(ev_b)) > before or None, 3, "Bravo's Curves... to act")
+    check(got is not None, "the key reached the app: its Curves... acted (events file)")
+    time.sleep(1.0)
+    s = state()
+    b = by_title(s)["Bravo 1"]
+    wins, _ = fixture_windows([EXTRA["b"][0]])
+    listed = next((w for w in wins if w["id"] == b["id"]), None)
+    check(not b["parked"] and listed is not None and listed["onscreen"] and close(listed["bounds"], b1["restore"]),
+          f"the window stays where it was, not minimized ({fmt(listed['bounds']) if listed else 'not listed'})")
+    log = log_text()[before_log:]
+    check("Cmd-M left to the app" in log and "AppsOwn" in log, "logged as the app's own Cmd-M")
+    consistent("Cmd-M, Curves...")
+
+    say("-- an app not read yet: Cmd-M is taken, as before (this run holds the read back 8 s)")
+    stop_app()
+    s = start_app(2, extra_env={"STAGE_MANAGER_TEST": "1", "STAGE_MANAGER_DEBUG_MENU_READ_DELAY_MS": "8000"})
+    if not check(s is not None, "app up again, its menu bar reads held back 8 s"):
+        return
+    check(((s.get("menu_keys") or {}).get("settle_ms") or 0) >= 8000, f"the hold is on ({s.get('menu_keys')})")
+    focus("Bravo 1")
+    check(menu_verdict(state(), pb) in (None, "unread"), f"Bravo not read yet ({menu_verdict(state(), pb)})")
+    before = len(cmd_m_items(ev_b))
+    time.sleep(0.3)
+    r = ctl("debug-cmd-m")
+    check(r.get("ok"), f"Cmd-M typed in Bravo ({r.get('error', 'ok')})")
+    s = wait_state(lambda x: by_title(x)["Bravo 1"]["parked"], "Bravo 1 to go to the strip")
+    check(s is not None, "not read yet: Cmd-M sends the window to the strip, as before")
+    check(len(cmd_m_items(ev_b)) == before, "and the app's Curves... did not act")
+    say("-- once read, Cmd-M is the app's")
+    focus("Bravo 1")
+    s = wait_state(lambda x: menu_verdict(x, pb) == "other", "Bravo's menu bar read after the hold", timeout=15)
+    check(s is not None, f"read once the hold is over ({menu_verdict(state(), pb)})")
+    before = len(cmd_m_items(ev_b))
+    r = ctl("debug-cmd-m")
+    got = wait_until(lambda: len(cmd_m_items(ev_b)) > before or None, 3, "Bravo's Curves... to act")
+    check(got is not None and not by_title(state())["Bravo 1"]["parked"], "the key reaches the app and the window stays")
+    c = state().get("costs") or {}
+    say(f"   menu bar costs: checks {c.get('menu_checks')}, reads {c.get('menu_reads')}, messages {c.get('menu_messages')}")
+    stop_app()
+    all_onscreen("cmd-m-menu quit")
     stop_all_fixtures()
 
 
@@ -9699,7 +10353,9 @@ def phase_engine():
        file names no engine. `all` blocks the bring-back's own move too (a window server
        that refuses the bridge): the Space is ended with the classic call instead.
     6. A Corner run killed with its guardian, Fixture 2 parked, then a Spaces launch: the
-       launch scan brings Fixture 2 out of the corner."""
+       launch scan brings Fixture 2 out of the corner.
+    Where macOS turns the Spaces calls down (note_refused), 3 checks the fallback instead (the
+    Corner engine runs, says why and logs it), 4 runs as it is, and 5 and 6 skip."""
     say("\n== engine: the launch probe, the choice, the fallback mid-run ==")
     if SPACES:
         skip("engine", "runs its own engines per launch: run it without SM_ENGINE")
@@ -9740,7 +10396,13 @@ def phase_engine():
     with open(config, "w") as f:
         f.write('[windows]\nengine = "spaces"\n')
     e = launch({}, "spaces")
-    if e is not None:
+    if e is not None and note_refused(e):
+        # This Mac turns the Spaces calls down: the fallback itself is what can be checked.
+        probe_v = e.get("probe") or {}
+        check("the launch probe failed" in (e.get("why") or "") and bool(probe_v.get("reason")),
+              f"engine: spaces where the probe fails runs the Corner engine and says why ({e.get('why')}, {probe_v.get('ms', 0):.1f} ms)")
+        check("window engine: launch probe failed" in log_text(), "engine: the failed probe's verdict is logged")
+    elif e is not None:
         probe_v = e.get("probe") or {}
         check(probe_v.get("ok") is True, f"engine: the launch probe passed ({probe_v})")
         say(f"  probe: {probe_v.get('ms', 0):.1f} ms")
@@ -9754,6 +10416,11 @@ def phase_engine():
     all_onscreen("engine: after the spaces run")
 
     for step, words in (("hide", "did not go into the trial Space"), ("show", "did not come back onto its Desktop")):
+        if step == "show" and SPACES_REFUSED:
+            # The probe fails at its hide by itself here, so a failure asked for at its show is
+            # never reached (seen 12-20, macOS 27.3: the reason given was the hide's).
+            skip("engine: a probe failing at its show", f"the probe fails before its show on this Mac ({SPACES_REFUSED})")
+            continue
         fresh()
         e = launch({"STAGE_MANAGER_ENGINE": "spaces", "STAGE_MANAGER_PROBE_FAIL": step}, f"the probe failing at its {step}")
         if e is not None:
@@ -9761,6 +10428,11 @@ def phase_engine():
             check(e["kind"] == "corner" and p.get("ok") is False and words in (p.get("reason") or ""),
                   f"engine: a probe failing at its {step} runs the Corner engine and says why ({p.get('reason')}, {p.get('ms', 0):.1f} ms)")
         stop_app()
+
+    if refused_skip("engine: what needs the Spaces engine running (the probe passing in under 100 ms, the fallback drill, "
+                    "a Spaces launch after a Corner crash)"):
+        all_onscreen("engine: quit")
+        return
 
     for mode in ("hide", "show", "all"):
         say(f"-- the fallback drill: debug-engine-fail {mode}")
@@ -11069,19 +11741,69 @@ def mission_back(ids, titles, frames, label):
 
 MISSION_FIRST_TO_LAST_MS = 20.0
 
+# A window whose park was still listed at its frame when the others went home stays hidden
+# (put home there it would show at its frame) and is tried again once its pause is over
+# (engine::mission_control::RETRY_AFTER, 60 ms after the miss), at the first fast tick after
+# that (platform::wm_thread::FAST_TICK_SECONDS, 20 ms, which runs while a retry waits:
+# Lends::wants_fast): the retry's span. Its round parks (a look) and goes home again, both
+# counted in the round line's parks_ms and move_ms with the first home call's own time.
+MISSION_RETRY_AFTER_MS = 60.0
+MISSION_FAST_TICK_MS = 20.0
+
+# The log line of that case, the one the retry's allowance stands on.
+MISSION_LATE_PARK = "mission-control: a hidden window left hidden: its park did not take: listed at its frame; tried again"
+
+
+def mission_retry_case(text):
+    """The windows of the log `text` (one open) left hidden by a round and tried again: the
+    case the retry's allowance is for when each was left once, its park listed at its frame
+    (MISSION_LATE_PARK, `misses=1`), and nothing else was tried again. Its windows, and
+    whether it is that case."""
+    tried = [ln for ln in text.splitlines() if "mission-control: a hidden window left hidden:" in ln and "; tried again" in ln]
+    late = [ln for ln in tried if MISSION_LATE_PARK in ln and re.search(r"\bmisses=1\b", ln)]
+    windows = list(dict.fromkeys(m.group(1) for m in (re.search(r"\bwindow=(\d+)", ln) for ln in tried) if m))
+    return windows, bool(tried) and len(late) == len(tried)
+
+
+def mission_gap_limit(retried, moves, parks):
+    """The first-to-last limit of a round, and its parts as text: MISSION_FIRST_TO_LAST_MS
+    for a plain round; in the retry's case (`retried`) the round's own home calls (`moves`,
+    its `move_ms`) and parks (`parks`, its `parks_ms`), the retry's span (its pause and one
+    fast tick) and the plain limit on top."""
+    if not retried:
+        return MISSION_FIRST_TO_LAST_MS, f"{MISSION_FIRST_TO_LAST_MS:g}"
+    moves, parks = moves or 0.0, parks or 0.0
+    limit = moves + parks + MISSION_RETRY_AFTER_MS + MISSION_FAST_TICK_MS + MISSION_FIRST_TO_LAST_MS
+    return limit, (f"{limit:g} = move_ms {moves:g} + parks_ms {parks:g} + retry {MISSION_RETRY_AFTER_MS:g} "
+                   f"+ fast tick {MISSION_FAST_TICK_MS:g} + {MISSION_FIRST_TO_LAST_MS:g}")
+
 
 def mission_timings(text, n, label):
     """Round mc-lends: the round line's timings read back from the log `text`; passes when
-    the first and the last window put home are under MISSION_FIRST_TO_LAST_MS apart."""
+    the first and the last window put home are under MISSION_FIRST_TO_LAST_MS apart. One
+    case alone gets the retry's gap (mission_gap_limit: the round's move_ms and parks_ms, the
+    retry's span, the plain limit): every window tried again was left hidden once, its park
+    still listed at its frame when the others went home (MISSION_LATE_PARK), and the round
+    line says it put them home after their retry (`tried_again`, `misses=1`)."""
     lines = [ln for ln in text.splitlines() if f"mission-control: lent {n} windows" in ln]
     line = lines[-1] if lines else ""
     def num(key):
         m = re.search(rf"\b{key}=([0-9.]+)", line)
         return float(m.group(1)) if m else None
     gap, parks, moves, apps = num("first_to_last_ms"), num("parks_ms"), num("move_ms"), num("apps")
-    say(f"    timings: first_to_last_ms={gap} parks_ms={parks} park_sum_ms={num('park_sum_ms')} move_ms={moves} apps={apps} ms={num('ms')}")
-    check(gap is not None and gap < MISSION_FIRST_TO_LAST_MS,
-          f"mission {label}: every hidden window put home at once (first to last {gap} ms, under {MISSION_FIRST_TO_LAST_MS:g})")
+    tried, misses = num("tried_again"), num("misses")
+    say(f"    timings: first_to_last_ms={gap} parks_ms={parks} park_sum_ms={num('park_sum_ms')} move_ms={moves} apps={apps} ms={num('ms')} tried_again={tried} misses={misses}")
+    windows, late_park = mission_retry_case(text)
+    retried = late_park and bool(tried) and misses == 1
+    if windows:
+        went = [ln.split("mission-control:", 1)[1].strip() for ln in text.splitlines() if "mission-control: a hidden window tried again went home" in ln]
+        say(f"    THE CASE: windows {windows} left hidden by the round and tried again "
+            f"({'its park listed at its frame, once: the retry allowed' if retried else 'not the late park alone: the plain limit'}); "
+            f"{went[-1][:160] if went else 'no line says how it went home'}")
+    limit, parts = mission_gap_limit(retried, moves, parks)
+    what = (f"every hidden window put home at once but the one whose park was listed late, after its one retry (first to last {gap} ms, under {parts})"
+            if retried else f"every hidden window put home at once (first to last {gap} ms, under {parts})")
+    check(gap is not None and gap < limit, f"mission {label}: {what}")
     keyed = [ln.split("mission-control:", 1)[1].strip() for ln in text.splitlines() if "mission-control: parked" in ln and "at its key" in ln]
     if keyed:
         say(f"    parked at the key first: {keyed[-1][:160]}")
@@ -11254,7 +11976,10 @@ def phase_mission():
        line has `first_to_last_ms` (the first window put home to the last) under
        MISSION_FIRST_TO_LAST_MS, with its parks' and moves' times; in "shown" mode the key
        parks first (a "parked ... at its key" line when the input monitor hears the posted
-       key, said either way).
+       key, said either way). When a park was still listed at its frame as the others went
+       home (MISSION_LATE_PARK in the log, once a window, and nothing else tried again), that
+       window follows on its retry: the round's move_ms and parks_ms, the retry's pause and a
+       fast tick on top of the limit (mission_gap_limit), said as "THE CASE".
     2. The same with App Exposé.
     3. A close by its key (round mc-key): Mission Control open, the pointer over Fixture 2's
        laid-out window (`debug-mission-pick ID hover`, no click), its shortcut posted again:
@@ -11619,6 +12344,92 @@ def phase_mission_desktop():
     all_onscreen("mission-desktop quit")
 
 
+def mc_move_desktops():
+    """The main screen's Desktop shown and another one, by the window server's listing in
+    `ctl state` (`desks.listing`): (shown, other) or None with one Desktop."""
+    listing = (state().get("desks") or {}).get("listing") or []
+    if not listing:
+        return None
+    current = listing[0].get("current")
+    others = [d["id"] for d in listing[0].get("desks") or [] if d.get("id") != current]
+    return (current, others[0]) if others else None
+
+
+def mc_move_where(wid):
+    """The Desktop the window server lists window `wid` on (None: on none, in a stage Space)."""
+    return ctl("debug-window-desktop", wid).get("desktop")
+
+
+def phase_mc_desktop_move():
+    """A window moved to another Desktop while Mission Control shows stays there (round
+    mc-desktop-move, the owner's report of 12-09; Spaces engine, `SM_ENGINE=spaces`; needs a
+    second Desktop, else skipped; not a default phase). A drag in Mission Control's bar cannot
+    be posted reliably: the app's test command puts the fixture window on the other Desktop
+    while Mission Control shows, with the call a drop there makes (`ctl debug-window-desktop
+    ID DESKTOP`, fixture windows only).
+
+    Fixture 1 in front, Fixture 2 and 3 hidden. Twice, Mission Control by its key: (1)
+    Fixture 2 (put home for it) moved to Desktop B, Escape, 0.5 s later a click on Fixture 2's
+    card when one is still drawn, else Fixture 3's; (2) Fixture 1 (in front) moved to Desktop
+    B, Escape, 0.5 s later a click on Fixture 3's card. Each time, 3 s later: the window
+    server has the window on Desktop B, no stage of Desktop A holds it, nothing is out for
+    Mission Control. Then it is put back on Desktop A and joins its stages again."""
+    say("\n== mc-desktop-move: a window moved to another Desktop in Mission Control stays there (Spaces engine) ==")
+    if not SPACES:
+        skip("mc-desktop-move", "the Spaces engine's own; run with SM_ENGINE=spaces")
+        return
+    s, ids, titles = mission_setup("mc-desktop-move")
+    if not s:
+        stop_app()
+        return
+    desks = mc_move_desktops()
+    if not desks:
+        skip("mc-desktop-move", "one Desktop only: add a Desktop and run again")
+        stop_app()
+        return
+    home, other = desks
+    for moved, then in (("Fixture 2", ["Fixture 2", "Fixture 3"]), ("Fixture 1", ["Fixture 3"])):
+        label = f"mc-desktop-move, {moved}"
+        wid = ids[moved]
+        # Fixture 1's stage in front again (the first round's click brought another).
+        do("switch", number_of(state(), "Fixture 1"))
+        if not check(wait_state(lambda x: active_titles(x) == {"Fixture 1"}, "Fixture 1's stage in front") is not None, f"{label}: Fixture 1's stage in front"):
+            break
+        opened = mission_open("mission-control", label)
+        if not opened:
+            break
+        if moved in titles:
+            wait_until(lambda: wid in [o["id"] for o in mission_status().get("out") or []], 3, f"{label}: put home for Mission Control")
+        r = ctl("debug-window-desktop", wid, other)
+        if not check(r.get("ok") and r.get("desktop") == other, f"{label}: put on Desktop B while Mission Control shows ({r})"):
+            mission_close(opened[1], label)
+            break
+        time.sleep(0.5)
+        ctl("debug-expose", "escape")
+        wait_until(lambda: not [o for o in screen_overlays() if o["id"] not in opened[1] and o.get("owner") == "WindowManager"], 3, f"{label}: Mission Control's own window gone")
+        time.sleep(0.5)
+        st = state()
+        drawn = {base_title(w["title"]) for w in st["windows"]} & set(then)
+        target = next((t for t in then if t in drawn), None)
+        if target:
+            click_card(st, target, f"{label}: the card of {target}'s stage 0.5 s after the close")
+        time.sleep(3.0)
+        st = state()
+        held = [n for n, t in stage_sets(st).items() if moved in {base_title(x) for x in t}]
+        out = [o["id"] for o in mission_status().get("out") or []]
+        where = mc_move_where(wid)
+        check(where == other, f"{label}: the window server has it on Desktop B 3 s after the close (on {where}, B is {other})")
+        check(not held, f"{label}: no stage of Desktop A holds it (stages {stage_titles(st)})")
+        check(wid not in out, f"{label}: nothing is out for Mission Control (out {out})")
+        # Back on Desktop A: the Space check finds it there and it joins Desktop A's stages.
+        ctl("debug-window-desktop", wid, home)
+        back = wait_state(lambda x: any(moved in {base_title(t) for t in ts} for ts in stage_sets(x).values()), f"{label}: back in Desktop A's stages", timeout=8)
+        check(back is not None, f"{label}: put back on Desktop A, it joins its stages again")
+    consistent("after mc-desktop-move")
+    stop_app()
+    all_onscreen("mc-desktop-move quit")
+
+
 # ----- looks: Mission Control known at once under the Corner engine (round looks-forward) --
 
 # The app knows Mission Control shows this long after its key was asked, at most: far under
@@ -11878,8 +12689,147 @@ def phase_looks():
     all_onscreen("looks quit")
 
 
+def phase_alert():
+    """Return and Escape on an alert of the app's own (round alert-return; by name only): a
+    one-button alert closes by Return and, shown again, by Escape, its only button answering
+    both; a two-button alert's Return answers the first button and its Escape the cancel one.
+    `ctl debug-alert` shows the test alert and types each key to the app's own pid, only
+    while that alert is the key window, so no other app gets a key; with nobody at the Mac
+    the app does not come to the front by itself, so a press (`ctl debug-click`) on the
+    alert's top margin, clear of every button (`press_at`), makes it key first. No fixture,
+    captures off. The buttons' VoiceOver titles are read back unchanged (their own titles)."""
+    say("\n== alert: Return and Escape on the app's own alert ==")
+    s = start_app(0, extra_env={"STAGE_MANAGER_TEST": "1"})
+    if not check(s is not None, "alert: the app starts (test run)"):
+        return
+
+    def look():
+        r = ctl("debug-alert")
+        return r if r.get("ok") else None
+
+    def poll(fn, timeout):
+        """`fn()` until true or `timeout` s; the last answer either way (no timeout line)."""
+        end = time.time() + timeout
+        while True:
+            y = fn()
+            if y or time.time() >= end:
+                return y
+            time.sleep(0.2)
+
+    def show(which):
+        r = ctl("debug-alert", which)
+        if not check(bool(r.get("ok")), f"alert {which}: shown ({r.get('error', 'ok')})"):
+            return None
+        x = poll(lambda: (lambda y: y if y and y.get("open") else None)(look()), 3)
+        if not check(x is not None, f"alert {which}: open"):
+            return None
+
+        def on_screen():
+            """The alert's window as the window server lists it, once it is on screen."""
+            f = x.get("frame") or {}
+            return [w for w in probe(OUR_ID)["windows"]
+                    if w.get("onscreen") and abs(w["bounds"]["w"] - f.get("w", -1)) < 2 and abs(w["bounds"]["h"] - f.get("h", -1)) < 2]
+
+        # The app was opened again before (the active app, its Settings window up): the alert
+        # is on screen, in front of it.
+        if not check(bool(poll(on_screen, 3)), f"alert {which}: on screen as the window server lists it (the app in front)"):
+            # What AppKit says of the alert's window and of the app, read on the main thread
+            # (12-13: listed at layer 0 with its frame and not on screen; cause not known).
+            y = look() or {}
+            say(f"    AppKit of the alert's window and the app: {json.dumps(y.get('facts'), sort_keys=True)}; "
+                f"Apple's Stage Manager on: {y.get('apple_stage_manager_on')}")
+        if not x.get("key_window"):
+            # With nobody at the Mac the app is not let to the front by itself: a press on
+            # the alert's top margin, clear of every button, makes it key as a person's does.
+            at = x.get("press_at")
+            if not check(at is not None, f"alert {which}: a point on the alert clear of its buttons to press (frame {x.get('frame')})"):
+                return None
+            # The window server lists a window just ordered front a moment later (12-13: a
+            # press 60 ms after the show was refused, another app's window still listed
+            # above the alert): the press is asked again for 3 s while it is refused.
+            end = time.time() + 3
+            while True:
+                r = ctl("debug-click", f"{at['x']:.0f}", f"{at['y']:.0f}")
+                if r.get("ok") or time.time() >= end:
+                    break
+                time.sleep(0.2)
+            if not check(bool(r.get("ok")), f"alert {which}: debug-click pressed the alert at {at['x']:.0f},{at['y']:.0f} ({r.get('error', 'ok')})"):
+                # What the window server lists of ours where the alert should be: on screen
+                # or not, at which layer (an alert's panel may be held back while the app is
+                # not active).
+                try:
+                    f = x.get("frame") or {}
+                    ours = [w for w in probe(OUR_ID)["windows"]
+                            if abs(w["bounds"]["w"] - f.get("w", -1)) < 2 and abs(w["bounds"]["h"] - f.get("h", -1)) < 2]
+                    say(f"    our windows of the alert's size, as the window server lists them: "
+                        f"{[(w['id'], w['layer'], w.get('onscreen'), fmt(w['bounds'])) for w in ours] or 'none listed'}")
+                except Exception as e:  # noqa: BLE001 - a diagnostic only
+                    say(f"    (the probe of our windows failed: {e!r})")
+                return None
+            x = poll(lambda: (lambda y: y if y and (y.get("key_window") or not y.get("open")) else None)(look()), 3) or look() or {}
+            if not check(x.get("open") and x.get("answer") is None, f"alert {which}: the press answered nothing (open {x.get('open')}, answer {x.get('answer')})"):
+                return None
+            if not check(bool(x.get("key_window")), f"alert {which}: the key window after the press at {at['x']:.0f},{at['y']:.0f}"):
+                return None
+        return x
+
+    def press(which, key, want):
+        r = ctl("debug-alert", key)
+        if not check(bool(r.get("ok")), f"alert {which}: {key} typed to the app ({r.get('error', 'ok')})"):
+            ctl("debug-alert", "close")
+            return
+        x = wait_until(lambda: (lambda y: y if y and not y.get("open") else None)(look()), 3,
+                       f"the test alert to close by {key}")
+        if not check(x is not None, f"alert {which}: {key} closes it"):
+            ctl("debug-alert", "close")
+            return
+        check(x.get("answer") == want, f"alert {which}: {key} answers button {want} (answered {x.get('answer')})")
+
+    def voiceover(x, which):
+        for b in x["buttons"]:
+            heard = [b.get("ax_title"), b.get("ax_label")]
+            check(b["title"] in heard, f"alert {which}: VoiceOver's title for {b['title']!r} is its own (title {heard[0]!r}, label {heard[1]!r})")
+
+    # The app in the background first (what a notice meets when nobody used the app): said,
+    # not checked. 12-13: the alert's window is listed by the window server and not on
+    # screen there, while AppKit calls it visible; the cause is not known (PLAN).
+    ctl("debug-alert", "one")
+    x0 = poll(lambda: (lambda y: y if y and y.get("open") else None)(look()), 3) or {}
+    f0 = x0.get("frame") or {}
+    seen = poll(lambda: [w for w in probe(OUR_ID)["windows"]
+                         if w.get("onscreen") and abs(w["bounds"]["w"] - f0.get("w", -1)) < 2 and abs(w["bounds"]["h"] - f0.get("h", -1)) < 2], 3)
+    say(f"  the app in the background (never active in this run): the alert's window on screen as the window server lists it: {bool(seen)}; "
+        f"AppKit: {json.dumps((look() or {}).get('facts'), sort_keys=True)}")
+    ctl("debug-alert", "close")
+    # The app in front, as when a person asks for an alert from its menu: opening the app
+    # again shows its Settings window and makes it the active app (nobody at the Mac clicks).
+    subprocess.run(["open", APP], check=False)
+    time.sleep(1.5)
+
+    x = show("one")
+    if x is not None:
+        b = x["buttons"]
+        check(len(b) == 1 and b[0]["key"] == "\r" and b[0]["escape"],
+              f"alert one: its only button has Return as its key and answers Escape too ({b})")
+        voiceover(x, "one")
+        press("one", "return", 0)
+    if show("one") is not None:
+        press("one", "escape", 0)
+    x = show("two")
+    if x is not None:
+        b = x["buttons"]
+        check(len(b) == 2 and b[0]["key"] == "\r" and not b[0]["escape"] and b[1]["key"] == "\x1b" and not b[1]["escape"],
+              f"alert two: Return on the first button, Escape on the cancel one ({b})")
+        voiceover(x, "two")
+        press("two", "return", 0)
+    if show("two") is not None:
+        press("two", "escape", 1)
+    ctl("debug-alert", "close")
+    stop_app()
+
+
 def main():
-    phases = sys.argv[1:] or ["m3", "safety", "m4", "m6", "restore", "strip", "native", "relaunch", "visible", "parity", "motion", "slots", "expose", "mission", "looks", "capture", "raise", "park", "kept", "offscreen", "enhanced", "stale", "handles", "tabs", "displays", "screens", "engine", "reads"]
+    phases = sys.argv[1:] or ["m3", "safety", "m4", "m6", "restore", "strip", "native", "relaunch", "dock-cycle", "visible", "parity", "motion", "slots", "expose", "mission", "looks", "capture", "raise", "park", "kept", "offscreen", "enhanced", "stale", "handles", "tabs", "displays", "screens", "engine", "reads"]
     if not os.path.exists(BIN) or not all(os.path.exists(p) for p in [FIX_APP] + [e[1] for e in EXTRA.values()]):
         say("build first: scripts/test-stages.sh builds the app and the fixture")
         return 2
@@ -11888,6 +12838,7 @@ def main():
     say(f"home: {HOME}")
     since = time.strftime("%Y-%m-%d %H:%M:%S")
     front = frontmost_bundle()
+    refused = None
     try:
         for p in phases:
             if owner_app_running():
@@ -11895,14 +12846,17 @@ def main():
                 failed.append("the owner's app is running")
                 break
             {"visible": phase_visible, "m3": phase_m3, "safety": phase_safety, "m4": phase_m4, "m6": phase_m6, "strip": phase_strip,
-             "native": phase_native, "relaunch": phase_relaunch, "parity": phase_parity, "motion": phase_motion, "slots": phase_slots,
+             "native": phase_native, "relaunch": phase_relaunch, "dock-cycle": phase_dock_cycle, "parity": phase_parity, "motion": phase_motion, "slots": phase_slots,
              "expose": phase_expose, "capture": phase_capture, "restore": phase_restore, "raise": phase_raise,
-             "park": phase_park, "kept": phase_kept, "offscreen": phase_offscreen, "enhanced": phase_enhanced, "stale": phase_stale, "handles": phase_handles, "tabs": phase_tabs, "still": phase_still, "away": phase_away,
+             "park": phase_park, "kept": phase_kept, "offscreen": phase_offscreen, "enhanced": phase_enhanced, "stale": phase_stale, "handles": phase_handles, "tabs": phase_tabs, "still": phase_still, "still-rest": phase_still_rest, "away": phase_away,
              "glass": phase_glass, "cards": phase_cards, "displays": phase_displays, "screens": phase_screens, "crop": phase_crop, "behave": phase_behave, "engine": phase_engine, "reads": phase_reads, "rest": phase_rest,
              "launch": phase_launch, "landing": phase_landing, "landing-abort": phase_landing_abort, "landing-order": phase_landing_order, "landing-merge": phase_landing_merge,
              "cmdtab-probe": phase_cmdtab_probe, "edgeflat": phase_edgeflat, "panel": phase_panel,
-             "mission": phase_mission, "mission-probe": phase_mission_probe, "mission-desktop": phase_mission_desktop,
-             "looks": phase_looks}[p]()
+             "mission": phase_mission, "mission-probe": phase_mission_probe, "mission-desktop": phase_mission_desktop, "mc-desktop-move": phase_mc_desktop_move,
+             "looks": phase_looks, "alert": phase_alert, "cmd-m-menu": phase_cmd_m_menu,
+             "minimize-group": phase_minimize_group}[p]()
+    except SpacesRefused as e:
+        refused = str(e)
     finally:
         stop_app()
         if pids_of(FIX_EXE) or any(pids_of(e[2]) for e in EXTRA.values()):
@@ -11910,6 +12864,12 @@ def main():
         stop_all_fixtures()
         if front and front not in ALL_IDS:
             subprocess.run(["open", "-b", front], capture_output=True)
+    if refused is not None:
+        say(f"\nSTOP: the Spaces engine cannot run on this Mac: its launch probe fails ({refused}), so the app runs the "
+            "Corner engine. Nothing of SM_ENGINE=spaces is checked; run without SM_ENGINE for the Corner engine.")
+        for f in failed:
+            say(f"  FAIL {f}")
+        return 1 if failed else 0
     time.sleep(1.0)
     alerts = replayd_alerts(since)
     say(f"\nscreen-access alerts macOS showed during this run (any app): {'unknown' if alerts is None else alerts}")

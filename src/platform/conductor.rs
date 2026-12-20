@@ -90,6 +90,15 @@ impl Conductor {
         }
     }
 
+    /// A press its tap holds on an arriving window's picture: ours lands the switch; the
+    /// Apple mode has no such switch, so the press goes on at once.
+    pub fn switch_press(&mut self, ob: &mut Observer, caught: super::switch_press_tap::Caught) {
+        match self {
+            Self::Ours(c) => c.switch_press(ob, caught),
+            Self::Apples(_) => super::switch_press_tap::answer(caught.seq, crate::engine::switch_press::Answer::Pass("Apple's Stage Manager arranges the windows")),
+        }
+    }
+
     /// A hotkey.
     pub fn hotkey(&mut self, ob: &mut Observer, command: HotkeyCommand) {
         match self {

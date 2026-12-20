@@ -8,10 +8,12 @@
 //!   `log path [DATE]` prints its file.
 //! - `stage-manager --guardian <pid>` is the guardian process the app spawns at launch.
 //! - `stage-manager --update-helper <pid> <app> <staged> <version> <requirement>` installs a
-//!   verified update once the app at `pid` has quit (the app starts it; `platform::updater`).
+//!   verified update once the app at `pid` has quit (the app starts it; the crate
+//!   `mac_app_updater` installs it, `self_update` says who the app is to it).
 //! - `stage-manager config check [file] | --print-defaults | --explain <section.key> |
-//!   --reference` validates a file (errors with line numbers), prints the commented default
-//!   config, explains a key, or prints the configuration table of `docs/CONFIG.md`.
+//!   --reference` validates a file (errors with line numbers; a note for a bundle ID no app
+//!   on this Mac has), prints the commented default config, explains a key, or prints the
+//!   configuration table of `docs/CONFIG.md`.
 //! - `stage-manager preview settings|settings-apple|welcome|welcome-apple|welcome-done|about|update|uptodate [--dark|--light]
 //!   [--pane PANE] [--png FILE]` opens one of the app's windows alone (nothing managed, no event monitor,
 //!   no Accessibility, no login item), or renders it to a PNG and exits.
@@ -23,6 +25,11 @@
 //!   windows (never a title), the checks that skip where another app's window is.
 //! - `stage-manager probe-screen` prints the on-screen windows that cover the main display
 //!   (a full-screen app's Space), one JSON line, for test scripts.
+//! - `stage-manager probe-desktop` prints what lies at the desktop's level on screen (each
+//!   window below layer 0: its owner's process name, layer and frame, never a title), what a
+//!   still of each corner would show and whether the corner's timer could rest there, and
+//!   `StandardHideWidgets`, one JSON line: a run with a widget in a corner of the desktop
+//!   settles how a widget shows (`platform::desktop_shot::probe`).
 //! - `stage-manager probe-patch [--out FILE.png] [--rect X,Y,W,H] [--reach PT] [--placement P]` renders what
 //!   the wallpaper corner patch would show over the main display's corner right now (the
 //!   patch's own code path, from the wallpaper's file; no screen capture) to a PNG (default
@@ -55,6 +62,8 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    stage_manager::self_update::identify();
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         #[cfg(target_os = "macos")]
@@ -75,11 +84,19 @@ fn main() -> ExitCode {
         #[cfg(target_os = "macos")]
         Some("--guardian") => stage_manager::platform::guardian::run(&args[2..]),
         #[cfg(target_os = "macos")]
-        Some("--update-helper") => stage_manager::platform::updater::run_helper(&args[2..]),
+        Some(mac_app_updater::HELPER_FLAG) => {
+            stage_manager::platform::logging::init(stage_manager::platform::logging::Process::Tool { name: "updater", echo: false });
+            mac_app_updater::updater::run_helper(&args[2..])
+        }
         #[cfg(target_os = "macos")]
         Some("probe-windows") => app::probe_windows(&args[2..]),
         #[cfg(target_os = "macos")]
         Some("probe-screen") => app::probe_screen(),
+        #[cfg(target_os = "macos")]
+        Some("probe-desktop") => {
+            println!("{}", stage_manager::platform::desktop_shot::probe());
+            ExitCode::SUCCESS
+        }
         #[cfg(all(target_os = "macos", feature = "probes"))]
         Some("probe-patch") => stage_manager::ui::patch_probe::run(&args[2..]),
         #[cfg(all(target_os = "macos", feature = "probes"))]
@@ -108,7 +125,7 @@ fn main() -> ExitCode {
         None => app::run(),
         _ => {
             eprintln!(
-                "usage: stage-manager [ctl <command...> | mark [NOTE...] | log <summary|path> [DATE] | config <check [FILE] | --print-defaults | --explain KEY | --reference> | preview <settings|settings-apple|welcome|welcome-apple|welcome-done|about|update|uptodate> [--dark|--light] [--pane PANE] [--png FILE] | strip-demo | probe-windows [--every MS --for MS [--focus]] <bundle-id>...|--all | probe-screen | probe-patch [--out FILE.png] [--rect X,Y,W,H] | probe-glass --rect X,Y,W,H... | probe-park <fixture-bundle-id> | probe-shadow [--settle MS] [--size W,H] [--only corner|middle] [--profile [--dump DIR] | --compare] [--appearance dark|light|system] [--background GREY] [--corner PT] | probe-icons [--for S] | probe-spaces <read|cycle|hide|transform|affine|place-new|watch|key|dock-click|cleanup> [fixture-bundle-id] [--route bridged|classic] | --version]"
+                "usage: stage-manager [ctl <command...> | mark [NOTE...] | log <summary|path> [DATE] | config <check [FILE] | --print-defaults | --explain KEY | --reference> | preview <settings|settings-apple|welcome|welcome-apple|welcome-done|about|update|uptodate> [--dark|--light] [--pane PANE] [--png FILE] | strip-demo | probe-windows [--every MS --for MS [--focus]] <bundle-id>...|--all | probe-screen | probe-desktop | probe-patch [--out FILE.png] [--rect X,Y,W,H] | probe-glass --rect X,Y,W,H... | probe-park <fixture-bundle-id> | probe-shadow [--settle MS] [--size W,H] [--only corner|middle] [--profile [--dump DIR] | --compare] [--appearance dark|light|system] [--background GREY] [--corner PT] | probe-icons [--for S] | probe-spaces <read|cycle|hide|transform|affine|place-new|watch|key|dock-click|cleanup> [fixture-bundle-id] [--route bridged|classic] | --version]"
             );
             ExitCode::from(2)
         }
@@ -139,7 +156,7 @@ mod app {
     use stage_manager::engine::model::Display;
     use stage_manager::platform::apps::{self, WorkspaceObservers};
     use stage_manager::platform::controller::{self, UiUpdate};
-    use stage_manager::platform::ctl::{self, Command};
+    use stage_manager::platform::ctl::{self, AlertAct, Command};
     use stage_manager::platform::desktop;
     use stage_manager::platform::input::{self, InputKind, InputMonitor};
     use stage_manager::platform::instance::{self, Launch};
@@ -149,7 +166,7 @@ mod app {
     use stage_manager::engine::{fullscreen, leftovers, logout_watch};
     use stage_manager::platform::space_keys::{self, Direction, Expose, SpaceKey, SpaceView};
     use stage_manager::platform::{capture, guardian, handoff, hotkeys, logging, login_item, paths, safety, session, switch_likely, window_engine, windows};
-    use stage_manager::ui::shell;
+    use stage_manager::ui::{alert_check, shell};
     use stage_manager::ui::status_menu::{self, MenuAction, MenuState, StatusMenu};
     use stage_manager::ui::{strip, strip_model};
 
@@ -503,7 +520,7 @@ mod app {
         // thread only (the signal watcher's exit installs nothing).
         stage_manager::ui::shell::install_on_quit(user_quit, ok || safety::only_ordered_out(), head_start || logout_reason);
         // An update ready to install: its helper waits for this process to exit (8C).
-        stage_manager::platform::updater::launch_pending_helper();
+        mac_app_updater::updater::launch_pending_helper();
         // A capture still in flight at exit makes macOS alert about screen access. Before the
         // counts, so the captures it waits for are in them.
         capture::quiesce(CAPTURE_QUIESCE);
@@ -534,13 +551,25 @@ mod app {
         }
     }
 
+    /// The version `ping` answers with: the one this binary was built as. A test build
+    /// (`update-test`) answers with its bundle's version instead, so that a copy relabelled as
+    /// a later release (`scripts/test-update-quit.sh`) answers as that release would; the
+    /// installer helper takes the new version as running only once `ping` says its version.
+    fn ping_version() -> String {
+        #[cfg(feature = "update-test")]
+        if let Some(version) = stage_manager::ui::about::bundle_info("CFBundleShortVersionString") {
+            return version;
+        }
+        env!("CARGO_PKG_VERSION").to_string()
+    }
+
     fn ctl_handler(wm: WmHandle) -> ctl::Handler {
         Arc::new(move |cmd, peer| match cmd {
             Command::Ping => json!({
                 "ok": true,
                 "pong": true,
                 "pid": std::process::id(),
-                "version": env!("CARGO_PKG_VERSION"),
+                "version": ping_version(),
                 // The bundle's build number and the commit it was built from (bundle.sh);
                 // null outside a bundle.
                 "build": stage_manager::ui::about::bundle_info("CFBundleVersion"),
@@ -625,6 +654,17 @@ mod app {
                     return ctl::error_reply("debug-click needs STAGE_MANAGER_TEST=1");
                 }
                 match input::click(stage_manager::engine::geometry::Point::new(x, y), shift, hold_ms.map(Duration::from_millis)) {
+                    Ok(()) => json!({ "ok": true }),
+                    Err(e) => ctl::error_reply(&e),
+                }
+            }
+            Command::DebugArrivingClick { x, y, hold_ms } => {
+                if std::env::var_os(TEST_ENV).is_none() {
+                    return ctl::error_reply("debug-arriving-click needs STAGE_MANAGER_TEST=1");
+                }
+                // Posted from this thread, never the WM thread's: the press waits in its tap
+                // for the WM thread to land the switch's windows.
+                match input::arriving_click(stage_manager::engine::geometry::Point::new(x, y), hold_ms.map(Duration::from_millis)) {
                     Ok(()) => json!({ "ok": true }),
                     Err(e) => ctl::error_reply(&e),
                 }
@@ -758,6 +798,12 @@ mod app {
                 }
                 debug_expose(which)
             }
+            Command::DebugAlert(act) => {
+                if std::env::var_os(TEST_ENV).is_none() {
+                    return ctl::error_reply("debug-alert needs STAGE_MANAGER_TEST=1");
+                }
+                debug_alert(act)
+            }
             Command::DebugDrag { points, shift, hold_ms } => {
                 if std::env::var_os(TEST_ENV).is_none() {
                     return ctl::error_reply("debug-drag needs STAGE_MANAGER_TEST=1");
@@ -771,6 +817,50 @@ mod app {
                 .ctl(other, Duration::from_secs(4))
                 .unwrap_or_else(|| ctl::error_reply("WM thread did not answer")),
         })
+    }
+
+    /// `ctl debug-alert`: the test alert of [`alert_check`] shown, closed or looked at on the
+    /// main thread; Return or Escape typed from this (ctl) thread, to this process alone and
+    /// only while the test alert is the key window, so the main thread is free to take it.
+    fn debug_alert(act: AlertAct) -> serde_json::Value {
+        let keycode = match act {
+            AlertAct::Look => return on_main(alert_check::look),
+            AlertAct::Show { two } => {
+                return on_main(move |mtm| {
+                    alert_check::show(mtm, two);
+                    alert_check::look(mtm)
+                });
+            }
+            AlertAct::Close => {
+                return on_main(|mtm| {
+                    alert_check::close();
+                    alert_check::look(mtm)
+                });
+            }
+            AlertAct::Return => space_keys::RETURN_KEY,
+            AlertAct::Escape => space_keys::ESCAPE_KEY,
+        };
+        if on_main(|mtm| json!(alert_check::key_window(mtm))) != json!(true) {
+            return ctl::error_reply("debug-alert: the test alert is not open as the key window; no key typed");
+        }
+        match space_keys::post_plain_to(std::process::id() as i32, keycode) {
+            Ok(()) => {
+                tracing::info!(keycode, "debug-alert: key typed to the test alert");
+                json!({ "ok": true, "key": if keycode == space_keys::RETURN_KEY { "return" } else { "escape" } })
+            }
+            Err(e) => ctl::error_reply(&e),
+        }
+    }
+
+    /// Runs `f` on the main thread and waits for its reply (from a ctl connection thread).
+    fn on_main(f: impl FnOnce(MainThreadMarker) -> serde_json::Value + Send) -> serde_json::Value {
+        let mut reply = ctl::error_reply("the main thread did not answer");
+        DispatchQueue::main().exec_sync(|| {
+            if let Some(mtm) = MainThreadMarker::new() {
+                reply = f(mtm);
+            }
+        });
+        reply
     }
 
     /// `ctl debug-expose`: types Mission Control's own shortcut as the user's settings have

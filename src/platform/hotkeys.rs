@@ -37,7 +37,8 @@ unsafe extern "C" {
     fn InstallEventHandler(
         target: EventTargetRef,
         handler: EventHandlerUpp,
-        num_types: u32,
+        // `ItemCount`: `unsigned long` (MacTypes.h).
+        num_types: usize,
         list: *const EventTypeSpec,
         user_data: *mut c_void,
         out_ref: *mut EventHandlerRef,

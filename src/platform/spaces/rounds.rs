@@ -258,6 +258,9 @@ impl SpacesEngine {
                     st.parked.insert(id.0, ParkedLend { park: p.parked, element: a.park.window.clone() });
                 }
                 parks.landed.push((id, p.landed));
+                if p.took && !p.asked {
+                    parks.found.push(id);
+                }
                 if p.took { parks.took.push(id) } else { parks.missed.push(id) }
             }
         }
@@ -483,7 +486,7 @@ impl SpacesEngine {
     /// The parked file written again when the card parks changed ([`Self::card_parks`]): after
     /// a kill -9 with windows out at their cards, the guardian finds them there. The file is
     /// rewritten only when it would differ.
-    fn lends_to_file(&self) {
+    pub(super) fn lends_to_file(&self) {
         let lends = self.card_parks();
         if safety::set_lends(lends) {
             safety::rewrite_parked_file();

@@ -42,14 +42,47 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   after every switch; if the window server's own capture leaves the indicator off, read the
   looks that way and keep ScreenCaptureKit for the windows it misses.
 
+**A press on a switch's flying picture (round click-in-switch, 12-09):**
+
+- **A person's click, on real apps.** The live step ran 12-09 on fixture windows (UX-SPEC,
+  "A click during a switch"); a day's log of the owner's Mac is the check on real ones: every
+  `a press on an arriving window during a switch` line should say `given to the window`, and
+  none be followed by Finder turning active.
+- **Not measured: how long macOS lets a tap's callback hold an event** before it switches the
+  tap off. The tap holds a press 100 ms at most (`switch_press::HOLD_MAX`); a timeout would
+  show as `switch press: the tap was switched off by macOS` at debug.
+- **Not measured: what Apple's Stage Manager does with a click during its own switch.** Its
+  windows move themselves, so a click on one in flight may land on it; record one if the
+  difference shows.
+- **A right press beneath the picture with the tap off** opens Finder's menu on the desktop
+  before the keyboard goes back; the tap's delivery covers it, the net only undoes the
+  activation.
+
 **An app opened again within two minutes of its quit (`[stages] restore_after_relaunch`,
 12-07):**
 
-- **On another Desktop the group is lost.** macOS opens a relaunched app where the user is;
-  its window then gets a stage made on that Desktop (named as its stage was, as the restore
-  after a restart makes a part), and the group's other windows stay in their stage on the
-  Desktop left. Bringing the window to its group's Desktop would move a window across
-  Desktops, which nothing does yet.
+- **A window of another Desktop goes back there (round relaunch-desktop, 12-09): by hand,
+  with a real app.** The live step ran 12-09 on fixture windows (UX-SPEC, "Windows"): a
+  window in a stage on each of two Desktops, the app quit and opened again from the first.
+  To watch once with a real app: the same; then an app whose only window is on the other
+  Desktop (macOS should slide there, its stage in front; with "switch to a Space with open
+  windows for the application" off, stay), which no live step has. Not checked anywhere: whether macOS switches Desktops
+  by itself when the app orders its window front after the move; what a person sees when
+  the launch's watch misses the window (the bench: on screen under 0.1 s); a stage hidden
+  on the other Desktop (the live step's is in front there).
+- **In Accessibility mode the group on another Desktop is still lost.** macOS opens a
+  relaunched app where the user is; its window gets a stage made on that Desktop (named as
+  its stage was), and the group's other windows stay in their stage on the Desktop left.
+  The Corner engine moves no window through a private call, and no public call moves a
+  window to another Desktop (`WindowEngine::crosses_desktops`). The same under the Spaces
+  engine for a stage on a Desktop of another screen (a window's frame is its screen's: the
+  move would also have to carry the frame), and while the window server's listing does not
+  decide.
+- **A window opened for a document goes where the app's only window was.** The app's only
+  kept entry takes its new process's first window whatever its title (round
+  relaunch-rejoin); when that entry is on another Desktop the window now goes there, and
+  with it the user (macOS's setting on). An app quit and opened again within two minutes
+  by opening another document from the Desktop shown is the case to watch.
 - **A relaunch of ours inside the two minutes forgets the entries.** A load in the same
   session drops every quit entry (`StateFile::settle_quit`), so an app that opens again
   after Stage Manager restarted (its own update) gets a stage of its own. Keeping them means
@@ -59,6 +92,110 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 - **A window first met at a Desktop's arrival** (the relaunched app opened it on a Desktop
   not shown, and the user went there) goes by the arrival's rules as before, and its app's
   entries go then (`launch_with`). Not seen in the logs.
+
+**The update code is the crate `mac_app_updater` (12-12):**
+
+- **The release check proves the release already published, never the one being made.** It
+  installs GitHub's newest release, so the new release's own disk image (its signature,
+  notarization, the stapled ticket) is checked by `make release`'s Gatekeeper step alone, and
+  an installed copy updating to it is first seen after it is published. The same script
+  could check the new disk image before it is published: `STAGE_MANAGER_UPDATE_VERSION` and
+  `STAGE_MANAGER_UPDATE_DMG` set to `make release`'s `target/release/Stage-Manager.dmg`, with
+  `STAGE_MANAGER_UPDATE_CURRENT` below it. The crate checks a disk image's signature by the
+  copy's trust whatever its source, so a Developer ID copy's proof stays strict (read in the
+  source, not run).
+- **The test alert of a suite run is never on screen; an alert's keys are not checked live.**
+  The keys were seen by hand (UX-SPEC, "Updates"); the live step that would hold them
+  (a one-button and a two-button alert, keys posted to the app's own pid only) has not
+  reached them. `scripts/test-stages.sh alert`, run 12-13 with nobody at the Mac (the app
+  started by the suite, captures off, another app's window in front), eight runs: the test alert
+  (`ctl debug-alert`, shown as a notice is, `orderFrontRegardless`) was listed by the window
+  server at layer 0 with its frame and not on screen every time, for the 3 s the step
+  waits, so its press was refused (another app's window the topmost on screen there) and no
+  key was typed. AppKit said of that window: visible, on the active Space, alpha 1, level 0,
+  not minimized, the app not hidden; `occlusionState` without its visible bit. The same with
+  `hidesOnDeactivate` false, and the same with the app the active one (opened again, its
+  Settings window up). An alert of the same code was seen on screen 12-12 in a copy launched
+  in front. Not known: why the suite's alert stays off screen, and whether a notice shown by
+  the app itself in real use (an update found while it is in the background) is on screen.
+  To settle with someone at the Mac: run the step and look (does the alert show?), and have
+  the app show a notice from the background and look.
+
+**⌘M left to an app whose menu bar gives it to another item (round cmd-m, 12-12):**
+
+- **On real apps, a day's log.** The live step ran on fixture menus (UX-SPEC, "Minimize").
+  Left: `menu: the app's menu bar read` lines (debug) with `cmd_m` for the apps of a day,
+  and `costs.menu_messages` against `menu_reads` (what a read costs a large menu bar). Not
+  checked by any fixture: an item on ⇧⌘M, taken from the documentation as `M` with Shift in
+  its modifiers.
+- **For the owner: an app not read yet has its ⌘M taken** (to the strip, as before), where
+  this item said such an app keeps its key: otherwise the first ⌘M after an app's first
+  activation, and every ⌘M in an app whose menu bar does not answer, would play macOS's
+  genie into the Dock. The read starts 0.5 s after the activation, once nothing moves.
+- **An app that passes ⌘M on without a menu item** (a remote desktop that sends keys to
+  the remote Mac) has no item on ⌘M: its ⌘M is still taken. Telling it apart needs another
+  sign than the menu bar (a per-app rule in the config, or no item on ⌘M counting as the
+  app's: then ⌘M in an app with no Minimize at all, which does nothing today, would do
+  nothing again).
+- **Not checked:** which of two enabled items on ⌘M AppKit runs (taken as the first in the
+  bar's order, and a disabled one passed over); an app that changes its menus without a new
+  menu bar or a new number of menus is read again only after it relaunches.
+
+**Windows minimized out of one stage share a card (`[windows] minimize_keeps_group`,
+round minimize-group, 12-13):**
+
+- **Not measured: what Apple's does with the second window minimized out of a group**
+  (`scripts/probe_apple.py`; 11-09 recorded one window). If it gives each window a card of
+  its own, UX-SPEC's "Minimize" says so as a deliberate difference.
+- **Not on the bench:** no bench scenario minimizes (the genie's way reads the Dock), so the
+  two ways a minimize comes are checked by the model's tests and the live step only.
+
+**A Dock click on the app in front brings its next stage (`[stages] dock_click_cycles`,
+12-09):**
+
+- **A real person's click, at the Mac.** The live step ran 12-09 with posted clicks (UX-SPEC,
+  "Activation"). The posted click goes through the input monitor as
+  a person's does, but macOS's own raise of the app's windows at a click on the app in front
+  is not on the desk (`fake::Desk::dock_click_when`). Under the Corner engine that raise
+  lifts the windows parked at the corner: whether it says anything (a focus notice, a move)
+  that a switch then answers is unchecked; ours brings the app's focused window's stage
+  first, so a focus of that window finds it in front (pinned on the bench by hand). Read a
+  day's log for either INFO line followed within a second by `focused window is in another
+  stage; switching`.
+- **What Apple's does for the app in front with none of its windows in front** (Finder
+  after a wallpaper click, its window in a card): ours brings the app's stage (12-09); Apple's
+  is not measured (`scripts/probe_apple.py`).
+- **Not measured:** whether macOS tells an activation of an app already active at a Dock
+  click (taken as none, 12-04 and here); the INFO line's time from the release to the
+  switch's start on a busy Mac.
+
+**The Intel build (issue 2, round intel-build, 12-20):** one universal program. Its unit
+tests are clean under Rosetta and on GitHub's Intel image (macOS 15), where the window
+server's reads through the private calls answer too; the live suites on the Intel half under
+Rosetta give what the Apple silicon half gives (DEVELOPMENT, "Intel").
+
+- **The private calls on the macOS versions Intel Macs run:** a macOS 15 or 26 guest with
+  Rosetta inside (Lima has the templates).
+- **The live suite on GitHub's Intel runner:** its permissions (Accessibility, screen
+  capture) are unknown.
+- **A report from an Intel Mac** (issue 2); speed and CPU on Intel hardware are not measured.
+- **After fall 2027:** Rosetta for ordinary apps ends with macOS 28 and GitHub's Intel image
+  goes; what checks the Intel half then.
+
+**The Spaces engine on macOS 27.3 (found 12-20):** macOS's window manager turns its
+operations down there, and no other call tried moves another app's window into a Space
+(UX-SPEC, "How windows are hidden"), so `engine = "spaces"` runs the park corner on 27.3.
+
+- **Older macOS:** whether macOS 26 and 15 still take the operations is not measured (their
+  classes are there on macOS 15).
+- **The cost at rest with the corner's still resting is not measured** (12-20 measured it on
+  its 10 s timer, a Finder icon in the corner): it needs a corner with no icon and the
+  desktop's widgets hidden.
+- **Settings → Advanced → Mode not seen on screen (round spaces-config-only, 12-20):** the
+  picker with two modes, and with `engine = "spaces"` where the probe fails (Spaces
+  selected, the line, no Relaunch). What ran at a Mac: Settings opened in the test copy
+  under both configs and the app went on; a run under `SM_ENGINE=spaces` stopped at its
+  first launch with its reason; the Corner suite passed with the fallback checked.
 
 ## 1.9: closer to Apple's feel
 
@@ -117,10 +254,21 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   activation, and measure whether a move while Mission Control shows lays it out again; why
   parks miss (the `a hidden window left hidden` lines: listed at
   its frame after the park is a late listing or a refusal, away from it out of the zone a
-  clamp, perhaps above the Dock Mission Control shows; whether the retry takes); a hidden
-  window dragged to another Desktop inside Mission Control (it goes back to its stage); hidden dialogs and panels
+  clamp, perhaps above the Dock Mission Control shows; whether the retry takes); hidden dialogs and panels
   (standard windows only are lent); App Exposé lends every hidden window, not only the app
   in front's.
+- **A window dragged to another Desktop in Mission Control (round mc-desktop-move): a real
+  drag.** The live step ran 12-09 (UX-SPEC, "Mission Control"): its fixture window is put on
+  the other Desktop by the app's test call while Mission Control shows, not dragged, so a
+  real drag is still to watch once: drag a hidden stage's window, and once the window in
+  front, onto Desktop 2, close with Escape, click a card within a second; the log's
+  `window left this Space ... why="at Mission Control's close"` line, and the window still
+  on Desktop 2. Not checked anywhere: Mission Control closed by a click on the
+  Desktop shown instead of a key; a window dragged onto a Desktop of another screen; a drop onto the "+" that makes a new
+  Desktop (the listing then names a Desktop the model has no Space for: the window is
+  placed when that Desktop shows); what the window server lists for a window while it is
+  dragged. With no notice of Mission Control's close, a card click before the close is seen
+  still switches to the window's stage, which then shows on Desktop 2, macOS going there.
 - **Mission Control's keys: the real F3.** The posted ⌃↑ reaches the key tap (11-20); press
   the real F3 and ⌃↑ and look for the log's `mission-control: trigger seen ... by="the key
   tap"`; with F3 not heard, `ctl state`'s `mission_control.tap.system_defined_seen` says
@@ -135,13 +283,29 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
   2 % of a core at rest (about 6 % until the still of the desktop went through the window
   server's own call, about 16 % until the 2 s picture timer went), the Spaces engine about
   0.5 %. Aim: about 1 %, with no card shown stale and no switch slower.
-  - What is left of the 2 %: the app 0.5 %, the window server about 0.7 % for the tick and
-    its lists, and the still of the desktop in the park corner about 0.8 % (0.5 % in the
-    window server, 0.3 % in the capture service, six stills a minute). Left:
-    - The still's pace: every 10 s while a sliver shows. Each cause the app hears already
-      takes one (an icon, the wallpaper, a click on the desktop, an arrival, a wake); what
-      the timer alone catches is a widget in the corner. A longer rest, or none where no
-      widget can lie there, takes most of the 0.8 %.
+  - What is left of the 2 %: the still of the desktop in the park corner, about 0.8 % (0.5 %
+    in the window server, 0.3 % in the capture service, six stills a minute). Without it
+    the two engines read the same on a quiet Mac (12-13, captures off, UX-SPEC): the app
+    0.43 % under each, the window server 0.1 to 0.2 % above its own load under each. Left:
+    - The still's pace (round corner-still-pace, `engine/corner/still_pace.rs`): the timer
+      rests to one still a minute where the wallpaper alone lies in the corner and its every
+      change is heard, and keeps 10 s anywhere else (UX-SPEC). Not measured: run
+      `RUNS=3 ENGINES="off corner spaces" scripts/measure.sh rest` on dev and on the round's
+      build the same evening, with widgets hidden on the desktop (`StandardHideWidgets` 1,
+      put back after), or the rest never comes. Not run live: `scripts/test-stages.sh
+      still-rest` (attended; `SM_STILL_REST_HIDE_WIDGETS=1`) and `still` (its pace check
+      now waits for the pace `ctl state` gives).
+    - How a desktop widget shows in the window server's list is not known, so widgets shown
+      on the desktop (macOS's default) keep the timer at 10 s, and the saving is only for a
+      Mac that hides them. One run of `stage-manager probe-desktop` with a widget placed in
+      the park corner settles it: a window of its own at the widget's frame lets the rule
+      rest with widgets shown wherever none meets the block (the list already keeps the timer
+      for such a window); drawn inside one of the whole-display windows, they keep it.
+    - The owner's call: the backstop of 60 s (none at all saves the last sixth of the
+      still's cost; what it covers is something macOS draws in one of the desktop's own
+      windows with no read telling, or a read that missed a change), and whether a picture
+      whose frame follows the time of day may rest once a run shows macOS switching it at
+      the boundary the file names (it keeps the timer now, as a solar one does).
     - Through ScreenCaptureKit (the fallback) a still costs the window server about 1 % for
       each still a minute, most likely for its listing of what can be shared. If the
       listing can be kept between stills (the same desktop windows), the fallback costs
@@ -159,9 +323,10 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
       array's is not documented; the comparison with an icon in the corner says
       (`test-stages.sh still`).
     - A widget in the corner is not known to the app. Through ScreenCaptureKit the still
-      rests 30 s unless Finder's icons lie in the corner or are not known, so a widget
-      there can be 30 s behind in the fallback (10 s through the window server). The
-      owner's call: keep 30 s, or 10 s always and the fallback's cost with it.
+      waits 30 s unless Finder's icons lie in the corner or are not known (or the corner is
+      at rest: a minute, widgets hidden), so a widget there can be 30 s behind in the
+      fallback (10 s through the window server). The owner's call: keep 30 s, or 10 s
+      always and the fallback's cost with it.
     - Each change of the wallpaper's frame, each Desktop arrival with another picture and
       each icon change in the corner proves the call again with one ScreenCaptureKit still
       (as many as before this round, none at rest). If a proof once a launch and a screen
@@ -311,6 +476,12 @@ order of events, can still go wrong. The bench first, then the live suite
   the card. Under the Accessibility engine the same input ends right. To do: a press that
   lands on the Dock's bar keeps the switch's focus until the press proves a click on
   another app (its release), or the focus is given at the release that was no click.
+- **Two clicks on one card right after two ⌘Tabs leave the wrong app in front (the long
+  sweep's seed 1370, rule R6, Spaces engine, load 3; found 12-09 on the commit of 1.10.2,
+  not traced).** `SWEEP_SEED=1370 SWEEP_ENGINE=spaces SWEEP_LOAD=3 cargo test --lib
+  sweep::one -- --nocapture`: "app Some(102) is in front, expected Some(103)"; its shortest
+  case is two ⌘Tabs, then two clicks on one card with no gap between them. On the bench
+  only; not looked for in a day's log.
 - **The sweep: what it does not try yet.** A third Desktop and a second screen; a pinned
   window and one on every Desktop; a stage with two apps' windows; apps slow to answer or
   to take an activation; the key tap refused; a pick with the mouse in the switcher; a
@@ -347,10 +518,25 @@ order of events, can still go wrong. The bench first, then the live suite
   restore_after_relaunch`, not to the empty front). After an undo the next snapshot of that Desktop
   logs a "stage switch" and counts one, though nothing switched (`seen_active` holds the
   stage that went).
-- **A live check that depends on timing (12-02: failed once in four runs, in code neither fix
-  touches).** `mission` under the Spaces engine, "every hidden window put home at once": 64 ms
-  once (the limit is 20; 0.06 to 0.13 ms in the other runs), the windows parked at the key
-  first.
+- **A hidden window whose park is listed late comes into Mission Control after the others
+  (Spaces engine; 12-02 and 12-09, `mission`: 64 and 74 ms first to last, once in a few
+  runs).** One window parked at the key was still listed at its frame when Mission Control
+  showed and the other two went home; it followed on its retry. Put home at once it would be
+  on the Desktop at its frame (all that is known of it then), Mission Control would fly it
+  from there instead of its card, and a move listed after that would move it inside
+  Mission Control's layout, so it stays hidden until listed parked. The live check allows
+  the retry's gap only when that line is in the log (`THE CASE`). Open: whether the window
+  server shows such a window at its park or at its frame when it is put home (the listing
+  is all a check sees, and no fixture lists a move late on demand); how long after its move
+  such a park is listed, from the `a hidden window tried again went home` line's `found`
+  (true: the retry found it parked, its app asked nothing). Should the parks be only listed
+  late, the home call could wait for them a bounded time (every window later, all together):
+  measure first how long they take, against Mission Control's opening.
+- **`mission`: "App Exposé: found at its notice's look" fails on a busy Mac (12-12, once in
+  eleven runs).** A look that was not the notice's found App Exposé first, most likely one
+  of the brisk tick: the log does not tell the looks apart. Either name the look in the
+  line that finds it (the notice's, the tick's) and let the check accept the tick's on a
+  busy Mac, or measure how late the notice's look can come.
 - **A handed-over window with no confident saved entry loses its own frame when the model
   meets it first (Spaces engine).** The frame an old guardian hands over stays with the taken
   watch; the model, meeting the window in the park corner before the watch's look, takes its
@@ -492,13 +678,6 @@ was left behind for no reason of the mode.
 - **Scroll the strip past its capacity**, with a "+N" mark (R5).
 - **No stage switches the user didn't ask for** (R6): an activation with no click or key press just before
   it doesn't switch stages, and that app's card glows.
-- **⌘M only where it is the app's Minimize.** ⌘M is taken for "minimize to the strip" in any
-  managed window with a minimize button, also in apps that bind ⌘M to something else (an
-  image editor's Curves, a remote desktop that passes it on). Read each app's menu bar once
-  per activation on the WM thread (the item whose `AXMenuItemCmdChar` is M with no other
-  modifier must be the Window menu's minimize item, told by position or identifier, never
-  by its localized title), publish the pids to the key tap as `Minimizable` is, and take the
-  key only for those; an app not read yet keeps its key.
 - **Install a ready update at the lock.** A Mac whose screen locks or sleeps within two
   minutes never reaches the automatic install (120 s idle, unlocked and awake); it installs
   at the user's Quit only. Start the install when the lock is announced, before

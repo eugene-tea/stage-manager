@@ -12,7 +12,10 @@
 //! [next|hide|show|park|all|off]` makes the Spaces engine's next hide or show (or every bridged
 //! call) fail as a refusing window server would (the fallback drill; `park`: the next lend's
 //! park is not asked, as of an app that does not move its window in time), `debug-click X Y
-//! [shift] [hold=MS]` clicks at a global point (the button held `MS`, 60 ms unless given), `debug-drag X1 Y1 X2 Y2 [X Y ...] [shift] [hold=MS]` drags
+//! [shift] [hold=MS]` clicks at a global point (the button held `MS`, 60 ms unless given),
+//! `debug-arriving-click X Y [hold=MS]` clicks inside the frame of a `STAGE_MANAGER_ONLY` app's
+//! window a switch holds off the Desktop now (its picture flying there; the topmost window at
+//! the point ours, a fixture's or the desktop itself), `debug-drag X1 Y1 X2 Y2 [X Y ...] [shift] [hold=MS]` drags
 //! along the points (both only where our own windows or a `STAGE_MANAGER_ONLY` app's windows are
 //! topmost), `debug-desktop X Y [double | drag X2 Y2 | hold MS]` clicks, double-clicks, drags or presses
 //! still for `MS` on the desktop itself (only where nothing but the desktop lies: a fixture's icon under the corner
@@ -36,11 +39,16 @@
 //! nothing else, on any Desktop), `debug-space
 //! left|right [numpad]` types the Desktop switch shortcut and reports the Space change, and
 //! `debug-fullscreen ID on|off` puts a `STAGE_MANAGER_ONLY` app's window in or out of full
-//! screen, `debug-close ID` closes one (its close button), `debug-minimize-button ID` gives its
+//! screen, `debug-window-desktop ID [DESKTOP]` says which Spaces the window server lists one
+//! on (with `DESKTOP`, under the Spaces engine, it is put on that Desktop first, as a drag in
+//! Mission Control's bar does), `debug-close ID` closes one (its close button), `debug-minimize-button ID` gives its
 //! minimize button's frame, `debug-cmd-m` types ⌘M while one is frontmost, `debug-stale-handle ID` takes our handle on one
 //! for dead until it is looked up afresh (round stale-handles), `debug-expose
 //! mission-control|app-windows|show-desktop|escape` types Mission Control's own shortcut (or
-//! Escape, to leave it), `debug-toggle-strip` shows or hides the strip, `debug-strip` tells what the strip draws this frame (cards in slot
+//! Escape, to leave it), `debug-alert one|two|return|escape|close` shows a test alert of the
+//! app's own, types Return or Escape to it (the app's own pid, while it is the key window) or
+//! closes it, and `debug-alert` says whether it is open and which button answered it (round
+//! alert-return), `debug-toggle-strip` shows or hides the strip, `debug-strip` tells what the strip draws this frame (cards in slot
 //! order, each card's front thumbnail and icons where they are drawn, the lifted card) and
 //! `debug-overlay [X Y W H]` where the motion overlay's opaque pixels are (within a region),
 //! read back from a capture of our own overlay window, with a region's mean colour there and
@@ -305,6 +313,16 @@ pub enum Command {
         /// In (true) or out (false).
         on: bool,
     },
+    /// The Spaces the window server lists a `STAGE_MANAGER_ONLY` app's window on; with a
+    /// Desktop, under the Spaces engine, the window is put on that Desktop first, out of every
+    /// other Space (what a drag onto it in Mission Control's bar does: round mc-desktop-move).
+    /// Any other window is refused (needs `STAGE_MANAGER_TEST=1`).
+    DebugWindowDesktop {
+        /// The window id.
+        id: u32,
+        /// The Desktop (the window server's Space id) to put it on.
+        to: Option<u64>,
+    },
     /// What the strip draws this frame (needs `STAGE_MANAGER_TEST=1`).
     DebugStrip,
     /// Shows or hides the strip, as the Show/Hide Strip hotkey does (needs
@@ -411,6 +429,9 @@ pub enum Command {
         /// Which shortcut; `None` is Escape.
         which: Option<Expose>,
     },
+    /// A test alert of the app's own kind ([`crate::ui::alert_check`]): shown, a key typed to
+    /// it, closed, or looked at (needs `STAGE_MANAGER_TEST=1`).
+    DebugAlert(AlertAct),
     /// A click on a `STAGE_MANAGER_ONLY` app's window where Mission Control lays it out, only
     /// while Mission Control shows and no other app's window lies at the point (needs
     /// `STAGE_MANAGER_TEST=1`; [`super::test_press::mission_pick`]). With `hover` the pointer
@@ -431,6 +452,17 @@ pub enum Command {
         y: f64,
         /// Hold shift.
         shift: bool,
+        /// How long the button stays down (`hold=MS`; 60 ms unless given).
+        hold_ms: Option<u64>,
+    },
+    /// A synthetic click inside the frame of a `STAGE_MANAGER_ONLY` app's window a switch
+    /// holds off the Desktop now, while its picture flies there (needs `STAGE_MANAGER_TEST=1`;
+    /// [`super::input::arriving_click`]): the live step of round click-in-switch.
+    DebugArrivingClick {
+        /// Global x (top-left origin).
+        x: f64,
+        /// Global y.
+        y: f64,
         /// How long the button stays down (`hold=MS`; 60 ms unless given).
         hold_ms: Option<u64>,
     },
@@ -534,6 +566,14 @@ impl Command {
                 }
                 Ok(Self::DebugClick { x: coord(x)?, y: coord(y)?, shift: !rest.is_empty(), hold_ms })
             }
+            ["debug-arriving-click", x, y, rest @ ..] => {
+                let coord = |w: &str| w.parse::<f64>().map_err(|_| format!("expected a coordinate, got {w:?}"));
+                let (rest, hold_ms) = hold_word(rest)?;
+                if !rest.is_empty() {
+                    return Err("debug-arriving-click needs X Y [hold=MS]".into());
+                }
+                Ok(Self::DebugArrivingClick { x: coord(x)?, y: coord(y)?, hold_ms })
+            }
             ["debug-desktop", x, y, rest @ ..] => {
                 let coord = |w: &str| w.parse::<f64>().map_err(|_| format!("expected a coordinate, got {w:?}"));
                 let at = Point::new(coord(x)?, coord(y)?);
@@ -568,6 +608,13 @@ impl Command {
                 let coord = |w: &str| w.parse::<f64>().map_err(|_| format!("expected a coordinate, got {w:?}"));
                 Ok(Self::DebugStripHover { at: Some(Point::new(coord(x)?, coord(y)?)) })
             }
+            ["debug-alert"] => Ok(Self::DebugAlert(AlertAct::Look)),
+            ["debug-alert", "one"] => Ok(Self::DebugAlert(AlertAct::Show { two: false })),
+            ["debug-alert", "two"] => Ok(Self::DebugAlert(AlertAct::Show { two: true })),
+            ["debug-alert", "return"] => Ok(Self::DebugAlert(AlertAct::Return)),
+            ["debug-alert", "escape"] => Ok(Self::DebugAlert(AlertAct::Escape)),
+            ["debug-alert", "close"] => Ok(Self::DebugAlert(AlertAct::Close)),
+            ["debug-alert", ..] => Err("debug-alert takes one, two, return, escape or close (none: a look)".into()),
             ["debug-expose", "escape"] => Ok(Self::DebugExpose { which: None }),
             ["debug-expose", word] => match Expose::parse(word) {
                 Some(which) => Ok(Self::DebugExpose { which: Some(which) }),
@@ -581,6 +628,14 @@ impl Command {
                     other => return Err(format!("expected on or off, got {other:?}")),
                 };
                 Ok(Self::DebugFullscreen { id, on })
+            }
+            ["debug-window-desktop", id, rest @ ..] if rest.len() <= 1 => {
+                let id = id.parse::<u32>().map_err(|_| format!("expected a window id, got {id:?}"))?;
+                let to = match rest {
+                    [d] => Some(d.parse::<u64>().map_err(|_| format!("expected a Desktop's Space id, got {d:?}"))?),
+                    _ => None,
+                };
+                Ok(Self::DebugWindowDesktop { id, to })
             }
             ["debug-switcher"] => Ok(Self::DebugSwitcher),
             ["debug-desktop-still"] => Ok(Self::DebugDesktopStill),
@@ -630,6 +685,24 @@ impl Command {
             _ => Err(format!("unknown command: {}", words.join(" "))),
         }
     }
+}
+
+/// What `debug-alert` does with the test alert.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlertAct {
+    /// Say whether it is open and the key window, which button answered, its buttons.
+    Look,
+    /// Show it: one button (OK) or two (OK, Not Now).
+    Show {
+        /// Two buttons.
+        two: bool,
+    },
+    /// Type Return to the app's own pid while it is the key window.
+    Return,
+    /// Type Escape the same way.
+    Escape,
+    /// Close it, with no answer.
+    Close,
 }
 
 /// How long `debug-space` waits for the Space change after typing the shortcut.
@@ -1138,6 +1211,10 @@ mod tests {
         assert!(Command::parse("debug-click 60 700.5 hold=long").is_err());
         assert!(Command::parse("debug-click 60 700.5 hold=9000").is_err(), "a hold past 2 s is no click");
         assert!(Command::parse("debug-click 60 700.5 twice").is_err());
+        assert_eq!(Command::parse("debug-arriving-click 600 300"), Ok(Command::DebugArrivingClick { x: 600.0, y: 300.0, hold_ms: None }));
+        assert_eq!(Command::parse("debug-arriving-click 600 300 hold=90"), Ok(Command::DebugArrivingClick { x: 600.0, y: 300.0, hold_ms: Some(90) }));
+        assert!(Command::parse("debug-arriving-click 600 300 shift").is_err());
+        assert!(Command::parse("debug-arriving-click 600").is_err());
         assert_eq!(
             Command::parse("debug-desktop 2490 1380 double"),
             Ok(Command::DebugDesktop { at: Point::new(2490.0, 1380.0), double: true, to: None, hold: None })
@@ -1271,6 +1348,11 @@ mod tests {
         assert!(Command::parse("debug-fullscreen 42 toggle").is_err());
         assert!(Command::parse("debug-fullscreen x on").is_err());
         assert!(Command::parse("debug-fullscreen 42").is_err());
+        assert_eq!(Command::parse("debug-window-desktop 42"), Ok(Command::DebugWindowDesktop { id: 42, to: None }));
+        assert_eq!(Command::parse("debug-window-desktop 42 5"), Ok(Command::DebugWindowDesktop { id: 42, to: Some(5) }));
+        assert!(Command::parse("debug-window-desktop x").is_err());
+        assert!(Command::parse("debug-window-desktop 42 five").is_err());
+        assert!(Command::parse("debug-window-desktop 42 5 6").is_err());
         assert_eq!(
             Command::parse("debug-expose mission-control"),
             Ok(Command::DebugExpose { which: Some(Expose::MissionControl) })
@@ -1279,6 +1361,14 @@ mod tests {
         assert_eq!(Command::parse("debug-expose show-desktop"), Ok(Command::DebugExpose { which: Some(Expose::ShowDesktop) }));
         assert_eq!(Command::parse("debug-expose escape"), Ok(Command::DebugExpose { which: None }));
         assert!(Command::parse("debug-expose").is_err());
+        assert_eq!(Command::parse("debug-alert"), Ok(Command::DebugAlert(AlertAct::Look)));
+        assert_eq!(Command::parse("debug-alert one"), Ok(Command::DebugAlert(AlertAct::Show { two: false })));
+        assert_eq!(Command::parse("debug-alert two"), Ok(Command::DebugAlert(AlertAct::Show { two: true })));
+        assert_eq!(Command::parse("debug-alert return"), Ok(Command::DebugAlert(AlertAct::Return)));
+        assert_eq!(Command::parse("debug-alert escape"), Ok(Command::DebugAlert(AlertAct::Escape)));
+        assert_eq!(Command::parse("debug-alert close"), Ok(Command::DebugAlert(AlertAct::Close)));
+        assert!(Command::parse("debug-alert three").is_err());
+        assert!(Command::parse("debug-alert one two").is_err());
         assert!(Command::parse("debug-expose launchpad").is_err());
         assert!(Command::parse("").is_err());
         assert!(Command::parse("switch 0").is_err());

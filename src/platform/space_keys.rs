@@ -304,6 +304,23 @@ pub fn post_plain(keycode: u16) -> Result<(), String> {
     post_key(keycode, false, 0)
 }
 
+/// The Return key's virtual key code.
+pub const RETURN_KEY: u16 = 36;
+
+/// Posts one key with no modifiers to process `pid` alone (`CGEventPostToPid`): the app's own
+/// alert's Return or Escape (`ctl debug-alert`), which no other app can get.
+pub fn post_plain_to(pid: i32, keycode: u16) -> Result<(), String> {
+    for down in [true, false] {
+        let event = CGEvent::new_keyboard_event(None, keycode, down).ok_or("cannot create a key event")?;
+        CGEvent::set_flags(Some(&event), CGEventFlags(0));
+        CGEvent::post_to_pid(pid, Some(&event));
+        if down {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
+    Ok(())
+}
+
 /// The Space shown as the engine sees it (`ctl space`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct SpaceView {

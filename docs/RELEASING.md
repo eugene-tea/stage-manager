@@ -52,11 +52,35 @@ self-signed identity (`scripts/sign.sh`).
 2. Commit the bump: `Cargo.toml` and `Cargo.lock` together. `make release` builds only a
    committed tree (it refuses uncommitted or untracked files) and with `--locked`, which
    fails on a `Cargo.lock` that still names the old version.
-3. Optional: `DRY_RUN=1 make release` builds everything except the signing and notary steps,
+3. Check the update code before the release is built, with the installed app quit (each
+   script refuses to run beside a running Stage Manager, and manages no app):
+
+   ```sh
+   scripts/test-update-quit.sh
+   CERT_NAME="Developer ID Application: Your Name (TEAMID1234)" scripts/test-update-release.sh
+   ```
+
+   - `test-update-quit.sh` proves the install flow of this code with a local fake release
+     signed with the local identity: an install at the user's Quit, Install and Relaunch,
+     and a new version that never answers (the old one comes back with a note). Such a copy
+     skips the proof a real release goes through.
+   - `test-update-release.sh` proves that proof: this code, signed with the Developer ID,
+     downloads the newest release from GitHub, verifies the disk image's signature, the
+     Developer ID and team, notarization and a newer version, installs it by Install and
+     Relaunch, and the released app answers. It installs the release already published,
+     not the one being made; it exits with 2 when GitHub cannot be reached.
+
+   Both must end with `0 failed`.
+4. Optional: `DRY_RUN=1 make release` builds everything except the signing and notary steps,
    which it prints (on a dirty tree it only warns). Its DMG holds an unsigned app: never
    publish it.
-4. `make release` (or `make release DEVELOPER_ID=… NOTARY_PROFILE=…`):
-   - builds and bundles a fresh app;
+5. `make release` (or `make release DEVELOPER_ID=… NOTARY_PROFILE=…`):
+   - builds both halves, Apple silicon and Intel, with `--locked`, and joins them into one
+     universal program with `lipo` (`scripts/build.sh`, `ARCH=universal`): the build stops
+     when `lipo -archs` lacks either half, and prints both. The halves' debug files are
+     joined the same way into `target/universal/release/stage-manager.dSYM`, beside the
+     program; keep it with the release for reading crash reports of either half;
+   - bundles a fresh app around that program;
    - signs it with the Developer ID: hardened runtime, secure timestamp,
      `packaging/entitlements.plist` (empty: the app needs no entitlements; the file says why);
    - notarizes the app on its own (a zip of it, `xcrun notarytool submit --keychain-profile …
@@ -71,9 +95,13 @@ self-signed identity (`scripts/sign.sh`).
      and `spctl -a -t exec -vv` on the app;
    - copies the DMG to `Stage-Manager-X.Y.Z.dmg` for your archive, and writes and prints the
      Homebrew cask (`target/release/stage-manager.rb`) with the version and the DMG's sha256.
-5. Try the DMG on a clean account or Mac: open it, drag the app to Applications, launch, and
-   check that no Gatekeeper warning appears.
-6. Push `dev`, add the release's commit to `master` (dev's files, the CHANGELOG section as
+6. Try the DMG on a clean account or Mac: open it, drag the app to Applications, launch, and
+   check that no Gatekeeper warning appears. Both halves are in the app:
+
+   ```sh
+   lipo -archs "/Applications/Stage Manager.app/Contents/MacOS/stage-manager"   # x86_64 arm64
+   ```
+7. Push `dev`, add the release's commit to `master` (dev's files, the CHANGELOG section as
    the message), push it, and tag that commit (annotated):
 
    ```sh
@@ -83,7 +111,7 @@ self-signed identity (`scripts/sign.sh`).
    git tag -a vX.Y.Z -m "Stage Manager X.Y.Z" master && git push origin vX.Y.Z
    ```
 
-7. Publish (the DMG's name stays `Stage-Manager.dmg` in every release, so
+8. Publish (the DMG's name stays `Stage-Manager.dmg` in every release, so
    `https://github.com/eugene-tea/stage-manager/releases/latest/download/Stage-Manager.dmg`,
    the info page's Download button, always serves the newest):
 
@@ -92,7 +120,7 @@ self-signed identity (`scripts/sign.sh`).
      --title "Stage Manager X.Y.Z" --notes-file <release notes>.md
    ```
 
-8. Homebrew: copy `target/release/stage-manager.rb` to `Casks/stage-manager.rb` in the tap,
+9. Homebrew: copy `target/release/stage-manager.rb` to `Casks/stage-manager.rb` in the tap,
    commit (`stage-manager X.Y.Z`) and push. Check it with `brew tap eugene-tea/tap`, then
    `brew audit --cask --online eugene-tea/tap/stage-manager` and
    `brew install --cask eugene-tea/tap/stage-manager`. The cask says `auto_updates true`: the

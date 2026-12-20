@@ -93,6 +93,11 @@ pub(crate) mod delays {
     /// A wallpaper click to Finder's activation (`engine/desktop_echo.rs`: 1025 ms after
     /// the press, 11-09).
     pub const FINDER_AFTER_WALLPAPER: f64 = 1025.0;
+    /// A quick click on the wallpaper beneath a switch's flying picture to Finder's
+    /// activation (`engine/switch_press.rs`: 100 to 170 ms after the press in one Mac's logs,
+    /// 12-06 to 12-09; the 11-09 press above was held a second, Finder activated at its
+    /// release). [`super::Desk::finder_after_wallpaper`] takes it.
+    pub const FINDER_AFTER_QUICK_CLICK: f64 = 105.0;
     /// Mission Control's own animation, not the load's: its key to its windows listed
     /// (`engine/overview.rs`, `engine/mission_control.rs`: seen ~40 ms after a heard key).
     pub const MISSION_SHOWS: f64 = 40.0;
@@ -540,6 +545,12 @@ pub struct Desk {
     /// listed, the Space change's notice ~300 ms after it). False: as measured 10-13 for an
     /// `open` ([`delays::SLIDE_ACTIVATES`]).
     pub activation_leads_slide: bool,
+    /// macOS's "When switching to an application, switch to a Space with open windows for
+    /// the application" (`com.apple.dock` `workspaces-auto-swoosh`, on by default): off, an
+    /// app's activation slides to no Desktop ([`Self::desktop_for`]). What macOS does with it
+    /// off when the app in front has a window raised or made key on another Desktop
+    /// ([`Self::follow`]) was never measured: the desk slides there either way.
+    pub switches_spaces: bool,
     /// The window server tells the app its notices (`engine/server_notice.rs`: measured with
     /// the AppKit event loop turning, 11-21). False: none come, as on a Mac where they do not
     /// (or before round r5-notices); every poll then decides alone.
@@ -561,6 +572,10 @@ pub struct Desk {
     /// after its close: six apps answered their parks in ~4 ms each and all six windows were
     /// still listed at their frames 20 ms later (`engine/mission_control.rs`, the retries).
     pub lists_moves_ms: Option<f64>,
+    /// The same for one window, over [`Self::lists_moves_ms`] (live 12-09, `mission`: one
+    /// window of three parked at Mission Control's key still listed at its frame when the
+    /// others went home).
+    pub lists_moves_of: BTreeMap<u32, f64>,
     /// Windows moved whose new place is not listed yet ([`Self::lists_moves_ms`]): until when,
     /// and where they are listed until then.
     late_moves: BTreeMap<u32, (Instant, Rect)>,
@@ -634,6 +649,10 @@ pub struct Desk {
     /// How long after a transition's pictures cover the windows the strip unveils them (the
     /// motion's length; the bench sets it from the config in force).
     pub unveil_after: Duration,
+    /// How long after a press on the wallpaper Finder is activated (ms; the load's):
+    /// [`delays::FINDER_AFTER_WALLPAPER`] unless a scenario plays a quick click
+    /// ([`delays::FINDER_AFTER_QUICK_CLICK`]).
+    pub finder_after_wallpaper: f64,
     /// macOS acts on its own clock, whatever the app's thread is doing: each act runs at its
     /// time at the desk's first use after it ([`Self::at`]), a handler that waits included.
     acts: Vec<(Instant, u64, Act)>,
@@ -799,12 +818,14 @@ impl Desk {
             tap_hears: true,
             tap_switcher: false,
             activation_leads_slide: false,
+            switches_spaces: true,
             server_notices: false,
             server_calls: true,
             notice_trust: crate::engine::notice_trust::Trust::new(),
             tap_keys: None,
             tap_armed: false,
             lists_moves_ms: None,
+            lists_moves_of: BTreeMap::new(),
             late_moves: BTreeMap::new(),
             own_frames: BTreeMap::new(),
             flip_leads_notice: false,
@@ -831,6 +852,7 @@ impl Desk {
             captures_off: false,
             corner_covers: false,
             unveil_after: Duration::from_millis(300),
+            finder_after_wallpaper: delays::FINDER_AFTER_WALLPAPER,
             acts: Vec::new(),
             slid: Vec::new(),
             used: Vec::new(),
@@ -1200,6 +1222,12 @@ impl Desk {
         out
     }
 
+    /// Where the window server lists window `id` now, as a scenario reads it: no read
+    /// counted, no time spent.
+    pub fn listed_now(&self, id: u32) -> Option<Rect> {
+        self.windows.get(&id).map(|w| self.listed(w).bounds)
+    }
+
     /// The windows `ids` as the window server describes them.
     pub fn describe(&mut self, ids: &[u32]) -> Vec<CgWindow> {
         self.read(|r| r.described += 1);
@@ -1399,7 +1427,7 @@ impl Desk {
         let visible = self.screens[screen].display.visible;
         let (theirs, shown) = (self.screens[screen].desktops.clone(), self.screens[screen].shown);
         let desktops: Vec<u64> = self.screens.iter().flat_map(|s| s.desktops.iter().copied()).collect();
-        let late = self.lists_moves_ms.map(|ms| clock::now() + self.at_load(ms));
+        let late = self.lists_moves_of.get(&id).copied().or(self.lists_moves_ms).map(|ms| clock::now() + self.at_load(ms));
         let listed = self.windows.get(&id).map(|w| self.listed(w).bounds);
         let Some(w) = self.windows.get_mut(&id) else { return };
         let to = Rect::new(frame.x, frame.y.min(visible.max_y() - crate::engine::corner::park::MACOS_KEEPS_TITLE), frame.w, frame.h);
@@ -1574,7 +1602,12 @@ impl Desk {
     /// The Desktop macOS goes to for an activation of app `pid`: none when the app has a
     /// window on a Desktop that shows, or no window on any Desktop (a window in a stage
     /// Space is on none); else the Desktop of its key window, else of its frontmost one.
+    /// None with "switch to a Space with open windows for the application" off
+    /// ([`Self::switches_spaces`]).
     fn desktop_for(&self, pid: i32) -> Option<(usize, u64)> {
+        if !self.switches_spaces {
+            return None;
+        }
         let mine: Vec<&Win> = self.z.iter().filter_map(|id| self.windows.get(id)).filter(|w| w.pid == pid && !w.minimized && w.layer == 0).collect();
         // The Desktop a slide under way goes to counts as the one shown.
         let shows = |s: u64| self.screens.iter().any(|sc| sc.sliding_to.unwrap_or(sc.shown) == s);
@@ -1598,8 +1631,9 @@ impl Desk {
     }
 
     /// A click on app `pid`'s Dock item, at its release: the app is activated, every window
-    /// of it forward ([`Self::activate`]). Unless it is in front already and another Desktop
-    /// holds a window of it: macOS goes there, decided now from where its windows are now
+    /// of it forward ([`Self::activate`]). An app in front already is not activated again
+    /// ([`Self::dock_click_when`]); when another Desktop holds a window of it, macOS goes
+    /// there, decided now from where its windows are now
     /// (the owner's logs of 10-13 and of 11-22 15:15: an active app with windows on two
     /// Desktops, every click went to the other one), and that window is its key one at the
     /// slide's end. A window in a stage Space, or a tab not selected, is on no Desktop (the
@@ -1609,10 +1643,12 @@ impl Desk {
     }
 
     /// [`Self::dock_click`]; `at_once`: the Dock activates the app now, on macOS's own clock
-    /// ([`Self::at`]), not [`delays::ACTIVATION`] later behind what the app's thread is doing;
-    /// and an app in front already, with no window to go to elsewhere, is not activated
-    /// again (NSWorkspace tells no activation of an app already active; taken as known, not
-    /// measured in the round that wrote it, 12-04; [`Self::dock_click`] keeps telling one).
+    /// ([`Self::at`]), not [`delays::ACTIVATION`] later behind what the app's thread is doing.
+    /// An app in front already, with no window to go to elsewhere, is not activated again:
+    /// NSWorkspace tells no activation of an app already active (taken as known, not
+    /// measured, 12-04; until round dock-cycle, 12-09, [`Self::dock_click`] still told one,
+    /// against that, and a click on the app in front then ran the activation's rules).
+    /// macOS's raise of the app's windows at such a click is not modelled.
     pub fn dock_click_when(&mut self, pid: i32, at_once: bool) {
         let activate = |d: &mut Self| if at_once { d.step(Step::Activation { pid, raise_all: true }) } else { d.activate(pid, true) };
         if self.front != Some(pid) {
@@ -1631,12 +1667,7 @@ impl Desk {
             .filter_map(|id| self.windows.get(id))
             .filter(|w| w.pid == pid && !w.minimized && w.layer == 0)
             .find_map(|w| self.desktop_of(w.id).filter(|d| !shows(*d)).map(|d| (w.id, d)));
-        let Some((id, desktop)) = there else {
-            if !at_once {
-                activate(self);
-            }
-            return;
-        };
+        let Some((id, desktop)) = there else { return };
         let Some(screen) = self.screens.iter().position(|s| s.desktops.contains(&desktop)) else { return };
         self.slide(screen, desktop);
         self.raise(id);
@@ -1992,6 +2023,21 @@ impl Desk {
         self.server_notice(delays::SERVER_MEMBERSHIP, Kind::Added, vec![(id, to)]);
     }
 
+    /// The user drops window `id`, dragged in Mission Control, onto Desktop `to` in its bar:
+    /// the window server puts it on that Desktop, out of every other Space, at the frame its
+    /// app has it at (a window put home for Mission Control: its park); Mission Control's
+    /// layout of the Desktop shown no longer has it ([`Self::space_moves`]).
+    pub fn mission_drags_to_desktop(&mut self, id: u32, to: u64) {
+        self.mission_layout.remove(&id);
+        self.space_moves(id, to);
+    }
+
+    /// The Desktop Space `space` stands for: itself when it is a Desktop, the Desktop a stage
+    /// Space the app made was made from, else `None`.
+    pub fn desktop_for_space(&self, space: u64) -> Option<u64> {
+        if self.is_desktop(space) { Some(space) } else { self.made_for.get(&space).copied() }
+    }
+
     /// Mission Control closes: WindowManager's window first, the windows back in place and
     /// the Dock's cover gone ~0.5 s after ([`delays::MISSION_DOCK_GOES`]).
     pub fn mission_closes(&mut self) {
@@ -2117,7 +2163,7 @@ impl Desk {
         self.tap_forwards(super::mission_key_tap::Heard::Click);
         // The wallpaper: macOS hands the desktop to Finder (`engine/desktop_echo.rs`).
         if self.window_at(p).is_none() && !self.dock.bar.contains(p) {
-            self.post(delays::FINDER_AFTER_WALLPAPER, Notice::Step(Step::Activation { pid: FINDER_PID, raise_all: false }));
+            self.post(self.finder_after_wallpaper, Notice::Step(Step::Activation { pid: FINDER_PID, raise_all: false }));
         }
         let Some(id) = self.window_at(p) else { return };
         let pid = self.windows[&id].pid;

@@ -1109,8 +1109,9 @@ impl Patch {
     }
 
     /// Reads the wallpaper (main thread) and tells the desktop's still what changed: another
-    /// picture, frame or look since the last read takes a new one once the fade is over, and
-    /// the next frame the clock predicts takes one then.
+    /// picture, frame or look since the last read takes a new one once the fade is over, the
+    /// next frame the clock predicts takes one then, and a wallpaper whose every change this
+    /// read hears lets the timer rest (round corner-still-pace).
     fn read_wall(&mut self, mtm: MainThreadMarker) -> Wall {
         // This screen's own desktop picture (round displays-2); the main screen's when the
         // screen is not reported (gone: its plan goes next).
@@ -1125,6 +1126,7 @@ impl Patch {
         }
         self.identity = Some(identity);
         desktop_shot::set_frame_due(self.screen, wall.frame_due);
+        desktop_shot::set_wallpaper(self.screen, wall.unheard, Instant::now());
         wall
     }
 

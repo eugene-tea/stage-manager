@@ -34,8 +34,10 @@
 mod ahead;
 mod away;
 pub(crate) mod desks;
+mod dock_cycle;
 mod hidden;
 mod hiding;
+mod minimize_group;
 mod ops;
 mod pending;
 mod pool;
@@ -63,11 +65,12 @@ use super::settings::NativeSettings;
 use super::stage_area::{FitOptions, fit_frame, same_frame, same_size, stage_area};
 
 pub use ahead::{Ahead, AheadMark, BeforeSwitch};
+pub use dock_cycle::{CycleKind, DockCycle};
 pub use pending::{PendingNote, Restored};
 pub use pool::NumberRef;
 pub(crate) use pool::Kin;
 pub use ops::SwitchRefused;
-pub use quit::{Closing, QuitWindow};
+pub use quit::{Closing, QuitWindow, Rejoined};
 pub use spaces::{ArrivalNote, Space, SpaceId};
 pub use stand::{AppFacts, Ask, How, Said, Stand};
 pub use strip::{ActiveCard, DockApp, StripCard, StripOptions, StripOrder};
@@ -338,6 +341,11 @@ pub struct ModelOptions {
     /// Apple's plain behaviour); by default its windows go back to the stages they were in
     /// ([`quit`]).
     pub relaunch_fresh: bool,
+    /// Every minimized window gets a card of its own (`[windows] minimize_keeps_group =
+    /// false`, Apple's as recorded for one window); by default a window minimized out of a
+    /// stage joins the card of the windows minimized out of it before ([`minimize_group`]).
+    /// The default lives in the config schema; this is its opposite, so `false` here is it.
+    pub minimize_alone: bool,
 }
 
 /// State of a desktop reveal, so a second reveal brings the stage back.
@@ -495,6 +503,12 @@ pub struct Model {
     /// The frames of windows whose app quit, kept a day for a window it opens again in the
     /// park zone (W2, [`quit`]).
     pub(crate) quit_frames: Vec<quit::QuitFrame>,
+    /// The Desktops a relaunched app's window may be taken to, by the window server's ids:
+    /// every Desktop it lists now, when the window engine can put a window on a Desktop that
+    /// does not show; `None` when it cannot ([`Model::set_desktops_to_cross`]).
+    pub(crate) cross_desks: Option<BTreeSet<u64>>,
+    /// What the last new window of a relaunched app did ([`Model::take_rejoined`]).
+    pub(crate) rejoined: Option<quit::Rejoined>,
     /// The restore's session and mode.
     pub(crate) restore: super::restore::Restore,
     /// Windows owed their saved frame when first shown (`saved_size.rs`).
@@ -517,6 +531,9 @@ pub struct Model {
     /// Stages that left their strip slot because their apps were hidden, with that slot's
     /// index: unhidden, they come back there (`hidden.rs`).
     pub(crate) hidden_slots: HashMap<StageId, usize>,
+    /// The cards minimizes made, one per stage the windows came out of, as the last minimize
+    /// left each ([`minimize_group`]; not saved).
+    pub(crate) minimized: Vec<minimize_group::MinimizedCard>,
     /// Logical clock for stage recency.
     pub(crate) clock: u64,
     /// Next stage ID.
@@ -587,6 +604,8 @@ impl Model {
             quit: Vec::new(),
             quit_clock: 0,
             quit_frames: Vec::new(),
+            cross_desks: None,
+            rejoined: None,
             restore: super::restore::Restore::default(),
             owed: HashMap::new(),
             setup_frames: HashMap::new(),
@@ -595,6 +614,7 @@ impl Model {
             dock: Vec::new(),
             hidden_apps: HashSet::new(),
             hidden_slots: HashMap::new(),
+            minimized: Vec::new(),
             clock: 0,
             next_stage: 1,
             desks: BTreeMap::new(),

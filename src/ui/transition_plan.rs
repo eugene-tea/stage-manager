@@ -484,6 +484,31 @@ mod tests {
         assert_eq!(t.outgoing[0].slot, Some(0));
     }
 
+    /// `[windows] minimize_keeps_group`: the second window minimized out of the stage flies
+    /// into the first one's card, at the top of the strip.
+    #[test]
+    fn a_second_cmd_m_out_of_the_stage_lands_on_the_first_ones_card() {
+        let mut e = Env::new(3, 6);
+        e.m.set_minimize_keeps_group(true);
+        e.add(8, 103, RuleAction::Current);
+        e.add(9, 103, RuleAction::Current);
+        let obs = e.obs();
+        let a = e.m.minimize_to_strip(w(9), &obs);
+        e.apply(a).expect("a transition");
+        let before = e.order();
+        let card = e.stage_of(9);
+        let obs = e.obs();
+        let a = e.m.minimize_to_strip(w(8), &obs);
+        let t = e.apply(a).expect("a transition");
+        let after = e.order();
+        assert_eq!(e.stage_of(8), card, "into the first one's card");
+        assert_eq!(after, before, "no new card: the strip as it was");
+        assert_eq!(after[0], card, "the card at the top");
+        assert_aims(&e, &t, &before, "a second cmd-m");
+        assert_eq!(t.outgoing.len(), 1);
+        assert_eq!((t.outgoing[0].window.id, t.outgoing[0].slot, t.outgoing[0].stage), (8, Some(0), Some(card)));
+    }
+
     #[test]
     fn a_switch_to_a_stage_out_of_view_takes_the_least_recent_cards_slot() {
         let mut e = Env::new(6, 3);

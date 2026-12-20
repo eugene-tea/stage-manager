@@ -4,7 +4,7 @@
 # Stages A/B/C.app" with IDs <id>.a/.b/.c for the native phase; SM_FIXTURE_ID picks another
 # base ID so no other fixture run is disturbed), then runs the phases.
 #
-#   scripts/test-stages.sh                 # every phase: m3 safety m4 m6 restore strip native relaunch visible
+#   scripts/test-stages.sh                 # every phase: m3 safety m4 m6 restore strip native relaunch dock-cycle visible
 #                                          # parity motion slots expose mission looks capture raise park kept
 #                                          # offscreen enhanced stale handles displays screens engine
 #   scripts/test-stages.sh engine          # which window engine runs: each launch's probe and choice,
@@ -12,11 +12,23 @@
 #   scripts/test-stages.sh rest            # the housekeeping rests 2 s under every engine, and a press on
 #                                          # a parked window's sliver is still swallowed through a rest
 #                                          # (round rest-cost; not a default phase; SM_ENGINE=spaces: the rest only)
+#   scripts/test-stages.sh still-rest      # attended runs only (window captures on): the still of
+#                                          # the park corner rests where the wallpaper alone lies
+#                                          # there, and a disk image's icon put in the corner takes
+#                                          # one at once and the 10 s timer back (round
+#                                          # corner-still-pace; not a default phase; needs widgets
+#                                          # hidden: SM_STILL_REST_HIDE_WIDGETS=1 hides them for the
+#                                          # phase and puts the setting back)
 #   scripts/test-stages.sh restore m6      # restore after a restart (simulated new sessions), and
 #                                          # the same-session relaunch
 #   scripts/test-stages.sh m3 safety       # some phases
 #   scripts/test-stages.sh relaunch        # an app quit and opened again within two minutes goes back to
-#                                          # its stage; with [stages] restore_after_relaunch off, its own
+#                                          # its stage; with [stages] restore_after_relaunch off, its own;
+#                                          # with SM_ENGINE=spaces and a second Desktop, its window of the
+#                                          # other Desktop goes back there (round relaunch-desktop)
+#   scripts/test-stages.sh dock-cycle      # three clicks on the Dock item of the app in front go round its two
+#                                          # stages on this Desktop, one with the desktop revealed brings its last;
+#                                          # with [stages] dock_click_cycles off, nothing
 #   scripts/test-stages.sh launch          # a newly opened app's window never over the stage left:
 #                                          # 20 launches sampled every ms (SM_LAUNCHES=n)
 #   scripts/test-stages.sh landing         # under CPU load, no incoming window in place while its
@@ -38,6 +50,14 @@
 #                                          # cards and a switch's snapshots against the model
 #   scripts/test-stages.sh cards           # [strip] card_layout: stacked, apple and spread_covered
 #                                          # cards of the three fixture apps against Apple's 11-16 layouts
+#   scripts/test-stages.sh cmd-m-menu      # ⌘M goes to the strip where the menu bar has it on Minimize,
+#                                          # to the app where it is on another item (an image editor's
+#                                          # Curves…), and to the strip for an app not read yet (round
+#                                          # cmd-m; not a default phase)
+#   scripts/test-stages.sh minimize-group  # two windows of one stage minimized by the yellow button:
+#                                          # one card holding both with [windows] minimize_keeps_group
+#                                          # on, two cards with it off (round minimize-group; not a
+#                                          # default phase)
 #   SM_ENGINE=spaces scripts/test-stages.sh cmdtab-probe    # ⌘Tab posted, Escape before ⌘'s release (nothing activated):
 #                                          # does the Dock show the switcher's selection, what the input
 #                                          # monitor and an event tap see (round cmd-tab; not a default phase)
@@ -52,6 +72,10 @@
 #                                          # Mission Control opened again at once: the shown Desktop's
 #                                          # hidden windows still put home (needs a Desktop to the right;
 #                                          # not a default phase)
+#   SM_ENGINE=spaces scripts/test-stages.sh mc-desktop-move # a fixture window moved to another Desktop while
+#                                          # Mission Control shows (the app's test call, as a drop in its
+#                                          # bar), Escape, a card click 0.5 s later: it stays there (needs a
+#                                          # second Desktop; not a default phase)
 #   SM_ENGINE=spaces scripts/test-stages.sh mission-probe   # does Mission Control lay out a hidden window put on
 #                                          # the Desktop before its key, after it shows, at the key? Prints
 #                                          # what each outcome means (not a default phase; SM_SHOTS=<dir> adds
@@ -77,6 +101,21 @@
 #                                          # round key-before-landing; either engine, SM_ENGINE).
 #                                          # --same-app: one app with windows in two stages comes in
 #                                          # front from behind for the window it did not have key
+#   scripts/test-stages.sh click-in-switch [--rounds N]
+#                                          # a press on a switch's arriving window's picture goes
+#                                          # to that window, never to Finder beneath: N switches
+#                                          # (default 6) by `ctl debug-switch`, a click 0.3 s in,
+#                                          # the fixtures' own events (captures off; round
+#                                          # click-in-switch; either engine, SM_ENGINE). It reads
+#                                          # the window list first (nothing clicked) for the
+#                                          # points with only the wallpaper, opens the fixtures
+#                                          # over the most of them and clicks at the first still
+#                                          # clear once the app runs (icons known); skipped when
+#                                          # there is none (scripts/click_place.py)
+#   scripts/test-stages.sh alert           # an alert of the app's own: one button closes by Return
+#                                          # and by Escape; two: Return the first, Escape the cancel
+#                                          # one (keys to the app's own pid only; captures off;
+#                                          # round alert-return; not a default phase)
 #   scripts/test-stages.sh spaces          # guided two-Desktop check (asks you to switch Desktops)
 #   scripts/test-stages.sh spaces --auto   # the same hands-free (SM_AUTO=1 too): the app switches
 #                                          # Desktops and toggles full screen; nobody at the Mac
@@ -145,6 +184,11 @@ fi
 if [ "${1:-}" = "key-landing" ]; then
   scripts/dev-app.sh >/dev/null || exit 1
   exec python3 scripts/probe_key_landing.py "${@:2}"
+fi
+# `click-in-switch` (scripts/probe_click_in_switch.py): a press on a switch's picture, run alone.
+if [ "${1:-}" = "click-in-switch" ]; then
+  scripts/dev-app.sh >/dev/null || exit 1
+  exec python3 scripts/probe_click_in_switch.py "${@:2}"
 fi
 # The app runs from the fixed dev copy (one screen-access approval for every worktree);
 # dev-app.sh refuses to replace a copy running from there, whichever home it uses.
