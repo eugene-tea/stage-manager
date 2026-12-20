@@ -142,10 +142,20 @@
   .privacy { text-align: center; color: var(--secondary); max-width: 640px; margin: 32px auto 0; font-size: 16px; }
 
   footer { padding: 48px 0; color: var(--secondary); font-size: 13px; text-align: center; }
-  footer nav { margin-bottom: 12px; font-size: 15px; }
+  footer nav { margin-bottom: 48px; font-size: 15px; }
   footer nav a { margin: 0 12px; }
+  /* The developer's other apps: an icon with its name under it, each one a link. They come
+     first; a wide gap sets the catalogs' badges apart below them. */
+  footer .more-apps { margin: 0 0 72px; }
+  footer .more-apps h2 { margin: 0 0 24px; font-size: 13px; line-height: 1.4; font-weight: 600; letter-spacing: 0; color: var(--secondary); }
+  footer .more-apps ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px 64px; margin: 0; padding: 0; list-style: none; }
+  footer .more-apps a { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 132px; font-size: 14px; text-decoration: none; }
+  footer .more-apps a:hover span { text-decoration: underline; }
+  footer .more-apps img { display: block; width: 80px; height: 80px; }
+  /* A full-bleed square icon: cut to the shape and size of the other icon's plate. */
+  footer .more-apps img.bleed { width: 64px; height: 64px; margin: 8px; border-radius: 22.5%; box-shadow: 0 0 0 1px var(--edge); }
   /* Catalogs the app is listed on: their badges, kept here so the page loads nothing from elsewhere. */
-  footer .listed { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 32px 0; }
+  footer .listed { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 0 0 40px; }
   footer .listed img { display: block; width: auto; height: 40px; }
   /* Centred lines (and the card titles) wrap into even lines, never a lone word. */
   h1, h2, h3, .lede, .meta, .privacy, footer p { text-wrap: balance; }
@@ -269,6 +279,26 @@
       <a href="https://github.com/eugene-tea/stage-manager">Source</a>
       <a href="https://github.com/eugene-tea/stage-manager/releases">Releases</a>
     </nav>
+    <div class="more-apps">
+      <h2>Other apps by the same developer</h2>
+      <ul>
+        <li>
+          <a href="https://eugene-tea.github.io/school-of-voice/">
+            <picture>
+              <source srcset="assets/apps/school-of-voice-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="assets/apps/school-of-voice.png" alt="" width="80" height="80">
+            </picture>
+            <span>School of Voice</span>
+          </a>
+        </li>
+        <li>
+          <a href="https://apps.apple.com/app/id6824689539" rel="noopener">
+            <img class="bleed" src="assets/apps/deep-house-audio.png" alt="" width="64" height="64">
+            <span>Deep House Audio</span>
+          </a>
+        </li>
+      </ul>
+    </div>
     <div class="listed">
       <a href="https://alternativeto.net/software/stage-manager/about/?utm_source=badge&amp;utm_medium=referral" rel="noopener">
         <picture>
