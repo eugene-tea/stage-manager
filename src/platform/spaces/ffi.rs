@@ -9,7 +9,9 @@
 //!
 //! What the spike measured (macOS 27.2): only the bridged add moves another app's window; a
 //! classic Space belongs to the connection that made it and ends with it, its windows back
-//! on the Desktop shown; return codes mean nothing (read back instead).
+//! on the Desktop shown; return codes mean nothing (read back instead). On macOS 27.3 the
+//! window manager process rejects every bridged operation from the app, so the launch probe
+//! fails and the park corner runs (12-20; docs/UX-SPEC.md, "How windows are hidden").
 
 use std::ffi::{CStr, c_void};
 

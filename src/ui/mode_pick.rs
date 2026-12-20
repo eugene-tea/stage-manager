@@ -1,13 +1,20 @@
-//! The mode picker of Settings → Advanced (docs/MODES.md): the three ways of keeping stages,
-//! Accessibility · Spaces · With Apple's, as one choice. Pure: what the picker shows for the
-//! facts in force ([`ModeFacts::view`]), the words under it ([`ModeView::line`]), and what a
-//! choice writes ([`ModeFacts::writes`]); the window draws it, the shell writes.
+//! The mode picker of Settings → Advanced (docs/MODES.md): the ways of keeping stages,
+//! Accessibility · With Apple's, as one choice, and Spaces between them while the config
+//! asks for it. Pure: what the picker shows for the facts in force ([`ModeFacts::view`]), the
+//! words under it ([`ModeView::line`]), and what a choice writes ([`ModeFacts::writes`]); the
+//! window draws it, the shell writes.
 //!
 //! The facts are the config's `[windows] engine` and `apple_stage_manager_on`, Apple's
 //! `GloballyEnabled`, and the engine the launch chose (it changes only at a relaunch, or once
 //! when Spaces falls back). Apple's Stage Manager on with `"integrate"` is With Apple's; on
 //! with `"pause"` nothing is selected (the app is paused); off, the config's engine, with a
 //! note when the engine running is another one (a relaunch pending, or Spaces fell back).
+//!
+//! Spaces is offered only while the config says `engine = "spaces"` (written by hand, or by
+//! an earlier version's Settings), so it can be left from here (1.11, 12-20: macOS 27.3
+//! turns its calls down, UX-SPEC "How windows are hidden"). Once another mode is chosen it is
+//! no longer offered; the config key still asks for it. Nothing here reads a macOS version:
+//! the launch probe decides, and its verdict reaches the picker as [`Running::fell_back`].
 //!
 //! A choice is the user's ask to change macOS's setting (the app follows macOS settings and
 //! changes them only when asked): With Apple's writes `"integrate"` and turns Apple's on;
@@ -29,7 +36,7 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// Every mode, in the picker's order.
+    /// Every mode, in the picker's order (Spaces only while offered: [`ModeView::modes`]).
     pub const ALL: [Mode; 3] = [Mode::Accessibility, Mode::Spaces, Mode::WithApple];
 
     /// Its segment's label.
@@ -39,16 +46,6 @@ impl Mode {
             Mode::Spaces => "Spaces",
             Mode::WithApple => "With Apple's",
         }
-    }
-
-    /// Its segment.
-    pub fn index(self) -> usize {
-        Mode::ALL.iter().position(|m| *m == self).unwrap_or(0)
-    }
-
-    /// The mode of segment `index` (`None`: no segment, or out of range).
-    pub fn of_index(index: isize) -> Option<Mode> {
-        usize::try_from(index).ok().and_then(|i| Mode::ALL.get(i).copied())
     }
 
     /// The mode of a config's engine.
@@ -62,8 +59,8 @@ impl Mode {
     /// What it is, in a line or two under the picker (docs/MODES.md's figures, 11-14).
     pub fn words(self) -> &'static str {
         match self {
-            Mode::Accessibility => "Hidden windows wait in a corner of the screen. Works on every Mac; about 5 % of a CPU core at rest.",
-            Mode::Spaces => "Hidden windows leave the screen; about a quarter of the CPU at rest. Undocumented macOS calls, tested at each launch; Accessibility takes over if they fail.",
+            Mode::Accessibility => "Hidden windows wait in a corner of the screen. Works on every Mac; about 1.5 to 2 % of a CPU core at rest.",
+            Mode::Spaces => "Hidden windows leave the screen; about 0.5 % of a CPU core at rest. Undocumented macOS calls, tested at each launch; Accessibility takes over if they fail.",
             Mode::WithApple => "Apple's Stage Manager arranges the windows, with the stage shortcuts and restore on top. The pointer moves for a moment when a window changes stage.",
         }
     }
@@ -101,13 +98,17 @@ pub enum Note {
     Paused,
     /// The engine chosen is not the one running: it applies after a relaunch.
     Relaunch,
-    /// Spaces is chosen and the corner runs: Spaces failed a check in this run.
+    /// Spaces is chosen and the corner runs: macOS turned the Spaces calls down, at the
+    /// launch probe or at a check in this run.
     FellBack,
 }
 
-/// What the picker shows: the segment selected (`None`: none) and the note.
+/// What the picker shows: the segments (Spaces among them or not), the one selected
+/// (`None`: none) and the note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModeView {
+    /// Spaces is among the segments: the config says `engine = "spaces"`.
+    pub spaces: bool,
     pub selected: Option<Mode>,
     pub note: Note,
 }
@@ -126,11 +127,12 @@ pub struct ModeWrites {
 impl ModeFacts {
     /// The picker for these facts (module docs).
     pub fn view(&self) -> ModeView {
+        let spaces = self.engine == ConfigEngine::Spaces;
         if self.apple_on {
             return if self.follows_apple {
-                ModeView { selected: Some(Mode::WithApple), note: Note::None }
+                ModeView { spaces, selected: Some(Mode::WithApple), note: Note::None }
             } else {
-                ModeView { selected: None, note: Note::Paused }
+                ModeView { spaces, selected: None, note: Note::Paused }
             };
         }
         let note = match self.running {
@@ -141,7 +143,7 @@ impl ModeFacts {
                 _ => Note::Relaunch,
             },
         };
-        ModeView { selected: Some(Mode::of_engine(self.engine)), note }
+        ModeView { spaces, selected: Some(Mode::of_engine(self.engine)), note }
     }
 
     /// What choosing `mode` writes: only what differs from these facts.
@@ -180,14 +182,34 @@ impl ModeFacts {
     }
 }
 
+/// The line under the picker while Spaces is chosen and macOS turns its calls down.
+pub const FELL_BACK_LINE: &str = "macOS does not allow Spaces mode on this Mac. Windows are kept the default way, as with Accessibility.";
+
 impl ModeView {
-    /// The words under the picker: the selected mode's, then the note.
+    /// The segments, in the picker's order: Spaces only while offered.
+    pub fn modes(&self) -> Vec<Mode> {
+        Mode::ALL.into_iter().filter(|m| *m != Mode::Spaces || self.spaces).collect()
+    }
+
+    /// The selected segment (-1: none).
+    pub fn segment(&self) -> isize {
+        self.selected.and_then(|s| self.modes().iter().position(|m| *m == s)).map_or(-1, |i| i as isize)
+    }
+
+    /// The mode of segment `index` among `modes` (`None`: no segment, or out of range).
+    pub fn mode_at(modes: &[Mode], index: isize) -> Option<Mode> {
+        usize::try_from(index).ok().and_then(|i| modes.get(i).copied())
+    }
+
+    /// The words under the picker: the selected mode's, then the note; Spaces where macOS
+    /// turns it down: that line alone (the mode's words would say what does not happen).
     pub fn line(&self) -> String {
         let note = match self.note {
             Note::None => None,
-            Note::Paused => Some("Paused while Apple's Stage Manager is on. Accessibility or Spaces turns it off; With Apple's follows it."),
+            Note::Paused if self.spaces => Some("Paused while Apple's Stage Manager is on. Accessibility or Spaces turns it off; With Apple's follows it."),
+            Note::Paused => Some("Paused while Apple's Stage Manager is on. Accessibility turns it off; With Apple's follows it."),
             Note::Relaunch => Some("Applies after a relaunch."),
-            Note::FellBack => Some("Accessibility runs instead: Spaces failed a check in this run. A relaunch tries it again."),
+            Note::FellBack => return FELL_BACK_LINE.to_string(),
         };
         match (self.selected, note) {
             (Some(m), Some(n)) => format!("{} {n}", m.words()),
@@ -197,9 +219,11 @@ impl ModeView {
         }
     }
 
-    /// Whether the Relaunch button shows (the engine chosen is not the one running).
+    /// Whether the Relaunch button shows: the engine chosen is not the one running because it
+    /// was chosen since the launch. Not where Spaces fell back: a relaunch would ask macOS
+    /// again for what it turned down; Accessibility is the way out.
     pub fn relaunch(&self) -> bool {
-        matches!(self.note, Note::Relaunch | Note::FellBack)
+        self.note == Note::Relaunch
     }
 }
 
@@ -226,11 +250,51 @@ mod tests {
     fn the_segments_in_order_with_their_names() {
         let titles: Vec<_> = Mode::ALL.iter().map(|m| m.title()).collect();
         assert_eq!(titles, ["Accessibility", "Spaces", "With Apple's"]);
-        for m in Mode::ALL {
-            assert_eq!(Mode::of_index(m.index() as isize), Some(m));
+        for engine in [Acc, Sp] {
+            for running in [None, CORNER, SPACES, FELL_BACK] {
+                for (apple_on, follows) in [(false, false), (true, true), (true, false)] {
+                    let v = facts(apple_on, follows, engine, running).view();
+                    let modes = v.modes();
+                    assert_eq!(ModeView::mode_at(&modes, v.segment()), v.selected, "{engine:?} {running:?}: the segment is the selection");
+                    for (i, m) in modes.iter().enumerate() {
+                        assert_eq!(ModeView::mode_at(&modes, i as isize), Some(*m));
+                    }
+                    assert_eq!(ModeView::mode_at(&modes, -1), None, "no segment selected");
+                    assert_eq!(ModeView::mode_at(&modes, modes.len() as isize), None);
+                }
+            }
         }
-        assert_eq!(Mode::of_index(-1), None, "no segment selected");
-        assert_eq!(Mode::of_index(3), None);
+    }
+
+    #[test]
+    fn spaces_is_offered_only_while_the_config_asks_for_it() {
+        for running in [None, CORNER, SPACES, FELL_BACK] {
+            for (apple_on, follows) in [(false, false), (true, true), (true, false)] {
+                let v = facts(apple_on, follows, Acc, running).view();
+                assert!(!v.spaces && v.modes() == [Mode::Accessibility, Mode::WithApple], "accessibility: two segments");
+                let v = facts(apple_on, follows, Sp, running).view();
+                assert!(v.spaces && v.modes() == Mode::ALL, "spaces: three segments");
+            }
+        }
+        let paused = facts(true, false, Acc, CORNER).view();
+        assert!(!paused.line().contains("Spaces"), "the pause's note names no mode that is not offered: {}", paused.line());
+        assert!(facts(true, false, Sp, CORNER).view().line().contains("Accessibility or Spaces turns it off"));
+        // With Apple's from the default: the segment after Accessibility.
+        assert_eq!(facts(true, true, Acc, CORNER).view().segment(), 1);
+        assert_eq!(facts(true, true, Sp, CORNER).view().segment(), 2);
+    }
+
+    #[test]
+    fn spaces_where_macos_turns_it_down_says_so_in_one_line_with_no_relaunch() {
+        let v = facts(false, false, Sp, FELL_BACK).view();
+        assert_eq!((v.selected, v.note), (Some(Mode::Spaces), Note::FellBack));
+        assert_eq!(v.line(), FELL_BACK_LINE);
+        assert!(!v.relaunch(), "a relaunch would ask again for what macOS turned down");
+        let w = FELL_BACK_LINE.to_lowercase();
+        assert!(!w.contains("you") && !w.contains(" we ") && !w.contains("27."), "plain, and no macOS version: {w}");
+        let v = facts(false, false, Sp, SPACES).view();
+        assert_eq!((v.selected, v.note), (Some(Mode::Spaces), Note::None));
+        assert_eq!(v.line(), Mode::Spaces.words(), "Spaces runs: its words, no line about macOS");
     }
 
     #[test]
@@ -263,13 +327,11 @@ mod tests {
         let v = facts(false, false, Sp, CORNER).view();
         assert_eq!(v.line(), format!("{} Applies after a relaunch.", Mode::Spaces.words()));
         assert!(v.relaunch());
-        let v = facts(false, false, Sp, FELL_BACK).view();
-        assert!(v.line().contains("Accessibility runs instead") && v.relaunch(), "a relaunch tries Spaces again");
         let v = facts(false, false, Acc, CORNER).view();
         assert_eq!(v.line(), Mode::Accessibility.words());
         assert!(!v.relaunch());
-        assert!(Mode::Accessibility.words().contains("5 %"), "MODES.md: about 4.9 % at rest");
-        assert!(Mode::Spaces.words().contains("a quarter"), "MODES.md: about 1.2 % against 4.9 %");
+        assert!(Mode::Accessibility.words().contains("1.5 to 2 %"), "MODES.md: about 1.4 to 1.9 % at rest (12-20)");
+        assert!(Mode::Spaces.words().contains("0.5 %"), "MODES.md: about 0.5 % at rest (macOS 27.2)");
         for m in Mode::ALL {
             let w = m.words().to_lowercase();
             assert!(!w.contains("you") && !w.contains(" we "), "{m:?}: no you or we");
@@ -323,6 +385,6 @@ mod tests {
         assert_eq!(taken.held(Some(Mode::Accessibility)), taken, "taken: the facts as they are");
         // With Apple's clicked: the config says integrate, Apple's not on yet.
         let half = facts(false, true, Acc, CORNER);
-        assert_eq!(half.held(Some(Mode::WithApple)).view(), ModeView { selected: Some(Mode::WithApple), note: Note::None });
+        assert_eq!(half.held(Some(Mode::WithApple)).view(), ModeView { spaces: false, selected: Some(Mode::WithApple), note: Note::None });
     }
 }
