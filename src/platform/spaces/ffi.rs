@@ -43,8 +43,22 @@ pub(crate) type FnSpaceGetLevel = unsafe extern "C" fn(i32, u64) -> i32;
 pub(crate) type FnSpaceList = unsafe extern "C" fn(i32, *const c_void) -> i32;
 pub(crate) type FnAddRemove = unsafe extern "C" fn(i32, u64, *const c_void, i32) -> i32;
 pub(crate) type FnMoveManaged = unsafe extern "C" fn(i32, *const c_void, u64) -> i32;
-pub(crate) type FnSetTransform = unsafe extern "C" fn(i32, u64, *const CGAffineTransform, i32) -> i32;
+/// `void SLSSpaceSetTransform(cid, sid, CGAffineTransform)` (CGSInternal's CGSSpace.h,
+/// `CGSSpaceSetTransform`): the transform by value, which x86_64 puts on the stack and arm64
+/// passes as a pointer to a copy. The trailing options word (0) is the one the bridged
+/// operation names; a function of three arguments never reads it.
+pub(crate) type FnSetTransform = unsafe extern "C" fn(i32, u64, CGAffineTransform, i32) -> i32;
+/// `CGAffineTransform SLSSpaceGetTransform(cid, sid)` (CGSInternal's CGSSpace.h): returned by
+/// value through the caller's memory on both architectures; the trailing pointer is never read
+/// by a function of two arguments.
 pub(crate) type FnGetTransform = unsafe extern "C" fn(i32, u64, *mut i32) -> CGAffineTransform;
+
+/// True where the bridged transform operation is sent (`-initWithSpaceID:transform:options:`):
+/// on arm64 only. No public source gives its transform argument's C type, and a 48-byte
+/// struct by value and a pointer to one pass the same way on arm64 only (x86_64 puts the struct
+/// itself on the stack), so the Intel build leaves the call unsent and the landing Spaces are
+/// transformed by the classic call, whose signature CGSInternal gives.
+pub(crate) const BRIDGED_TRANSFORM: bool = cfg!(target_arch = "aarch64");
 pub(crate) type FnSpaceType = unsafe extern "C" fn(i32, u64) -> i32;
 pub(crate) type FnActiveSpace = unsafe extern "C" fn(i32) -> u64;
 
@@ -557,10 +571,10 @@ impl Sky {
         match route {
             Route::Classic => {
                 let f = self.set_transform.ok_or("SLSSpaceSetTransform is missing")?;
-                // SAFETY: (cid, sid, &transform, options 0); on arm64 a 48-byte struct passes by
-                // reference either way.
-                Ok(unsafe { f(self.cid, sid, &t, 0) })
+                // SAFETY: (cid, sid, transform by value, options 0), as typed ([`FnSetTransform`]).
+                Ok(unsafe { f(self.cid, sid, t, 0) })
             }
+            Route::Bridged if !BRIDGED_TRANSFORM => Err("SLSBridgedSpaceSetTransformOperation is not sent on this architecture".into()),
             Route::Bridged => autoreleasepool(|_| {
                 let ms = self.msg_send;
                 self.bridged(c"SLSBridgedSpaceSetTransformOperation", sel!(initWithSpaceID:transform:options:), |raw| {

@@ -12,18 +12,25 @@ CARGO   := nice -n 18 cargo
 # and the live scripts build with `probes` (the probe, demo and preview subcommands, the
 # test-only ctl probes); `make install` and `make dmg` build without (as `make release` does).
 FEATURES ?=
+# The architecture of `make build` and what depends on it (scripts/build.sh): empty, the host's
+# (the default); `universal` for both halves in one program, as a release ships; `x86_64` for
+# the Intel half alone (Rosetta runs it on Apple silicon); `arm64`. `make dmg` and
+# `make release` are always universal. `make check ARCH=x86_64` runs the checks for the Intel
+# target (on Apple silicon the tests run under Rosetta).
+ARCH    ?=
+export ARCH
 APP     := target/Stage Manager.app
 FIXTURE := target/SM Fixture.app
 
 .PHONY: build bundle sign dev run install fixture check icon dmg-art social-art dmg release
 
-## build: cargo build --release (FEATURES=probes for the probe subcommands)
+## build: cargo build --release (FEATURES=probes for the probe subcommands; ARCH=universal|x86_64|arm64)
 build:
-	$(CARGO) build --release $(if $(FEATURES),--features $(FEATURES))
+	scripts/build.sh $(if $(FEATURES),--features $(FEATURES))
 
-## bundle: assemble target/Stage Manager.app
+## bundle: assemble target/Stage Manager.app (from the program `make build` made for ARCH)
 bundle: build
-	scripts/bundle.sh app
+	SM_BIN="$$(scripts/build.sh --path)" scripts/bundle.sh app
 
 ## sign: codesign the app with the local signing identity
 sign: bundle
@@ -64,7 +71,8 @@ dmg-art:
 social-art:
 	scripts/social-art.sh
 
-## dmg: the installer DMG of the locally signed app -> target/release/Stage-Manager.dmg (not for publishing)
+## dmg: the installer DMG of the locally signed universal app -> target/release/Stage-Manager.dmg (not for publishing)
+dmg: ARCH = universal
 dmg: sign
 	scripts/dmg.sh "$(APP)"
 
@@ -74,8 +82,10 @@ export DEVELOPER_ID NOTARY_PROFILE DRY_RUN
 release:
 	scripts/release.sh
 
-## check: cargo test + clippy -D warnings, with and without the probes
+## check: cargo test + clippy -D warnings, with and without the probes (ARCH=x86_64: for the Intel target)
+CHECK_TARGET = $(if $(filter x86_64,$(ARCH)),--target x86_64-apple-darwin,$(if $(filter arm64,$(ARCH)),--target aarch64-apple-darwin))
 check:
-	$(CARGO) test --features probes
-	$(CARGO) clippy --all-targets -- -D warnings
-	$(CARGO) clippy --all-targets --features probes -- -D warnings
+	@case "$(ARCH)" in ""|arm64|x86_64) ;; *) echo "error: make check takes ARCH=x86_64 or arm64 (one target a run), got: $(ARCH)" >&2; exit 2 ;; esac
+	$(CARGO) test $(CHECK_TARGET) --features probes
+	$(CARGO) clippy $(CHECK_TARGET) --all-targets -- -D warnings
+	$(CARGO) clippy $(CHECK_TARGET) --all-targets --features probes -- -D warnings

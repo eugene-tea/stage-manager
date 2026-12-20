@@ -82,8 +82,8 @@ extern "C" fn on_connection_notice(kind: u32, data: *mut c_void, len: usize, _ct
     note(kind, data, len);
 }
 
-extern "C" fn on_notice(kind: u32, data: *mut c_void, len: usize, _ctx: *mut c_void) {
-    note(kind | 0x8000_0000, data, len);
+extern "C" fn on_notice(kind: u32, data: *mut c_void, len: u32, _ctx: *mut c_void) {
+    note(kind | 0x8000_0000, data, len as usize);
 }
 
 unsafe extern "C-unwind" fn on_ax(_: NonNull<AXObserver>, element: NonNull<AXUIElement>, _: NonNull<CFString>, _: *mut c_void) {
@@ -95,7 +95,10 @@ unsafe extern "C-unwind" fn on_ax(_: NonNull<AXObserver>, element: NonNull<AXUIE
 
 type ConnectionProc = extern "C" fn(u32, *mut c_void, usize, *mut c_void, i32);
 type FnRequestForWindows = unsafe extern "C" fn(i32, *const u32, i32) -> i32;
-type Proc = extern "C" fn(u32, *mut c_void, usize, *mut c_void);
+/// `SLSRegisterNotifyProc`'s callback: `(type, data, unsigned int length, context)`
+/// (CGSInternal's CGSEvent.h, `CGSNotifyProcPtr`); the connection's has a `size_t` length
+/// (yabai's extern.h, `connection_callback`).
+type Proc = extern "C" fn(u32, *mut c_void, u32, *mut c_void);
 type FnRegisterConnection = unsafe extern "C" fn(i32, ConnectionProc, u32, *mut c_void) -> i32;
 type FnRegister = unsafe extern "C" fn(Proc, u32, *mut c_void) -> i32;
 
