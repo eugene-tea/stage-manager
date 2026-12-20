@@ -56,11 +56,12 @@ impl Mode {
         }
     }
 
-    /// What it is, in a line or two under the picker (docs/MODES.md's figures, 11-14).
+    /// What it is, in a line or two under the picker (docs/MODES.md's figures: the default
+    /// way's cost at rest measured 12-20; Spaces names no cost, its figures being of macOS 27.2).
     pub fn words(self) -> &'static str {
         match self {
-            Mode::Accessibility => "Hidden windows wait in a corner of the screen. Works on every Mac; about 1.5 to 2 % of a CPU core at rest.",
-            Mode::Spaces => "Hidden windows leave the screen; about 0.5 % of a CPU core at rest. Undocumented macOS calls, tested at each launch; Accessibility takes over if they fail.",
+            Mode::Accessibility => "Hidden windows wait in a corner of the screen. Works on every Mac; up to about 2 % of a CPU core at rest.",
+            Mode::Spaces => "Hidden windows leave the screen. Set in the config file only. Undocumented macOS calls, tested at each launch; macOS may not allow them, and Accessibility then takes over.",
             Mode::WithApple => "Apple's Stage Manager arranges the windows, with the stage shortcuts and restore on top. The pointer moves for a moment when a window changes stage.",
         }
     }
@@ -330,8 +331,9 @@ mod tests {
         let v = facts(false, false, Acc, CORNER).view();
         assert_eq!(v.line(), Mode::Accessibility.words());
         assert!(!v.relaunch());
-        assert!(Mode::Accessibility.words().contains("1.5 to 2 %"), "MODES.md: about 1.4 to 1.9 % at rest (12-20)");
-        assert!(Mode::Spaces.words().contains("0.5 %"), "MODES.md: about 0.5 % at rest (macOS 27.2)");
+        assert!(Mode::Accessibility.words().contains("up to about 2 %"), "MODES.md: about 1.4 to 1.9 % at rest (12-20), the higher with the widgets shown");
+        assert!(!Mode::Spaces.words().contains('%'), "no cost: Spaces' figures are of macOS 27.2, not measurable on 27.3");
+        assert!(Mode::Spaces.words().contains("config file"), "set in the config file only");
         for m in Mode::ALL {
             let w = m.words().to_lowercase();
             assert!(!w.contains("you") && !w.contains(" we "), "{m:?}: no you or we");
