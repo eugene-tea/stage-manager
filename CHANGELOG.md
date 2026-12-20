@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.0 — 2026-12-20
 
 - Settings no longer offers Spaces mode. macOS 27.3 does not allow the calls it needs, and
   Stage Manager then keeps windows the default way, as before. `[windows] engine = "spaces"`
