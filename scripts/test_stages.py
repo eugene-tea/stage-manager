@@ -10416,6 +10416,11 @@ def phase_engine():
     all_onscreen("engine: after the spaces run")
 
     for step, words in (("hide", "did not go into the trial Space"), ("show", "did not come back onto its Desktop")):
+        if step == "show" and SPACES_REFUSED:
+            # The probe fails at its hide by itself here, so a failure asked for at its show is
+            # never reached (seen 12-20, macOS 27.3: the reason given was the hide's).
+            skip("engine: a probe failing at its show", f"the probe fails before its show on this Mac ({SPACES_REFUSED})")
+            continue
         fresh()
         e = launch({"STAGE_MANAGER_ENGINE": "spaces", "STAGE_MANAGER_PROBE_FAIL": step}, f"the probe failing at its {step}")
         if e is not None:
