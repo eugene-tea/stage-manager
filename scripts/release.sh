@@ -11,6 +11,8 @@
 # The release builds exactly the committed tree: it refuses uncommitted or untracked files
 # (a dry run only warns), builds with --locked (Cargo.lock as committed) and the toolchain
 # rust-toolchain.toml pins, and writes "~" for the home folder into the binary's debug paths.
+# The app holds one universal program: both targets built and joined with lipo
+# (scripts/build.sh, ARCH=universal), whatever ARCH the shell has.
 #
 # Output: target/release/Stage-Manager.dmg (the name never changes; the release tag carries
 # the version), a versioned copy beside it, and target/release/stage-manager.rb, the Homebrew
@@ -57,8 +59,13 @@ plutil -lint -s "$ENTITLEMENTS"
 # A fresh bundle: never re-sign a bundle the local identity signed. The binary's debug paths
 # (backtraces) name the home folder as "~", not the account.
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~"
-nice -n 18 cargo build --release --locked
-scripts/bundle.sh app
+# One universal program, Apple silicon and Intel (scripts/build.sh joins the halves with lipo
+# and fails when one is missing); its debug files: target/universal/release/stage-manager.dSYM.
+BIN="$(ARCH=universal scripts/build.sh --path)"
+ARCH=universal scripts/build.sh --locked
+echo "Architectures: $(lipo -archs "$BIN")"
+SM_BIN="$BIN" scripts/bundle.sh app
+[ "$(lipo -archs "$APP/Contents/MacOS/stage-manager")" = "$(lipo -archs "$BIN")" ] || fail "the bundle's program is not the universal one"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 echo "Releasing Stage Manager $VERSION"
 

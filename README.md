@@ -14,7 +14,7 @@
 </p>
 
 <p align="center"><a href="https://github.com/eugene-tea/stage-manager/releases/latest"><b>Download</b></a>
-· free and open source · signed and notarized · Apple silicon, macOS 14 Sonoma or later<br>
+· free and open source · signed and notarized · Apple silicon and Intel, macOS 14 Sonoma or later<br>
 or <code>brew install eugene-tea/tap/stage-manager</code></p>
 
 <p align="center"><a href="https://eugene-tea.github.io/stage-manager/"><img src="docs/assets/screenshot.jpg" alt="Stage Manager: recent stages as cards on the left, the windows in use in the middle"></a></p>

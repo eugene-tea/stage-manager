@@ -14,8 +14,9 @@ exactly like Apple's. Everything can be changed in one config file.
 
 ## Install
 
-You need a Mac with Apple silicon (M1 or later) and macOS 14 Sonoma or later. Intel Macs are
-not supported.
+Stage Manager runs on Macs with Apple silicon or Intel, with macOS 14 Sonoma or later. The
+Intel build passes the project's automated tests; the app itself has not yet been tried on an
+Intel Mac.
 
 1. Download `Stage-Manager.dmg` from the
    [latest release](https://github.com/eugene-tea/stage-manager/releases/latest).

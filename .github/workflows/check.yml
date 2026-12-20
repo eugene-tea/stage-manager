@@ -1,5 +1,8 @@
-# `make check` on Apple silicon for every push and pull request: the unit tests and clippy.
-# No secrets, no signing, no release steps; nothing here launches the app or moves a window.
+# `make check` on Apple silicon and on Intel for every push and pull request: the unit tests
+# and clippy; the universal release program built and its architectures printed; on Intel, the
+# window server's reads through the private calls (read only, allowed to fail).
+# No secrets, no signing, no release steps; nothing here launches the app, or moves, hides or
+# pictures a window.
 name: check
 
 on:
@@ -17,9 +20,21 @@ concurrency:
 
 jobs:
   check:
-    # An Apple silicon runner (arm64), as the app ships.
-    runs-on: macos-15
-    timeout-minutes: 30
+    name: check (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Apple silicon (arm64).
+          - arch: arm64
+            runner: macos-15
+            timeout: 30
+          # Intel (x86_64, natively): GitHub's Intel image, until fall 2027.
+          - arch: x86_64
+            runner: macos-15-intel
+            timeout: 60
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
     env:
       CARGO_TERM_COLOR: always
     steps:
@@ -35,3 +50,32 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Clippy (with the probes)
         run: cargo clippy --locked --all-targets --features probes -- -D warnings
+      - name: The window server's reads (private calls, read only)
+        # The SkyLight symbols and classes this macOS has, its Desktops and the cost of
+        # reading them: no window is moved, hidden or pictured, and none of it needs a
+        # permission. Allowed to fail: the runner's session may have no window server.
+        if: matrix.arch == 'x86_64'
+        continue-on-error: true
+        run: |
+          cargo run --locked --features probes -- probe-spaces read
+          cargo run --locked --features probes -- probe-spaces names --calls 200
+
+  universal:
+    # The release program as `make release` builds it, both halves joined with lipo, and the
+    # bundle around it: no signing, nothing uploaded.
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install || rustup show
+      - name: Universal program and bundle
+        run: |
+          ARCH=universal scripts/build.sh --locked
+          SM_BIN="$(ARCH=universal scripts/build.sh --path)" scripts/bundle.sh app
+          lipo -archs "target/Stage Manager.app/Contents/MacOS/stage-manager"
+          lipo -info "target/Stage Manager.app/Contents/MacOS/stage-manager"

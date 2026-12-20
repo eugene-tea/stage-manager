@@ -172,6 +172,30 @@ round minimize-group, 12-13):**
   click (taken as none, 12-04 and here); the INFO line's time from the release to the
   switch's start on a busy Mac.
 
+**The Intel build (issue 2, round intel-build, 12-20):** one universal program. Its unit
+tests are clean under Rosetta and on GitHub's Intel image (macOS 15), where the window
+server's reads through the private calls answer too; the live suites on the Intel half under
+Rosetta give what the Apple silicon half gives (DEVELOPMENT, "Intel").
+
+- **The private calls on the macOS versions Intel Macs run:** a macOS 15 or 26 guest with
+  Rosetta inside (Lima has the templates).
+- **The live suite on GitHub's Intel runner:** its permissions (Accessibility, screen
+  capture) are unknown.
+- **A report from an Intel Mac** (issue 2); speed and CPU on Intel hardware are not measured.
+- **After fall 2027:** Rosetta for ordinary apps ends with macOS 28 and GitHub's Intel image
+  goes; what checks the Intel half then.
+
+**The Spaces engine on macOS 27.3 (found 12-20):** macOS's window manager turns its
+operations down there, and no other call tried moves another app's window into a Space
+(UX-SPEC, "How windows are hidden"), so `engine = "spaces"` runs the park corner on 27.3.
+
+- **What the app and the docs say:** README, MODES, the GUIDE and Settings still offer Spaces
+  mode as working.
+- **Older macOS:** whether macOS 26 and 15 still take the operations is not measured (their
+  classes are there on macOS 15).
+- **The suite under `SM_ENGINE=spaces`** fails 108 checks on 27.3, every one from the
+  fallback: what it should check where the engine cannot run.
+
 ## 1.9: closer to Apple's feel
 
 - **A card click's window active as it lands, for an app with a window on another Desktop**

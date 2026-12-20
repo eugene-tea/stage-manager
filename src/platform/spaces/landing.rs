@@ -45,7 +45,7 @@ use std::time::{Duration, Instant};
 use objc2::sel;
 use objc2_core_foundation::CGAffineTransform;
 
-use super::super::ffi::{ALL_SPACES_MASK, Route, Sky, answers};
+use super::super::ffi::{ALL_SPACES_MASK, BRIDGED_TRANSFORM, Route, Sky, answers};
 use super::{SpacesEngine, hidden_in, shared};
 use crate::engine::landing_order::{self, Leg, LevelMode, Waited};
 use crate::platform::window_engine::{Stretch, StretchDone, StretchNote};
@@ -268,7 +268,10 @@ impl SpacesEngine {
         static CAN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let Some(sky) = self.sky() else { return false };
         *CAN.get_or_init(|| {
-            let bridged = Sky::class(c"SLSBridgedSpaceSetTransformOperation").is_some_and(|c| answers(c, sel!(initWithSpaceID:transform:options:)).is_ok());
+            if !BRIDGED_TRANSFORM {
+                tracing::info!("spaces engine: the bridged transform is not sent on this architecture; the landing Spaces are transformed by SLSSpaceSetTransform");
+            }
+            let bridged = BRIDGED_TRANSFORM && Sky::class(c"SLSBridgedSpaceSetTransformOperation").is_some_and(|c| answers(c, sel!(initWithSpaceID:transform:options:)).is_ok());
             let can = can_land(sky.show.is_some(), sky.set_transform.is_some() && sky.get_transform.is_some(), bridged);
             if !can {
                 tracing::warn!(show = sky.show.is_some(), classic = sky.set_transform.is_some(), read_back = sky.get_transform.is_some(), bridged, "spaces engine: SkyLight lacks a call the last stretch needs; incoming windows land as pictures");

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stage Manager is now also built for Intel Macs with macOS 14 or later: the download and the
+  Homebrew cask hold one app for Apple silicon and Intel. The Intel build passes the project's
+  automated tests; the app itself has not yet been tried on an Intel Mac.
 - A `[[rule]]`'s `app` and the apps of `[strip] dock_ignore` now match a bundle ID whatever
   the case of its letters, as macOS does. Before, a rule written `com.example.App` did nothing
   for an app whose ID is `com.example.app`. `stage-manager config check` also notes a bundle

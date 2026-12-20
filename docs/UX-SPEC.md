@@ -1051,6 +1051,18 @@ never probes, and is the default (GUIDE, Troubleshooting); `"spaces"` runs the p
 every launch and takes the Spaces way wherever it passes. The two are measured against each
 other in "Window engines measured", below.
 
+**macOS 27.3 turns the Spaces way down (measured 12-20).** On macOS 27.3 the probe fails: the
+trial window does not go into the trial Space, so `"spaces"` runs the park corner there. The
+operations of the Spaces way are handed by AppKit to macOS's window manager process, and on
+27.3 that process turns every one of them down, the ones that only read included (its log:
+"Rejecting bridged window management operation … from … Stage Manager"; none of these on
+27.2). The window server's own calls still make and destroy a Space for the app, but move no
+other app's window into it. Each of these was tried on test windows and left the window on its
+Desktop: the add with its removal, the add to Spaces and the removal from them, the move to a
+Desktop, a Space's owners, a process assigned to a Space, and the compatibility id other
+window managers took up after macOS 14.5 (answered "not implemented"). No way to hide another
+app's window in a Space is known on 27.3.
+
 **A hidden window its app keeps showing (the park corner).** Apple's hidden windows are out
 of their apps' reach. A parked one is not: an app may move it back where it had it (one
 restoring its saved bounds, one re-centring its window). Such a window is parked again once

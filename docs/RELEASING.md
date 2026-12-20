@@ -75,7 +75,12 @@ self-signed identity (`scripts/sign.sh`).
    which it prints (on a dirty tree it only warns). Its DMG holds an unsigned app: never
    publish it.
 5. `make release` (or `make release DEVELOPER_ID=… NOTARY_PROFILE=…`):
-   - builds and bundles a fresh app;
+   - builds both halves, Apple silicon and Intel, with `--locked`, and joins them into one
+     universal program with `lipo` (`scripts/build.sh`, `ARCH=universal`): the build stops
+     when `lipo -archs` lacks either half, and prints both. The halves' debug files are
+     joined the same way into `target/universal/release/stage-manager.dSYM`, beside the
+     program; keep it with the release for reading crash reports of either half;
+   - bundles a fresh app around that program;
    - signs it with the Developer ID: hardened runtime, secure timestamp,
      `packaging/entitlements.plist` (empty: the app needs no entitlements; the file says why);
    - notarizes the app on its own (a zip of it, `xcrun notarytool submit --keychain-profile …
@@ -91,7 +96,11 @@ self-signed identity (`scripts/sign.sh`).
    - copies the DMG to `Stage-Manager-X.Y.Z.dmg` for your archive, and writes and prints the
      Homebrew cask (`target/release/stage-manager.rb`) with the version and the DMG's sha256.
 6. Try the DMG on a clean account or Mac: open it, drag the app to Applications, launch, and
-   check that no Gatekeeper warning appears.
+   check that no Gatekeeper warning appears. Both halves are in the app:
+
+   ```sh
+   lipo -archs "/Applications/Stage Manager.app/Contents/MacOS/stage-manager"   # x86_64 arm64
+   ```
 7. Push `dev`, add the release's commit to `master` (dev's files, the CHANGELOG section as
    the message), push it, and tag that commit (annotated):
 
