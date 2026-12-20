@@ -186,6 +186,22 @@ LIVE_LANDING = ENGINE == "spaces" and (os.environ.get("STAGE_MANAGER_LANDING") o
 SPACES = ENGINE == "spaces"
 if ENGINE != "corner":
     ENV["STAGE_MANAGER_ENGINE"] = ENGINE
+# Where macOS turns the Spaces engine's calls down (macOS 27.3: UX-SPEC, "How windows are
+# hidden"), a launch that asks for it runs the Corner engine, its launch probe failed by
+# itself. The reason is the app's own (`ctl state` `engine.probe.reason`), never a macOS
+# version. Set once a launch has shown it (note_refused): the checks that need the Spaces
+# engine running then skip with it (refused_skip), and a run under SM_ENGINE=spaces stops at
+# its first launch (SpacesRefused).
+SPACES_REFUSED = None
+# The first launch of a run under SM_ENGINE=spaces that asks for the Spaces engine is still to
+# come (start_app).
+FIRST_SPACES_LAUNCH = True
+
+
+class SpacesRefused(BaseException):
+    """A run under SM_ENGINE=spaces whose first launch found the Spaces engine refused: the
+    run stops there (main says why). A BaseException, as SystemExit is, so that no phase's
+    `except Exception` around a poll takes it for a failed one."""
 # SM_DESKTOPS=guess: every app run has the window server's Desktop reads forced off
 # (STAGE_MANAGER_DESKTOPS_GUESS): Desktops by the windows on screen, as 1.9.2 under the
 # Corner engine. Default: the reads on, under both engines.
@@ -665,8 +681,32 @@ def archive_log():
     os.rename(log, path)
     return path
 
+def note_refused(engine, forced=False):
+    """The launch probe's reason when a launch that asked for the Spaces engine (`engine`:
+    `ctl state` `engine`) runs the Corner one because its probe failed by itself; else None.
+    `forced`: the launch asked the probe to fail (STAGE_MANAGER_PROBE_FAIL), which says
+    nothing of this Mac. Kept in SPACES_REFUSED."""
+    global SPACES_REFUSED
+    e = engine or {}
+    p = e.get("probe") or {}
+    if forced or e.get("kind") != "corner" or p.get("ok") is not False:
+        return None
+    SPACES_REFUSED = p.get("reason") or "no reason given"
+    return SPACES_REFUSED
+
+
+def refused_skip(what):
+    """True (and one skip line) once the Spaces engine is known not to run on this Mac."""
+    if SPACES_REFUSED:
+        skip(what, f"the Spaces engine cannot run on this Mac: its launch probe fails ({SPACES_REFUSED})")
+    return bool(SPACES_REFUSED)
+
+
 def start_app(expect_windows, extra_env=None, fresh_log=True, capture=False):
-    """Launches the app (window captures off unless `capture`) and waits for its windows."""
+    """Launches the app (window captures off unless `capture`) and waits for its windows.
+    Under SM_ENGINE=spaces, the run's first launch that asks for the Spaces engine and finds
+    it refused (note_refused) stops the run: SpacesRefused."""
+    global FIRST_SPACES_LAUNCH
     if app_pid():
         stop_app()
     if fresh_log:
@@ -693,11 +733,16 @@ def start_app(expect_windows, extra_env=None, fresh_log=True, capture=False):
     ok = wait_until(app_pid, 15, "the app")
     if not ok:
         return None
-    return wait_until(
+    up = wait_until(
         lambda: (lambda s: s if s.get("ok") and len(s["windows"]) >= expect_windows else None)(ctl("state")),
         20,
         f"{expect_windows} managed windows",
     )
+    if SPACES and FIRST_SPACES_LAUNCH and env.get("STAGE_MANAGER_ENGINE") == "spaces":
+        FIRST_SPACES_LAUNCH = False
+        if note_refused((up or ctl("state")).get("engine"), forced=bool(env.get("STAGE_MANAGER_PROBE_FAIL"))):
+            raise SpacesRefused(SPACES_REFUSED)
+    return up
 
 def wait_gone(pid, timeout=10):
     def gone():
@@ -1501,6 +1546,8 @@ def drill_handoff_to_spaces():
     say("-- drill: a Corner copy's guardian hands its watch to a Spaces run (review 1.9, C-2/C-3)")
     if corner_only("a Corner copy's window parked in the corner, handed to a Spaces run"):
         return
+    if refused_skip("handoff to Spaces"):
+        return
     start_app(1, extra_env={"STAGE_MANAGER_TEST": "1"})
     ensure_something_parked()
     time.sleep(1.0)
@@ -1532,8 +1579,21 @@ def drill_handoff_to_spaces():
     b = app_pid()
     for g in guards_a:
         wait_gone(g, 15)
-    check((ctl("state").get("engine") or {}).get("kind") == "spaces", "handoff to Spaces: B runs the Spaces engine")
     check(set(parked_ids) <= set(ctl("state").get("taken") or []), "handoff to Spaces: B took the window")
+    b_engine = ctl("state").get("engine") or {}
+    if note_refused(b_engine):
+        # B runs the Corner engine: a Corner-to-Corner handoff, which drill_handoff checks.
+        refused_skip("handoff to Spaces: B's Spaces engine and the window in its card")
+        os.kill(fixture[0], signal.SIGINFO)
+        time.sleep(1.5)
+        guards_b = guardian_pids(b)
+        ctl("quit")
+        wait_gone(b)
+        for g in guards_b:
+            wait_gone(g, 15)
+        all_onscreen("handoff to Spaces drill (B on the Corner engine)")
+        return
+    check(b_engine.get("kind") == "spaces", "handoff to Spaces: B runs the Spaces engine")
     mark = len(log_text())
     # Its Desktop shows: the window is ordered in where it was, in the park corner.
     os.kill(fixture[0], signal.SIGINFO)
@@ -10293,7 +10353,9 @@ def phase_engine():
        file names no engine. `all` blocks the bring-back's own move too (a window server
        that refuses the bridge): the Space is ended with the classic call instead.
     6. A Corner run killed with its guardian, Fixture 2 parked, then a Spaces launch: the
-       launch scan brings Fixture 2 out of the corner."""
+       launch scan brings Fixture 2 out of the corner.
+    Where macOS turns the Spaces calls down (note_refused), 3 checks the fallback instead (the
+    Corner engine runs, says why and logs it), 4 runs as it is, and 5 and 6 skip."""
     say("\n== engine: the launch probe, the choice, the fallback mid-run ==")
     if SPACES:
         skip("engine", "runs its own engines per launch: run it without SM_ENGINE")
@@ -10334,7 +10396,13 @@ def phase_engine():
     with open(config, "w") as f:
         f.write('[windows]\nengine = "spaces"\n')
     e = launch({}, "spaces")
-    if e is not None:
+    if e is not None and note_refused(e):
+        # This Mac turns the Spaces calls down: the fallback itself is what can be checked.
+        probe_v = e.get("probe") or {}
+        check("the launch probe failed" in (e.get("why") or "") and bool(probe_v.get("reason")),
+              f"engine: spaces where the probe fails runs the Corner engine and says why ({e.get('why')}, {probe_v.get('ms', 0):.1f} ms)")
+        check("window engine: launch probe failed" in log_text(), "engine: the failed probe's verdict is logged")
+    elif e is not None:
         probe_v = e.get("probe") or {}
         check(probe_v.get("ok") is True, f"engine: the launch probe passed ({probe_v})")
         say(f"  probe: {probe_v.get('ms', 0):.1f} ms")
@@ -10348,6 +10416,11 @@ def phase_engine():
     all_onscreen("engine: after the spaces run")
 
     for step, words in (("hide", "did not go into the trial Space"), ("show", "did not come back onto its Desktop")):
+        if step == "show" and SPACES_REFUSED:
+            # The probe fails at its hide by itself here, so a failure asked for at its show is
+            # never reached (seen 12-20, macOS 27.3: the reason given was the hide's).
+            skip("engine: a probe failing at its show", f"the probe fails before its show on this Mac ({SPACES_REFUSED})")
+            continue
         fresh()
         e = launch({"STAGE_MANAGER_ENGINE": "spaces", "STAGE_MANAGER_PROBE_FAIL": step}, f"the probe failing at its {step}")
         if e is not None:
@@ -10355,6 +10428,11 @@ def phase_engine():
             check(e["kind"] == "corner" and p.get("ok") is False and words in (p.get("reason") or ""),
                   f"engine: a probe failing at its {step} runs the Corner engine and says why ({p.get('reason')}, {p.get('ms', 0):.1f} ms)")
         stop_app()
+
+    if refused_skip("engine: what needs the Spaces engine running (the probe passing in under 100 ms, the fallback drill, "
+                    "a Spaces launch after a Corner crash)"):
+        all_onscreen("engine: quit")
+        return
 
     for mode in ("hide", "show", "all"):
         say(f"-- the fallback drill: debug-engine-fail {mode}")
@@ -12760,6 +12838,7 @@ def main():
     say(f"home: {HOME}")
     since = time.strftime("%Y-%m-%d %H:%M:%S")
     front = frontmost_bundle()
+    refused = None
     try:
         for p in phases:
             if owner_app_running():
@@ -12776,6 +12855,8 @@ def main():
              "mission": phase_mission, "mission-probe": phase_mission_probe, "mission-desktop": phase_mission_desktop, "mc-desktop-move": phase_mc_desktop_move,
              "looks": phase_looks, "alert": phase_alert, "cmd-m-menu": phase_cmd_m_menu,
              "minimize-group": phase_minimize_group}[p]()
+    except SpacesRefused as e:
+        refused = str(e)
     finally:
         stop_app()
         if pids_of(FIX_EXE) or any(pids_of(e[2]) for e in EXTRA.values()):
@@ -12783,6 +12864,12 @@ def main():
         stop_all_fixtures()
         if front and front not in ALL_IDS:
             subprocess.run(["open", "-b", front], capture_output=True)
+    if refused is not None:
+        say(f"\nSTOP: the Spaces engine cannot run on this Mac: its launch probe fails ({refused}), so the app runs the "
+            "Corner engine. Nothing of SM_ENGINE=spaces is checked; run without SM_ENGINE for the Corner engine.")
+        for f in failed:
+            say(f"  FAIL {f}")
+        return 1 if failed else 0
     time.sleep(1.0)
     alerts = replayd_alerts(since)
     say(f"\nscreen-access alerts macOS showed during this run (any app): {'unknown' if alerts is None else alerts}")

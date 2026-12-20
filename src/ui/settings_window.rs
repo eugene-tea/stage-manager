@@ -12,7 +12,8 @@
 //! - **Stages:** stages back after a restart, new apps in the current stage, Shift brings apps
 //!   here, merge by dropping a card on a card, the strip order (Apple's, in place, the Dock's).
 //! - **Windows:** keeping windows clear of the strip, animation speed, keyboard shortcuts.
-//! - **Advanced:** the mode (Accessibility · Spaces · With Apple's, [`super::mode_pick`]) with
+//! - **Advanced:** the mode (Accessibility · With Apple's, and Spaces while the config asks for
+//!   it, [`super::mode_pick`]) with
 //!   its words and, when the engine chosen is not the one running, Relaunch; the config file
 //!   (open, reveal) and the note that an AI agent is the easiest way to change anything else,
 //!   with Copy Instructions for Agents.
@@ -363,6 +364,8 @@ struct Controls {
     shift: Retained<NSSwitch>,
     order: Retained<NSPopUpButton>,
     mode: Retained<NSSegmentedControl>,
+    /// The mode picker's segments as built ([`ModeView::modes`]): a change of them rebuilds.
+    modes: Vec<Mode>,
     fit: Retained<NSPopUpButton>,
     hotkeys: Retained<NSSwitch>,
     speed: Retained<NSSlider>,
@@ -494,7 +497,7 @@ fn change_for(c: &Controls, t: isize) -> Option<Change> {
         tag::MERGE => Change::MergeOnDrop(on(&c.merge)),
         tag::SHIFT => Change::ShiftBringsHere(on(&c.shift)),
         tag::ORDER => order_change(c.order.indexOfSelectedItem()),
-        tag::MODE => Change::Mode(Mode::of_index(c.mode.selectedSegment())?),
+        tag::MODE => Change::Mode(ModeView::mode_at(&c.modes, c.mode.selectedSegment())?),
         tag::RELAUNCH => Change::Relaunch,
         tag::FIT => Change::Fit(FIT_MODES[(c.fit.indexOfSelectedItem().max(0) as usize).min(2)]),
         tag::HOTKEYS => Change::Hotkeys(on(&c.hotkeys)),
@@ -760,17 +763,15 @@ fn windows(f: &mut Form, m: &Maker, v: &SettingsValues) -> (Retained<NSPopUpButt
     (fit, speed, hotkeys)
 }
 
-/// The mode picker's segment for `view` (-1: none).
-fn mode_segment(view: &ModeView) -> isize {
-    view.selected.map_or(-1, |m| m.index() as isize)
-}
-
 /// The words under the mode picker, `width` wide, with Relaunch at their trailing edge when
 /// the engine chosen is not the one running: the view and its height.
 fn mode_below(m: &Maker, width: f64, view: &ModeView) -> (Retained<NSView>, f64) {
     let relaunch = view.relaunch().then(|| m.button("Relaunch", tag::RELAUNCH));
     let text_w = relaunch.as_ref().map_or(width, |b| width - b.frame().size.width - 12.0).max(120.0);
     let (words, h) = form::wrapping(m.mtm, &view.line(), text_w, 11.0, &NSColor::secondaryLabelColor());
+    // VoiceOver reads the line as it is shown (the mode's words, or that macOS turns Spaces
+    // down).
+    words.setAccessibilityLabel(Some(&NSString::from_str(&view.line())));
     let button_h = relaunch.as_ref().map_or(0.0, |b| b.frame().size.height);
     let height = h.max(button_h) + 4.0;
     let below = FlippedView::new(m.mtm, NSSize::new(width, height));
@@ -788,8 +789,8 @@ fn mode_below(m: &Maker, width: f64, view: &ModeView) -> (Retained<NSView>, f64)
 /// The Advanced pane: the mode, then the config file.
 fn advanced(f: &mut Form, m: &Maker, v: &SettingsValues) -> (Retained<NSSegmentedControl>, Retained<NSButton>) {
     let shown = v.mode.view();
-    let titles: Vec<&str> = Mode::ALL.iter().map(|m| m.title()).collect();
-    let mode = m.segments(&titles, shown.selected.map(Mode::index), tag::MODE);
+    let titles: Vec<&str> = shown.modes().iter().map(|m| m.title()).collect();
+    let mode = m.segments(&titles, usize::try_from(shown.segment()).ok(), tag::MODE);
     mode.setAccessibilityLabel(Some(&NSString::from_str("Mode")));
     mode.setAccessibilityHelp(Some(&NSString::from_str(&shown.line())));
     let mut mode_row = Row::new("Mode", Some(view(&mode)));
@@ -856,7 +857,8 @@ fn build(mtm: MainThreadMarker, v: &SettingsValues, target: &ActionTarget) -> (V
     let (mode, copy) = advanced(&mut f, &maker(Pane::Advanced), v);
     add(Pane::Advanced, f);
 
-    let controls = Controls { login, icon, updates, install, recent, grouping, restore, new_apps, merge, shift, order, mode, fit, hotkeys, speed, copy };
+    let modes = v.mode.view().modes();
+    let controls = Controls { login, icon, updates, install, recent, grouping, restore, new_apps, merge, shift, order, mode, modes, fit, hotkeys, speed, copy };
     (panes, controls)
 }
 
@@ -1018,7 +1020,7 @@ pub fn apply(values: SettingsValues) {
         set_switch(&c.merge, values.merge_on_drop);
         set_switch(&c.shift, values.shift_brings_here);
         c.order.selectItemAtIndex(order_index(values.strip_order) as isize);
-        c.mode.setSelectedSegment(mode_segment(&values.mode.view()));
+        c.mode.setSelectedSegment(values.mode.view().segment());
         c.fit.selectItemAtIndex(FIT_MODES.iter().position(|m| *m == values.fit).unwrap_or(0) as isize);
         set_switch(&c.hotkeys, values.hotkeys);
         c.speed.setDoubleValue(speed_stop(values.speed) as f64);
@@ -1202,8 +1204,71 @@ mod tests {
         chosen.mode.running = Some(Running { kind: EngineKind::Corner, fell_back: false });
         assert_eq!(chosen.mode.view().note, Note::Relaunch);
         assert_ne!(base.shape(), chosen.shape(), "Relaunch appears: rebuilt");
-        assert_eq!(mode_segment(&base.mode.view()), 1);
-        assert_eq!(mode_segment(&values("", 1).mode.view()), -1, "paused: no segment");
+        assert_eq!(base.mode.view().segment(), 1);
+        assert_eq!(values("", 1).mode.view().segment(), -1, "paused: no segment");
+    }
+
+    /// Settings offers Spaces mode only while the config asks for it (12-20: macOS 27.3 turns
+    /// its calls down), never by a macOS version: the default config, a config that says
+    /// spaces with Spaces running, the same where the probe failed, and Accessibility chosen
+    /// from there.
+    #[test]
+    fn spaces_mode_is_offered_only_while_the_config_says_spaces() {
+        use crate::engine::recovery::EngineKind;
+        use super::super::mode_pick::{FELL_BACK_LINE, Note, Running};
+        let values = |text: &str, running: Running| {
+            let config = Config::parse(text).expect("parses").config;
+            let mut v = SettingsValues::new(&config, &RawSettings::new(), LoginStatus::Off, "~/x".into(), None, "1.0.0".into());
+            v.mode.running = Some(running);
+            v
+        };
+        let corner = Running { kind: EngineKind::Corner, fell_back: false };
+        let spaces = Running { kind: EngineKind::Spaces, fell_back: false };
+        let fell_back = Running { kind: EngineKind::Corner, fell_back: true };
+        let titles = |v: &SettingsValues| v.mode.view().modes().iter().map(|m| m.title()).collect::<Vec<_>>();
+
+        // The default config: Accessibility and With Apple's only.
+        let default = values("", corner);
+        assert_eq!(titles(&default), ["Accessibility", "With Apple's"]);
+        assert_eq!(default.mode.view().segment(), 0);
+        assert_eq!(values("[windows]\nengine = \"accessibility\"", corner).mode.view().modes(), default.mode.view().modes());
+
+        // engine = "spaces" and Spaces runs: shown, chosen, its words and no other line.
+        let running = values("[windows]\nengine = \"spaces\"", spaces);
+        let v = running.mode.view();
+        assert_eq!(titles(&running), ["Accessibility", "Spaces", "With Apple's"]);
+        assert_eq!((v.selected, v.segment(), v.note), (Some(Mode::Spaces), 1, Note::None));
+        assert_eq!(v.line(), Mode::Spaces.words());
+        assert!(!v.relaunch());
+
+        // engine = "spaces" and the probe failed: shown, chosen, the line, no Relaunch.
+        let refused = values("[windows]\nengine = \"spaces\"", fell_back);
+        let v = refused.mode.view();
+        assert_eq!((v.selected, v.segment(), v.note), (Some(Mode::Spaces), 1, Note::FellBack));
+        assert_eq!(v.line(), FELL_BACK_LINE);
+        assert!(!v.relaunch());
+        assert_ne!(refused.shape(), running.shape(), "the line replaces the words: rebuilt");
+
+        // Accessibility chosen from there: the config's engine written, and once the file is
+        // read back (or meanwhile, held) Spaces is no longer offered, so the panes rebuild.
+        for from in [&running, &refused] {
+            let segment = ModeView::mode_at(&from.mode.view().modes(), 0);
+            assert_eq!(segment, Some(Mode::Accessibility));
+            let w = from.mode.writes(Mode::Accessibility);
+            assert_eq!(w.engine, Some(crate::engine::engine_choice::ConfigEngine::Accessibility), "the config written");
+            let held = SettingsValues { mode: from.mode.held(Some(Mode::Accessibility)), ..from.clone() };
+            assert_eq!(titles(&held), ["Accessibility", "With Apple's"], "held: Spaces gone at once");
+            let read_back = values("[windows]\nengine = \"accessibility\"", from.mode.running.unwrap_or(corner));
+            assert_eq!(titles(&read_back), ["Accessibility", "With Apple's"]);
+            assert_eq!(read_back.mode.view().selected, Some(Mode::Accessibility));
+            assert_ne!(from.shape(), read_back.shape(), "the segments change: rebuilt");
+        }
+        // Accessibility chosen while Spaces runs applies at a relaunch (Relaunch shows); after
+        // a fall back the corner already runs, so nothing is pending.
+        assert_eq!(values("[windows]\nengine = \"accessibility\"", spaces).mode.view().note, Note::Relaunch);
+        assert_eq!(values("[windows]\nengine = \"accessibility\"", fell_back).mode.view().note, Note::None);
+        // With Apple's chosen from Spaces keeps the engine, so Spaces stays offered.
+        assert_eq!(running.mode.writes(Mode::WithApple).engine, None);
     }
 
     #[test]

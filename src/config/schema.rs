@@ -397,7 +397,7 @@ pub const KEYS: &[KeyDef] = &[
     KeyDef {
         applies: Applies::Restart,
         ..k("windows", "engine", Kind::Choice(&["accessibility", "spaces"]), "\"accessibility\"",
-            "How a stage's windows are hidden: \"accessibility\" keeps them in the Accessibility park corner and never tries Spaces; \"spaces\" puts each hidden stage in a Space of the window server's own where a trial at launch works, with the park corner otherwise and for the rest of a run in which a Space call fails. \"accessibility\" is the way back if windows go missing or flicker on a switch. Read at launch.")
+            "How a stage's windows are hidden: \"accessibility\" keeps them in the Accessibility park corner and never tries Spaces; \"spaces\" puts each hidden stage in a Space of the window server's own where a trial at launch works, with the park corner otherwise and for the rest of a run in which a Space call fails. \"spaces\" is set in this file only: Settings shows Spaces mode only while it is set, so it can be left there. macOS 27.3 and later turn the Space calls down, so the trial fails and the park corner runs there. \"accessibility\" is the way back if windows go missing or flicker on a switch. Read at launch.")
     },
     k("windows", "apple_stage_manager_on", Kind::Choice(&["pause", "integrate"]), "\"pause\"",
         "What Stage Manager does while Apple's Stage Manager is on: \"pause\" brings every window back and arranges nothing until Apple's is off; \"integrate\" follows Apple's stages instead: the stage hotkeys and `ctl switch` switch between them, and Stage Manager shows no strip of its own. With Apple's off, Stage Manager runs its own stages either way."),
@@ -650,6 +650,7 @@ pub const LEGACY_DEFAULTS: &[&str] = &[
     include_str!("legacy/default-57.toml"),
     include_str!("legacy/default-58.toml"),
     include_str!("legacy/default-59.toml"),
+    include_str!("legacy/default-60.toml"),
 ];
 
 #[cfg(test)]

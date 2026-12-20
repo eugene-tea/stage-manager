@@ -5,7 +5,8 @@ interface for other apps. Each way of running stages works around that different
 trades something. Three are built: Accessibility (the default), macOS's own Spaces, and
 integrating with Apple's Stage Manager. This page compares them for anyone who wants to choose
 or try one. [STRATEGIES.md](STRATEGIES.md) has every call, cost and measurement behind
-them.
+them. Spaces is set in the config file only and is not in Settings: macOS 27.3 and later do
+not allow it (12-20), and the app then runs the default way.
 
 ## Comparison
 
@@ -13,7 +14,7 @@ them.
 
 | | Accessibility | Spaces | Integrated with Apple's |
 |---|:---:|:---:|:---:|
-| **Status** | Default | Opt-in | Opt-in |
+| **Status** | Default | Config file only ¹¹ | Opt-in |
 | **Setting** (`[windows]`) | `engine = "accessibility"` | `engine = "spaces"` | `apple_stage_manager_on = "integrate"` |
 | **Apple's Stage Manager** | Off | Off | On |
 | **Strip drawn by** | Stage Manager | Stage Manager | Apple |
@@ -41,11 +42,10 @@ them.
 | Desktops: read from macOS's own undocumented list first, told apart by their windows wherever it fails | ✓ | ✓ | — |
 | Mission Control and Desktop changes: heard from macOS's own undocumented notices first, found by a regular look wherever they fail | ✓ | ✓ | — |
 | ***Cost at rest*** (test windows, nobody at the Mac) ⁹ | | | |
-| **Total, with the system's share** | **about 2 %** | **about 0.5 %** | — |
-| Stage Manager itself (what Activity Monitor shows) | 0.55 % | 0.49 % | — |
-| macOS's screen-capture service | 0.3 % | 0 % | — |
-| Window server, above its own load | about +1 % | about 0 | — |
-| Time awake per minute | 278 ms | 222 ms | — |
+| **Total, with the system's share** | **about 1.4 to 1.9 %** | **about 0.5 %** | — |
+| Stage Manager itself (what Activity Monitor shows) | 0.52 to 0.53 % | 0.49 % | — |
+| macOS's screen-capture service | 0.23 % | 0 % | — |
+| Window server, above its own load | about +0.65 to +1.15 % | about 0 | — |
 | ***Cost in use*** ¹⁰ | | | |
 | Stage Manager itself, while working | 1–2 % | — | about 1 % |
 | ***Speed*** | | | |
@@ -73,26 +73,35 @@ them.
 8. Accessibility and posted events are documented. Where to click depends on how Apple's strip
    is drawn, as measured on macOS 27, and a macOS update can change that. The live tests
    recheck it.
-9. Percent of one CPU core at rest, test windows only, the median of three runs (Apple
-   silicon, macOS 27, a 5K display, 11-25; details in [UX-SPEC.md](UX-SPEC.md), "Window engines
-   measured"). More than half of Accessibility's cost is in macOS's window server and its
-   screen-capture service, so Activity Monitor's line for Stage Manager shows only a part of
-   it. Until 1.9.2 Accessibility took pictures of the front windows every two seconds and a
-   slower picture of the desktop behind the parked window edges every ten, and the total read
-   about 16 % on the same Mac.
+9. Percent of one CPU core at rest, test windows only, window pictures on, the median of
+   three runs on Apple silicon (details in [UX-SPEC.md](UX-SPEC.md), "Window engines
+   measured"). Accessibility: macOS 27.3, 12-20, two sets of three runs, nobody at the Mac;
+   the range is the two sets, which differ mostly in the window server's share. In every run
+   the corner's still of the desktop was taken on its 10-second timer (a Finder icon lay in the
+   corner); where the wallpaper alone lies in the corner the still rests and the cost is lower,
+   not measured here. Spaces: macOS 27.2, a 5K display, 11-25. More than half of Accessibility's
+   cost is in macOS's window server and its screen-capture service, so Activity Monitor's line
+   for Stage Manager shows only a part of it. Until 1.9.2 Accessibility took pictures of the
+   front windows every two seconds and a slower picture of the desktop behind the parked
+   window edges every ten, and the total read about 16 % on a Mac with a 5K display.
 10. Activity Monitor's figure for Stage Manager in everyday use (11-18), without the system's
    share. Accessibility: about 1.9 % over a minute of work (0.9 to 3.6 %), rising with every
    click and switch. Integrated with Apple's: the average over 13 hours, overnight included.
+11. Not in Settings: Settings → Advanced → Mode shows Spaces only while the config file asks
+   for it, so it can be left there. macOS 27.3 and later do not allow it (12-20): the test at
+   each launch fails and the app runs the default way, Accessibility. Its figures on this page
+   were measured on macOS 27.2.
 
 ## Settings
 
-All three are in the `[windows]` section of the config file; `engine` and
-`apple_stage_manager_on` are also in Settings → Advanced → Mode.
+All three are in the `[windows]` section of the config file. Settings → Advanced → Mode
+offers Accessibility and With Apple's, and Spaces only while `engine = "spaces"` is set in the
+file.
 
 - `engine`: how Stage Manager hides windows while Apple's Stage Manager is off.
   `"accessibility"` (the default) or `"spaces"`. It is read at launch, so Stage Manager has to
   be quit and opened again after a change. With `"spaces"`, the log says which one runs and
-  why.
+  why; on macOS 27.3 and later the park corner runs.
 - `mission_control_stages`: with `engine = "spaces"`, whether Mission Control and App Exposé
   show the hidden stages' windows. `"shown"` (the default) puts them on the Desktop once
   Mission Control shows; `"key"` already when its keyboard shortcut is pressed; `"off"` leaves
@@ -111,5 +120,6 @@ in the [guide](GUIDE.md); every call, route and its cost in [STRATEGIES.md](STRA
 ## Choosing
 
 - **For every addition, with Apple's look:** Accessibility, the default.
-- **For the lowest cost at rest and no windows left in a corner:** Spaces.
+- **For the lowest cost at rest and no windows left in a corner:** Spaces, where macOS allows
+  it (not on 27.3 and later), set in the config file.
 - **For Apple's own strip, with hotkeys and restore on top:** integrated with Apple's.

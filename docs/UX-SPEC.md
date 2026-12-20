@@ -1061,7 +1061,10 @@ other app's window into it. Each of these was tried on test windows and left the
 Desktop: the add with its removal, the add to Spaces and the removal from them, the move to a
 Desktop, a Space's owners, a process assigned to a Space, and the compatibility id other
 window managers took up after macOS 14.5 (answered "not implemented"). No way to hide another
-app's window in a Space is known on 27.3.
+app's window in a Space is known on 27.3. Settings does not offer the Spaces way (1.11):
+Settings → Advanced → Mode shows it only while the config says `engine = "spaces"`, so it can
+be left there, with one line where the probe failed or the engine fell back; no macOS version
+is read. The config key still asks for it, behind the same probe.
 
 **A hidden window its app keeps showing (the park corner).** Apple's hidden windows are out
 of their apps' reach. A parked one is not: an app may move it back where it had it (one
@@ -1813,6 +1816,26 @@ corner for 121 to 155 ms before the switch's cover (37 ms with the timer; the ch
 150). At rest with the strip slid away (`covered`, 300 s) the app reads 0.80 % under the
 Corner engine and 0.39 % under Spaces, with 150 against 63 window lists a minute and about
 300 LaunchServices lookups a minute under both.
+
+Measured again on 12-20 (macOS 27.3, an Apple silicon Mac, nobody at it, the Corner engine
+alone: the Spaces way does not run there; window pictures on, two sets of three runs, each the
+median with the range in brackets; `scripts/measure.sh`, the first set with the desktop's
+widgets hidden, the second with them shown). In both sets the corner's still stayed on its
+10 s timer, 6 a minute, because a Finder icon lay in the corner ("a desktop icon lies in the
+corner"), so the widgets setting did not change its pace: the sets differ in the window
+server's share, which varied most in the second (3.40 to 6.08). The still at rest (no icon in
+the corner, widgets hidden, a wallpaper that does not change by itself) was not measured. The
+app's CPU time is about 315 ms a minute.
+
+| | first set | second set |
+|---|---|---|
+| App CPU at rest | 0.52 (0.52-0.53) | 0.53 (0.52-0.53) |
+| Screen-capture service (replayd) CPU at rest | 0.23 (0.23-0.23) | 0.23 (0.23-0.27) |
+| Window server CPU at rest, app quit | 2.81 (2.71-4.01) | 2.80 (2.78-5.54) |
+| Window server CPU at rest, corner | 3.46 (3.45-3.55) | 3.95 (3.40-6.08) |
+| App wake-ups a second at rest | 3.8 | 3.8 |
+| Window lists a minute at rest | 76 | 75 |
+| With the system's share | about 1.4 | about 1.9 |
 
 Where the app's own time at rest goes, from the `sample` profiles of those runs (the mean
 of three, ms of work in 60 s; 390 under the Corner engine, 217 under Spaces):

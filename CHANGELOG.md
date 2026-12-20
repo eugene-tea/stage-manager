@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Settings no longer offers Spaces mode. macOS 27.3 does not allow the calls it needs, and
+  Stage Manager then keeps windows the default way, as before. `[windows] engine = "spaces"`
+  in the config file still asks for it on a macOS that allows it; while it is set, Settings
+  shows Spaces mode so it can be left there, with a line where macOS does not allow it.
 - Stage Manager is now also built for Intel Macs with macOS 14 or later: the download and the
   Homebrew cask hold one app for Apple silicon and Intel. The Intel build passes the project's
   automated tests; the app itself has not yet been tried on an Intel Mac.
