@@ -51,16 +51,19 @@ Advanced shows how.
 
 ## Three ways to keep stages
 
-macOS has no public way to hide a window and keep it ready, so three ways are built:
+macOS has no public way to hide a window and keep it ready, so three ways are built. Settings
+offers two:
 
-| | Accessibility | Spaces | With Apple's |
-|---|:---:|:---:|:---:|
-| Setting (`[windows]`) | `engine = "accessibility"` (default) | `engine = "spaces"` | `apple_stage_manager_on = "integrate"` |
-| Strip drawn by | Stage Manager | Stage Manager | Apple |
-| Every addition on the strip | ✓ | ✓ | — |
-| Hidden windows leave the screen | — | ✓ | ✓ |
-| CPU at rest, with the system's share | about 2 % | about 0.5 % | — |
+| | Accessibility | With Apple's |
+|---|:---:|:---:|
+| Setting (`[windows]`) | `engine = "accessibility"` (default) | `apple_stage_manager_on = "integrate"` |
+| Strip drawn by | Stage Manager | Apple |
+| Every addition on the strip | ✓ | — |
+| Hidden windows leave the screen | — | ✓ |
+| CPU at rest, with the system's share | up to about 2 % | — |
 
+A third way, hidden stages in Spaces of the window server (`[windows] engine = "spaces"`), is
+set in the config file only, and macOS 27.3 and later do not allow it.
 [Three ways to keep stages](docs/MODES.md) has the full comparison and its notes.
 
 ## First launch

@@ -370,11 +370,14 @@ Applications and Settings appears. The buttons along its top switch between five
   holding Shift to choose the stage, merging stages by dropping cards, and the strip order
   (Apple's, Keep in Place or Follow the Dock).
 - **Windows:** keeping windows clear of the strip, animation speed, and keyboard shortcuts.
-- **Advanced:** the mode, the way stages are kept: **Accessibility**, **Spaces** or **With
-  Apple's** ([MODES.md](MODES.md) compares them), with a line on what the one chosen does and
-  costs. With Apple's turns Apple's Stage Manager on and follows it; Accessibility and Spaces
-  turn it off if it is on. A new engine applies after a relaunch, and **Relaunch** appears
-  beside it: every window comes back, and Stage Manager opens again. While Apple's Stage
+- **Advanced:** the mode, the way stages are kept: **Accessibility** or **With Apple's**
+  ([MODES.md](MODES.md) compares them), with a line on what the one chosen does and costs.
+  With Apple's turns Apple's Stage Manager on and follows it; Accessibility turns it off if it
+  is on. **Spaces** shows between them only while the config file says `[windows] engine =
+  "spaces"`, so it can be left from here; once another mode is chosen it is no longer offered.
+  Where macOS does not allow it (macOS 27.3 and later), a line under the mode says so and
+  windows are kept the default way. A new engine applies after a relaunch, and **Relaunch**
+  appears beside it: every window comes back, and Stage Manager opens again. While Apple's Stage
   Manager is on and Stage Manager is paused, no mode is selected. Below the mode: the config
   file (open it, or reveal it in Finder), and help for asking an AI assistant to change it.
 
@@ -545,10 +548,12 @@ was, and the next launch checks the corner again.
 
 **Windows flicker or go missing when the stage changes.** With `[windows] engine =
 "accessibility"`, hidden windows always wait in the park corner and macOS's own Spaces are
-never tried; this is the default. `"spaces"` hides each stage in a Space of macOS's own
-instead, wherever a trial at launch shows that it works, and goes back to the park corner
-for the rest of the run if a window is ever not where it was put. The setting is read at
-launch: Stage Manager has to be quit and opened again after it is changed. What each costs: [MODES.md](MODES.md).
+never tried; this is the default. `"spaces"`, set in the config file only, hides each stage
+in a Space of macOS's own instead, wherever a trial at launch shows that it works, and goes
+back to the park corner for the rest of the run if a window is ever not where it was put.
+macOS 27.3 and later do not allow it, so the park corner runs there. The setting is read at
+launch: Stage Manager has to be quit and opened again after it is changed (choosing
+Accessibility in Settings → Advanced writes it). What each costs: [MODES.md](MODES.md).
 
 Some limits to know about:
 

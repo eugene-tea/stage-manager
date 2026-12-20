@@ -144,9 +144,6 @@ wait for 2.0. Known gaps that can't be closed from our side are in UX-SPEC, "Kno
 **Windows minimized out of one stage share a card (`[windows] minimize_keeps_group`,
 round minimize-group, 12-13):**
 
-- **The live step has not run:** `scripts/test-stages.sh minimize-group` (fixture windows,
-  no captures; the key on, then off), and the phase `parity`, whose second minimize now
-  joins the first one's card.
 - **Not measured: what Apple's does with the second window minimized out of a group**
   (`scripts/probe_apple.py`; 11-09 recorded one window). If it gives each window a card of
   its own, UX-SPEC's "Minimize" says so as a deliberate difference.
@@ -189,12 +186,17 @@ Rosetta give what the Apple silicon half gives (DEVELOPMENT, "Intel").
 operations down there, and no other call tried moves another app's window into a Space
 (UX-SPEC, "How windows are hidden"), so `engine = "spaces"` runs the park corner on 27.3.
 
-- **What the app and the docs say:** README, MODES, the GUIDE and Settings still offer Spaces
-  mode as working.
 - **Older macOS:** whether macOS 26 and 15 still take the operations is not measured (their
   classes are there on macOS 15).
-- **The suite under `SM_ENGINE=spaces`** fails 108 checks on 27.3, every one from the
-  fallback: what it should check where the engine cannot run.
+- **The cost at rest with the corner's still resting is not measured** (12-20 measured it on
+  its 10 s timer, a Finder icon in the corner): it needs a corner with no icon and the
+  desktop's widgets hidden.
+- **Not checked at a Mac (round spaces-config-only, 12-20):** Settings → Advanced → Mode with
+  the default config (two modes), with `engine = "spaces"` where the probe fails (Spaces
+  selected, the line, no Relaunch), and Accessibility chosen from there (Spaces gone). The
+  live script's refusal paths are written, not run: `SM_ENGINE=spaces scripts/test-stages.sh`
+  (stops at its first launch, says why), and the Corner suite's `engine` and `safety` phases
+  (the fallback checked, the Spaces engine's own checks skipped).
 
 ## 1.9: closer to Apple's feel
 

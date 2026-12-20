@@ -501,7 +501,7 @@ The installed app is never started with any of them, so none acts on a user's co
 | `SM_APP`, `SM_BIN` | `scripts/bundle.sh` | the bundle to assemble and the binary to put in it (default `target/Stage Manager.app`, `target/release/stage-manager`) |
 | `SM_DEV_APP` | `scripts/dev-app.sh`, `test_stages.py` | where the dev copy goes and runs from (`make install` points it at `~/Applications`) |
 | `SM_FIXTURE_ID` | `test-stages.sh`, `measure.sh`, `test_stages.py` | the main fixture's bundle id |
-| `SM_ENGINE` | `test-stages.sh`, `test_stages.py`, `measure_stages.py` | `spaces` runs the suite under the Spaces engine (sets `STAGE_MANAGER_ENGINE`); default the Corner engine |
+| `SM_ENGINE` | `test-stages.sh`, `test_stages.py`, `measure_stages.py` | `spaces` runs the suite under the Spaces engine (sets `STAGE_MANAGER_ENGINE`); default the Corner engine. Where the launch probe fails by itself (macOS 27.3), a `spaces` run stops at its first launch and says why, and the Corner suite skips the Spaces engine's own checks |
 | `SM_DESKTOPS` | `test_stages.py`, `test_spaces.py` | `guess` runs every app with the window server's Desktop reads off (sets `STAGE_MANAGER_DESKTOPS_GUESS`); default the reads on |
 | `SM_STILL` | `test_stages.py` | `sck` runs every app with the desktop's still through ScreenCaptureKit alone (sets `STAGE_MANAGER_STILL_SCK`); default the window server's call first. The `still` and `capture` phases run both ways |
 | `SM_SCREENSHOTS` | `test_stages.py` | a folder: turns on the visible phase's strip screenshots |
