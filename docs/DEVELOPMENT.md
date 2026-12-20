@@ -7,8 +7,12 @@ app should behave is in [UX-SPEC.md](UX-SPEC.md); publishing a release is in
 
 ## Requirements
 
-- A Mac with Apple silicon (the app is built for arm64 only), macOS 14 or later
-- Rust: `rust-toolchain.toml` pins the version (rustup installs it on the first build)
+- A Mac with Apple silicon or Intel, macOS 14 or later. A release is one universal program
+  (arm64 and x86_64); on Apple silicon the Intel half and its tests run under Rosetta
+  (`softwareupdate --install-rosetta`)
+- Rust: `rust-toolchain.toml` pins the version and both targets (rustup installs them on the
+  first build). Run cargo from the repository's folder: `.cargo/config.toml` there sets the
+  oldest macOS of every build (`MACOSX_DEPLOYMENT_TARGET`, 14.0) and the Intel runner
 - Xcode command-line tools (`swiftc` builds the test fixture)
 - The local signing identity (below)
 
@@ -34,18 +38,18 @@ terminal has its approvals checked against the terminal, not the app.
 
 | Target | What it does |
 |---|---|
-| `make build` | `cargo build --release` (`FEATURES=probes` adds the probes) |
+| `make build` | `cargo build --release` (`FEATURES=probes` adds the probes; `ARCH=universal`, `x86_64` or `arm64` builds for that, default the host's: `scripts/build.sh`) |
 | `make bundle` | assembles `target/Stage Manager.app` (version from `Cargo.toml`) |
 | `make sign` | signs the bundle with the local identity (hardened runtime) |
 | `make dev` | builds with the probes, signs, then copies the app to `~/Library/Application Support/Stage Manager Dev/` |
 | `make run` | `dev`, then launches that copy and tails today's log |
 | `make install` | copies the signed app to `~/Applications` (refused while that copy runs: quit it first) |
 | `make fixture` | builds `target/SM Fixture.app`, the test window app |
-| `make check` | `cargo test --features probes` and `cargo clippy --all-targets -- -D warnings`, with and without the probes |
+| `make check` | `cargo test --features probes` and `cargo clippy --all-targets -- -D warnings`, with and without the probes (`ARCH=x86_64`: for the Intel target) |
 | `make icon` | regenerates the app icon (needs Xcode 26; outputs are committed) |
 | `make dmg-art` | re-renders the DMG window from `art/dmg.py` and `art/dmg/text.json` |
 | `make social-art` | re-renders the info page's link-preview card from `art/social.py` |
-| `make dmg` | a DMG of the locally signed app, for checking its layout only |
+| `make dmg` | a DMG of the locally signed universal app, for checking its layout only |
 | `make release` | the public, notarized DMG and Homebrew cask ([RELEASING.md](RELEASING.md)) |
 
 Dev runs and tests always launch from the fixed dev copy. macOS approves screen capture per
@@ -69,6 +73,22 @@ The model's tests run once per window engine: a test inside `both_engines! { .. 
 and the fake desk (`Desk`) hide windows the way that engine does. A test of the park
 corner's own geometry goes in `corner_nuance! { .. }` and runs on the Corner engine only;
 the Spaces engine's own tests are in `src/engine/spaces.rs`.
+
+### Intel
+
+`make check ARCH=x86_64` runs the same tests and clippy for the Intel target; on Apple silicon
+the tests run under Rosetta. The linker leaves an x86_64 program unsigned (an arm64 one is
+signed ad hoc), so cargo starts it through `scripts/run-signed.sh`, which signs it ad hoc
+first: the tests of the program's own signature then prove the same on both. CI runs the
+checks on Apple silicon and natively on GitHub's Intel image, builds the universal program,
+and on Intel prints what `probe-spaces read` and `probe-spaces names` find (read only).
+
+The live scripts run on the Intel half with `ARCH=x86_64`: `ARCH=x86_64 scripts/test-stages.sh`
+builds the test copy as a thin Intel program (its `make sign` reads `ARCH`), and
+`scripts/dev-app.sh` puts that copy in the dev location, where Rosetta runs it; the fixture
+stays the host's. `make dev ARCH=x86_64` does the same for a dev copy, and
+`make install ARCH=universal` installs the universal app. Rosetta for ordinary apps ends with
+macOS 28, and GitHub's Intel image in fall 2027; after that neither checks the Intel half.
 
 ### The bench
 

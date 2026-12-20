@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stage Manager is now also built for Intel Macs with macOS 14 or later: the download and the
+  Homebrew cask hold one app for Apple silicon and Intel. The Intel build passes the project's
+  automated tests; the app itself has not yet been tried on an Intel Mac.
 - Windows minimized one after another out of the same stage now share one card, and the
   stage comes back whole when that card is clicked. Before, each minimized window got a card
   of its own, and the group had to be put together again by hand. It is on by default;

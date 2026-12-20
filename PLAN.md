@@ -172,6 +172,20 @@ round minimize-group, 12-13):**
   click (taken as none, 12-04 and here); the INFO line's time from the release to the
   switch's start on a busy Mac.
 
+**The Intel build (issue 2, round intel-build, 12-20):** built, its hand-declared calls
+reviewed, its unit tests clean under Rosetta (the check workflow also runs them on GitHub's
+Intel image); nothing live yet.
+
+- **The live suites on the Intel half under Rosetta** (`ARCH=x86_64 scripts/test-stages.sh`,
+  DEVELOPMENT, "Intel"), with the owner away.
+- **The private calls on the macOS versions Intel Macs run:** a macOS 15 or 26 guest with
+  Rosetta inside (Lima has the templates).
+- **The live suite on GitHub's Intel runner:** its permissions (Accessibility, screen
+  capture) are unknown.
+- **A report from an Intel Mac** (issue 2); speed and CPU on Intel hardware are not measured.
+- **After fall 2027:** Rosetta for ordinary apps ends with macOS 28 and GitHub's Intel image
+  goes; what checks the Intel half then.
+
 ## 1.9: closer to Apple's feel
 
 - **A card click's window active as it lands, for an app with a window on another Desktop**

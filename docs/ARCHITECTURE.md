@@ -49,6 +49,14 @@ NSWorkspace notifications     persists state.json               ctl socket (test
   hearing of Mission Control and of a Desktop change's end: "The window server's notices",
   with Mission Control's key and the Dock's notice as the public way). No technique is an
   engine's only because its call is private.
+- **Hand-declared calls hold on both architectures.** Every C function and `objc_msgSend`
+  the code declares by hand follows a C signature from a public source (the SDK's headers,
+  CGSInternal, yabai, SketchyBar): a struct passed by value is declared by value (x86_64
+  puts one over 16 bytes on the stack, arm64 passes a pointer to it), integer widths are the
+  header's, and no raw declaration takes or returns `BOOL` as Rust's `bool`. A call whose
+  signature no public source confirms, where the two architectures pass it differently, is
+  not made by the Intel build: the layer takes its other way (today the bridged transform
+  operation; the classic `SLSSpaceSetTransform` lands instead).
 - **Engine is pure Rust** (`src/engine`, `src/config.rs`), unit tested: observations
   in, `Action`s out (`Hide`, `SetFrame`, `Raise`, `Focus`).
 - **Platform layer** (`src/platform`): AX, CGWindowList, ScreenCaptureKit, Carbon hotkeys,
