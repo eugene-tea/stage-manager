@@ -45,8 +45,13 @@ if [ "$ARCH" = universal ]; then
   # universal app (each half's UUID matches its half of the program).
   rm -rf "$BIN.dSYM"
   # cargo's stage-manager.dSYM is a link to deps/stage_manager-<hash>.dSYM, its DWARF file
-  # named after that.
-  dwarf_of() { find -L "$1.dSYM/Contents/Resources/DWARF" -type f 2>/dev/null | head -1; }
+  # named after that. Prints nothing when cargo wrote no .dSYM (split-debuginfo not "packed",
+  # as on a Mac or a CI runner without that setting): a missing folder must not stop the build.
+  dwarf_of() {
+    local dir="$1.dSYM/Contents/Resources/DWARF"
+    [ -d "$dir" ] || return 0
+    find -L "$dir" -type f -print -quit
+  }
   ARM_DWARF="$(dwarf_of "$ARM")"
   INTEL_DWARF="$(dwarf_of "$INTEL")"
   if [ -n "$ARM_DWARF" ] && [ -n "$INTEL_DWARF" ]; then
