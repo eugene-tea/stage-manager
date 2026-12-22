@@ -103,7 +103,8 @@ NSWorkspace notifications     persists state.json               ctl socket (test
   quit, panic and SIGABRT). A late activation notice acts only if it fired after our latest
   switch began and its app is still frontmost (`engine::stale_activation`). A handle answering `kAXErrorInvalidUIElement` is looked up
   afresh by id; one unlisted and off screen on two looks a second apart is let go as closed
-  (`engine::stale_handle`). Commands go main → WM by channel plus `CFRunLoopPerformBlock`;
+  (`engine::stale_handle`; never for a tab just left, told by the tab selected on screen in its
+  exact place, not by size). Commands go main → WM by channel plus `CFRunLoopPerformBlock`;
   snapshots WM → main via GCD.
 - **A switch's states** (round r6-waits): planned; where pictures are to be taken, the park
   corner's cover sent to the strip ahead of them when it needs none of them
