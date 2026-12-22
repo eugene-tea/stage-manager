@@ -197,6 +197,23 @@ operations down there, and no other call tried moves another app's window into a
   under both configs and the app went on; a run under `SM_ENGINE=spaces` stopped at its
   first launch with its reason; the Corner suite passed with the fallback checked.
 
+**A closed window its app keeps (round stale-tab, 12-22; UX-SPEC, "A window closed and kept by
+its app"):**
+
+- **On real apps.** An app that keeps its closed windows, with another hidden window of the
+  same size: the closed one leaves its card within about 3 s, with one `a window whose handle
+  died is gone: let go` line. And an app with real window tabs: a few tab switches, some right
+  before a click on another card; no `it may be a tab just left` line that comes back again and
+  again, and the group keeps its place in its stage.
+- **Size still counts as a sign of a tab in the paths that bring windows back** (the quit, the
+  guardian, the windows left in the corner: `hidden_tab::is_hidden_tab`). There the window of
+  the same size must also be listed by Accessibility, or be managed and shown, so it is a
+  stronger sign than the one that failed; a closed window in the corner can still be taken for
+  a hidden tab beside such a window. Reading the app's tab bar through Accessibility would
+  settle it; not tried.
+- **The frame a closing window is given back.** 12-22 a window closed with an animation had its
+  frame saved during it, about 1 % small. Harmless once the window is let go; not looked into.
+
 ## 1.9: closer to Apple's feel
 
 - **A card click's window active as it lands, for an app with a window on another Desktop**

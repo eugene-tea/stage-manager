@@ -2039,7 +2039,10 @@ meanwhile made two more windows, never shown, one of them at exactly the same fr
 window of the app of the same size counted as a sign of a tab group. Size says nothing there
 (two windows of an app at its default size look the same), so a closed window is now kept as a
 possible tab only while a tab switch shows: another window of the app, in no stage, on screen
-exactly where it was. Checked in unit tests; not yet run live.
+exactly where it was. Run live 12-22 on fixture windows (`handles`): two windows of one frame,
+each in a hidden stage, closed that way, left their stages 2.2 s after; the code before the
+change kept both as possible tabs. That a tab just left is kept while its switch shows is
+checked in unit tests only: in the live tab steps (`tabs`) no handle died.
 
 ## The window server's notices
 
