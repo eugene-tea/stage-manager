@@ -50,6 +50,11 @@
 //! Space stays listed there (measured for the launch hold's Space, `probe-spaces sources
 //! --hold-ms`). Under the Corner engine a hidden window is a sliver on screen, so off screen
 //! is evidence already.
+//!
+//! **A dead handle's window** ([`tab_in_its_place`], [`super::stale_handle`]): kept as a
+//! possible tab only while a tab switch shows in the list, never for its size alone. A window
+//! its app closed and kept ordered out looks like a hidden tab beside any window of its size
+//! (12-22: a hidden one at the same frame), and it stayed in its stage for good.
 
 use super::geometry::Rect;
 
@@ -164,6 +169,19 @@ pub fn tabs_selected(
         out.iter().map(|t| t.selected).filter(|s| out.iter().filter(|t| t.selected == *s).count() > 1).collect();
     out.retain(|t| !twice.contains(&t.selected));
     out
+}
+
+/// True while `listed` shows a tab switch that window `id` may be the tab left of: `id` on
+/// layer 0, off screen, and another window of its app, on screen on layer 0 and not managed
+/// (`managed`), at its exact place ([`same_place`]). It is the evidence [`tabs_selected`]
+/// takes a tab by, before what that leaves undecided (two windows in one place, a hidden
+/// window its app still lists): on doubt it is still true.
+pub fn tab_in_its_place(id: u32, listed: &[TabListed], managed: impl Fn(u32) -> bool) -> bool {
+    listed.iter().find(|w| w.id == id && w.layer == 0 && !w.onscreen).is_some_and(|left| {
+        listed
+            .iter()
+            .any(|s| s.id != id && s.pid == left.pid && s.layer == 0 && s.onscreen && same_place(s.bounds, left.bounds) && !managed(s.id))
+    })
 }
 
 /// The app's other layer-0 windows of the same size.
@@ -403,6 +421,57 @@ mod tests {
         assert!(tabs_selected(&l, &[1, 3], managed, still).is_empty(), "A still listed: B is a new window");
         assert_eq!(asked, vec![1], "asked only of the window whose place is taken");
         assert_eq!(tabs_selected(&l, &[1, 3], managed, |_| false), vec![TabSelected { left: 1, selected: 2 }], "A ordered out: a tab");
+    }
+
+    /// 12-22: an app's closed window (1), kept ordered out, and a window the app never showed
+    /// (2) at exactly its frame, both off screen. The size alone said "maybe a tab" for good.
+    #[test]
+    fn a_hidden_window_at_a_closed_windows_place_is_no_tab_switch() {
+        let l = vec![win(1, 420.0, 160.0, 1100.0, 760.0, false), win(2, 420.0, 160.0, 1100.0, 760.0, false)];
+        assert!(may_be_hidden_tab(&l[0], &l, Candidate::Destroyed), "what the size alone says");
+        assert!(!tab_in_its_place(1, &l, |id| id == 1));
+    }
+
+    /// Two windows of an app at its default size, one closed and kept, the other shown
+    /// elsewhere, managed or not.
+    #[test]
+    fn a_same_size_window_on_screen_elsewhere_is_no_tab_switch() {
+        let l = vec![win(1, 420.0, 160.0, 1100.0, 760.0, false), win(2, 460.0, 190.0, 1100.0, 760.0, true)];
+        assert!(!tab_in_its_place(1, &l, |id| id == 1));
+        assert!(!tab_in_its_place(1, &l, |_| true));
+    }
+
+    #[test]
+    fn a_managed_window_at_a_closed_windows_place_is_no_tab_switch() {
+        let l = vec![win(1, 420.0, 160.0, 1100.0, 760.0, false), win(2, 420.0, 160.0, 1100.0, 760.0, true)];
+        assert!(!tab_in_its_place(1, &l, |id| id == 1 || id == 2), "a window with its own place in a stage");
+    }
+
+    /// Whatever [`tabs_selected`] takes, a dead handle's look keeps; where two windows share
+    /// the place it tells nothing, and the window is kept on doubt.
+    #[test]
+    fn a_tab_left_is_kept_while_the_tab_selected_shows_in_its_place() {
+        let managed = |id: u32| id == 213;
+        let mut l = terminal_11_15(true);
+        assert!(tab_in_its_place(213, &l, managed));
+        assert!(!tab_in_its_place(213, &terminal_11_15(false), managed), "213 on screen: no tab left");
+        l.push(win(211, 865.0, 216.0, 1406.0, 985.0, true));
+        assert!(tabs_selected(&l, &[213], managed, |_| false).is_empty());
+        assert!(tab_in_its_place(213, &l, managed), "two in its place");
+        // Its group parked in the corner, the tab selected a sliver there.
+        let spot = |id, onscreen| win(id, 2559.0, 1408.0, 520.0, 392.0, onscreen);
+        assert!(tab_in_its_place(213, &[spot(213, false), spot(212, true)], managed));
+    }
+
+    #[test]
+    fn another_apps_window_or_a_panel_in_its_place_is_no_tab_switch() {
+        let left = win(1, 420.0, 160.0, 1100.0, 760.0, false);
+        let mut other = win(2, 420.0, 160.0, 1100.0, 760.0, true);
+        other.pid = 7;
+        let mut panel = win(3, 420.0, 160.0, 1100.0, 760.0, true);
+        panel.layer = 3;
+        assert!(!tab_in_its_place(1, &[left, other, panel], |id| id == 1));
+        assert!(!tab_in_its_place(9, &[left, other, panel], |_| false), "not listed");
     }
 
     #[test]

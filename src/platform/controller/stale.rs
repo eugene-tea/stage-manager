@@ -10,15 +10,27 @@
 //! looks at the managed windows of the Desktop shown that are off screen
 //! ([`Controller::check_stale_handles`]): a card cannot wait for a move to find its window
 //! closed.
+//!
+//! **Never a tab just left, before its stage has the tab selected.** The Space check takes
+//! tabs first ([`Controller::take_tabs`]) and looks at dead handles after, in the same list;
+//! what the first leaves waiting (a switch runs, the app does not name the tab selected yet)
+//! still shows the tab switch there, and is kept
+//! ([`crate::engine::hidden_tab::tab_in_its_place`]). The looks of a failed move
+//! ([`Controller::write_window`]) come between checks, so two of them may fall before any
+//! `take_tabs`: each reads a list of its own and keeps by the same evidence. So a tab left is
+//! let go only when two looks [`sh::LOOK_APART`] apart both show nothing in its place, a list
+//! read halfway through the switch being one look at most; and a window let go goes as one
+//! reported destroyed, which takes a tab selected in its place first, from a fresh list.
 
 use crate::platform::clock;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use super::Controller;
-use crate::engine::hidden_tab::{self, Candidate, TabListed};
+use crate::engine::hidden_tab::{self, TabListed};
 use crate::engine::model::WindowId;
 use crate::engine::stale_handle::{self as sh, Facts, Judgement, Keep, Lookup, Server};
+use crate::platform::hidden_tabs::tab_listed;
 use crate::platform::{apps, desktop};
 use crate::platform::ax::{AxElement, AxError, AxResult};
 use crate::platform::observe::Observer;
@@ -72,13 +84,11 @@ fn server_of(list: &[CgWindow], id: u32) -> Server {
     }
 }
 
-/// Whether window `id` in `list` may be a hidden tab: off screen beside a same-size window of
-/// its app ([`hidden_tab::may_be_hidden_tab`], judged as a window reported destroyed while
-/// listed, the tab's signature, with no Accessibility vouching asked: kept on doubt).
-fn maybe_tab(list: &[CgWindow], id: u32) -> bool {
-    let tab = |w: &CgWindow| TabListed { id: w.id, pid: w.pid, layer: w.layer, onscreen: w.onscreen, bounds: w.bounds };
-    let listed: Vec<TabListed> = list.iter().map(tab).collect();
-    list.iter().find(|w| w.id == id).is_some_and(|w| hidden_tab::may_be_hidden_tab(&tab(w), &listed, Candidate::Destroyed))
+/// Whether `list` shows a tab switch window `id` may be the tab left of
+/// ([`hidden_tab::tab_in_its_place`]); `managed`: the model manages a window.
+fn maybe_tab(list: &[CgWindow], id: u32, managed: impl Fn(u32) -> bool) -> bool {
+    let listed: Vec<TabListed> = list.iter().map(tab_listed).collect();
+    hidden_tab::tab_in_its_place(id, &listed, managed)
 }
 
 /// An app that took this long to say whether one hidden window's handle lives is not asked
@@ -159,7 +169,7 @@ impl Controller {
                     other_space,
                     full_screen,
                     app_hidden: apps::is_hidden(pid) != Some(false),
-                    maybe_tab: maybe_tab(list, id),
+                    maybe_tab: maybe_tab(list, id, |i| model.is_some_and(|m| m.window(WindowId(i)).is_some())),
                 }
             }
             _ => Facts { lookup, server: Server::Unlisted, other_space: false, full_screen: false, app_hidden: false, maybe_tab: false },

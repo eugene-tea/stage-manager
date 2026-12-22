@@ -2030,6 +2030,20 @@ about 100 ms, a click's latency is told apart from about 50 to 100 ms, and two d
 a second need 10 to 20 % between them (as the studies of input latency give them). The card
 shows pressed at once in any case. The Dock click's 63 ms is inside that.
 
+**A window closed and kept by its app** (12-22, macOS 27.3, the Accessibility engine). Some
+apps order a closed window out instead of destroying it: the window server goes on listing it
+off screen at its frame, the app's Accessibility list leaves it out, its handle answers
+`kAXErrorInvalidUIElement`, and no destroyed notice comes. One such window was let go at its
+close, as meant. Shown again and closed 90 minutes later, it stayed in its stage: the app had
+meanwhile made two more windows, never shown, one of them at exactly the same frame, and any
+window of the app of the same size counted as a sign of a tab group. Size says nothing there
+(two windows of an app at its default size look the same), so a closed window is now kept as a
+possible tab only while a tab switch shows: another window of the app, in no stage, on screen
+exactly where it was. Run live 12-22 on fixture windows (`handles`): two windows of one frame,
+each in a hidden stage, closed that way, left their stages 2.2 s after; the code before the
+change kept both as possible tabs. That a tab just left is kept while its switch shows is
+checked in unit tests only: in the live tab steps (`tabs`) no handle died.
+
 ## The window server's notices
 
 Measured on macOS 27.2, 11-21 (`probe-spaces cgs`, a process running the AppKit event loop;

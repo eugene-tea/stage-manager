@@ -64,7 +64,9 @@ come in front with the one opened last in front, also after a switch away and ba
 dragged onto the other screen opens its window there), handles (round stale-handles: our handle on a fixture window taken for dead, `ctl
 debug-stale-handle`: a switch away still parks it, found again in its app's list, and back
 brings it; then, its handle dead again and the window ordered out unlisted, as Music kept its
-closed window on 11-04, it leaves the model with its stage and card),
+closed window on 11-04, it leaves the model with its stage and card; and two windows of one
+size ordered out at one place, as an app kept a closed window beside a hidden one on 12-22,
+both leave: neither is a tab of the other),
 slots (a dozen card clicks in a mixed order,
 one at a time and fast, each a strict swap with every snapshot starting on its window and
 landing on the card or window it aimed at; a click on the slot a transition is still landing
@@ -9561,7 +9563,8 @@ def phase_handles():
        its app's list, as Music's closed window): it leaves the model within 5 s, its stage and
        card with it, logged once.
     3. The fixture orders it in again (SIGINFO, in the park corner): it is brought out of the
-       corner (the watch any window let go while parked gets)."""
+       corner (the watch any window let go while parked gets).
+    Then `handles_same_size`."""
     say("\n== handles: a window whose handle died is found again, or let go when closed ==")
     stop_app()
     stop_all_fixtures()
@@ -9655,6 +9658,89 @@ def phase_handles():
         check(True, f"handles: the window ordered in again is brought out of the corner ({fmt(out['bounds'])})")
     stop_app()
     all_onscreen("handles quit")
+    handles_same_size()
+
+
+def handles_same_size():
+    """12-22: a window its app closed and kept ordered out stayed in its stage for good while
+    the app had a hidden window of its size at its frame. Fixture 2 and 3 at one frame, each in
+    a stage, hidden behind Fixture 1's (another size); their handles dead, the fixture orders
+    both out (SIGWINCH): each is then unlisted and off screen beside a window of its size at
+    its place, and no tab was selected. Both leave the model with their stages."""
+    say("\n== handles: a closed window beside a hidden one of its size is let go ==")
+    stop_all_fixtures()
+    for f in ("state.json", "config.toml"):
+        path = os.path.join(HOME, f)
+        if os.path.exists(path):
+            os.remove(path)
+    start_fixture(3, "--frames", "80,80,640,420;260,160,560,380;260,160,560,380")
+    fixture = pids_of(FIX_EXE)
+    s = start_app(3, extra_env={"STAGE_MANAGER_TEST": "1", "STAGE_MANAGER_DROP_AX_DESTROYED": "1"})
+    if not check(s is not None and bool(fixture), "handles, same size: app up with three fixture windows"):
+        return
+    names = ("Fixture 2", "Fixture 3")
+    if not check(all(n in by_title(s) for n in names), "handles, same size: Fixture 2 and 3 managed"):
+        return
+    ids = {n: by_title(s)[n]["id"] for n in names}
+    for n in names:
+        s = state()
+        if len(stage_titles(s).get(by_title(s)[n]["home"], [])) > 1:
+            do("new", ids[n])
+    s = wait_state(lambda x: sorted(map(sorted, stage_sets(x).values())) == [["Fixture 1"], ["Fixture 2"], ["Fixture 3"]],
+                   "three stages of one window")
+    if not check(s is not None, f"handles, same size: three stages ({stage_titles(state())})"):
+        return
+    do("switch", number_of(s, "Fixture 1"))
+
+    def both():
+        wins, d = fixture_windows([FIX_ID])
+        return [w for w in wins if w["id"] in ids.values()], d
+
+    def hidden():
+        wins, d = both()
+        return wins if len(wins) == 2 and all(tucked(w, d) for w in wins) else None
+
+    wins = wait_until(hidden, 4, "Fixture 2 and 3 to be hidden")
+    if not check(wins is not None and close(wins[0]["bounds"], wins[1]["bounds"], 2.0),
+                 "handles, same size: Fixture 2 and 3 hidden, listed at one place"):
+        return
+    before = len(log_text())
+    for n in names:
+        check(do("debug-stale-handle", ids[n]).get("ok"), f"handles, same size: our handle on {n} dead")
+    t0 = time.time()
+    os.kill(fixture[0], signal.SIGWINCH)
+
+    def ordered_out():
+        wins, _ = both()
+        return wins if len(wins) == 2 and not any(w["onscreen"] for w in wins) else None
+
+    if check(wait_until(ordered_out, 3, "Fixture 2 and 3 off screen") is not None,
+             "handles, same size: both ordered out, still listed off screen"):
+        def gone():
+            x = ctl("state")
+            return x if x.get("ok") and not any(w["id"] in ids.values() for w in x["windows"]) else None
+
+        after = wait_until(gone, 5, "Fixture 2 and 3 to leave the model")
+        took = time.time() - t0
+        check(after is not None, f"handles, same size: both left the model ({took:.1f} s after they were ordered out; about 3 s at most expected)")
+        if after is not None:
+            check(list(stage_sets(after).values()) == [{"Fixture 1"}], f"handles, same size: their stages went with them ({stage_titles(after)})")
+        lines = log_text()[before:].splitlines()
+        for n in names:
+            let_go = [ln for ln in lines if "a window whose handle died is gone: let go" in ln and f"id={ids[n]} " in ln]
+            check(len(let_go) == 1, f"handles, same size: the log says once that {n} is let go ({len(let_go)} lines)")
+        check(not any("it may be a tab just left" in ln for ln in lines), "handles, same size: neither is kept as a tab")
+    # Ordered in again, so the quit leaves no window in the corner (as step 3 above).
+    os.kill(fixture[0], signal.SIGINFO)
+
+    def shown():
+        wins, d = both()
+        return wins if len(wins) == 2 and all(w["onscreen"] and not tucked(w, d) for w in wins) else None
+
+    if wait_until(shown, 5, "Fixture 2 and 3 out of the park corner") is None:
+        skip("handles, same size: both ordered in again are brought out of the corner", "left to the quit")
+    stop_app()
+    all_onscreen("handles, same size quit")
 
 
 def phase_displays():

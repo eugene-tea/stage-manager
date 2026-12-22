@@ -28,9 +28,19 @@
 //!   current Space's windows for most apps), on a full-screen Space of its own (the model
 //!   keeps such a window on its Desktop, and no public API names a window's Space: the window
 //!   server listing it off screen at a display's top-left corner, at about its size, is the
-//!   evidence, [`on_full_screen_space`]), its app hidden, or a hidden tab (8J: off screen
-//!   beside a same-size window of its app, [`super::hidden_tab::may_be_hidden_tab`]); those
+//!   evidence, [`on_full_screen_space`]), its app hidden, or a tab just left (below); those
 //!   are kept ([`Keep`]).
+//!
+//! **A tab just left** is off screen and unlisted too. It is kept only while the tab switch
+//! shows in the window server's list: a window of its app the model does not manage, on
+//! screen at its exact place ([`super::hidden_tab::tab_in_its_place`]). That is the evidence
+//! the tab selected takes its place in the stage by ([`super::hidden_tab::tabs_selected`]),
+//! so it is kept while that may still wait (a switch runs, the app does not name the tab
+//! selected yet), and once done the tab left is not the model's any more. Until 12-22 any
+//! window of its app of the same size kept it: an app closed a window and kept it ordered
+//! out, and had made another, never shown, at the same frame; the closed one stayed in its
+//! stage for good, its card drawing it and every switch failing to move it. The same closed
+//! window had been let go 90 minutes before, while the app had no other of its size.
 //!
 //! A window judged closed is let go as a destroyed notification would have: out of its
 //! stage, its card and the saved state, logged once. Never on one look ([`Sightings`]): a
@@ -90,7 +100,8 @@ pub struct Facts {
     pub full_screen: bool,
     /// Its app is hidden (by the user or by us), or whether it is cannot be told.
     pub app_hidden: bool,
-    /// It may be a hidden tab: off screen beside a same-size window of its app (8J).
+    /// It may be a tab just left: a window of its app the model does not manage shows at its
+    /// exact place ([`super::hidden_tab::tab_in_its_place`]).
     pub maybe_tab: bool,
 }
 
@@ -107,7 +118,7 @@ pub enum Keep {
     FullScreen,
     /// Its app is hidden.
     AppHidden,
-    /// Perhaps a hidden tab.
+    /// Perhaps a tab just left, the tab selected in its place.
     MaybeTab,
 }
 
@@ -120,7 +131,7 @@ impl Keep {
             Self::OtherSpace => "its Desktop is not shown",
             Self::FullScreen => "it may be on a full-screen Space of its own",
             Self::AppHidden => "its app is hidden",
-            Self::MaybeTab => "it may be a hidden tab",
+            Self::MaybeTab => "it may be a tab just left (a window of its app, not managed, is on screen exactly in its place)",
         }
     }
 }
@@ -254,7 +265,7 @@ mod tests {
     use super::*;
 
     /// Music's window on 11-04 after he closed it: its app lists no window, the window server
-    /// lists it off screen, on the Desktop shown, Music not hidden, no window of its size.
+    /// lists it off screen, on the Desktop shown, Music not hidden, no window in its place.
     fn closed() -> Facts {
         Facts {
             lookup: Lookup::NotListed,
@@ -292,6 +303,20 @@ mod tests {
         assert_eq!(judge(Facts { app_hidden: true, ..closed() }), Judgement::Keep(Keep::AppHidden));
         assert_eq!(judge(Facts { maybe_tab: true, ..closed() }), Judgement::Keep(Keep::MaybeTab));
         assert_eq!(judge(Facts { lookup: Lookup::NoAnswer, ..closed() }), Judgement::Keep(Keep::NoAnswer));
+    }
+
+    /// 12-22: a closed window its app keeps ordered out, a window never shown at its exact
+    /// frame beside it: gone. The tab switch's look, a window not managed on screen there: kept.
+    #[test]
+    fn a_closed_window_beside_a_hidden_one_of_its_size_is_gone() {
+        use crate::engine::hidden_tab::{TabListed, tab_in_its_place};
+        let at = |id, onscreen| TabListed { id, pid: 501, layer: 0, onscreen, bounds: Rect::new(420.0, 160.0, 1100.0, 760.0) };
+        let look = |other_shows: bool| {
+            let maybe_tab = tab_in_its_place(1, &[at(1, false), at(2, other_shows)], |id| id == 1);
+            judge(Facts { maybe_tab, ..closed() })
+        };
+        assert_eq!(look(false), Judgement::Gone);
+        assert_eq!(look(true), Judgement::Keep(Keep::MaybeTab));
     }
 
     /// A full-screen window lives on a Space of its own: off screen from its Desktop, not in

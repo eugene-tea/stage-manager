@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A window that its app closed but keeps hidden now leaves its stage, and its card, also when
+  the app has another hidden window of the same size. Before, it could stay there until the
+  app quit: the card went on drawing it, and every switch to the stage flew in its picture.
+
 ## 1.11.0 — 2026-12-20
 
 - Settings no longer offers Spaces mode. macOS 27.3 does not allow the calls it needs, and
